@@ -276,10 +276,11 @@ dashboard:
   - `team: true|false`: tożsamość zespołu działa tylko wtedy, gdy `true` jest i w manifeście projektu, i w configu maszyny serwującej. `skillsync doctor` ostrzega, gdy włączono tylko jedną stronę, i mówi, co dopisać.
   - `tls` (**tylko config maszyny**; w manifeście błąd, bo ścieżki należą do komputera): `cert`, `key` (certyfikat serwera i jego klucz z `identity server-cert`),
     `ca` (certyfikat CA zespołu, `ca.pem` z `identity ca-init`), `port` (liczba całkowita; ten sam zakres 5100–5199 co inne porty Kokpitu), opcjonalnie `bind`
-    (literał IP, `localhost`, `0.0.0.0` albo `::`; domyślnie `0.0.0.0`). Brakujący klucz, nieznany klucz albo zła wartość to błąd z nazwą klucza (bez wartości).
+    (literał IP, `localhost`, `0.0.0.0` albo `::`; domyślnie `0.0.0.0`). Brakujący klucz, nieznany klucz (także literówka, np. `cert_fle`) albo zła wartość: `dashboard serve` w trybie domyślnym i dwóch gniazd kończy się BLOCKED z nazwą klucza (bez wartości) i nie otwiera żadnego gniazda, więc literówka nie wyłącza TLS po cichu; `doctor` zgłasza to ostrzeżeniem. Przy `--port N` nasłuch TLS nie startuje nigdy, a sekcji `tls` nie sprawdza.
   - Wdrożenie krok po kroku (CA, certyfikaty, rejestr `identity/team.yaml`): [team-identity](team-identity.md). `doctor` w projekcie z włączonym zespołem sprawdza też poświadczenia `tls`, plik `ca`, zgodność `ca_fingerprint`, stan rejestru i termin ważności certyfikatu serwera i CA (ostrzeżenie 30 dni naprzód; terminu certyfikatów członków `doctor` nie sprawdza); wszystko to ostrzeżenia, tylko dla projektu z `team: true` w manifeście.
 - Nieznany klucz: `doctor` ostrzega, a `dashboard serve` kończy się BLOCKED z nazwą klucza. Zła wartość: błąd z nazwą klucza,
   bez wartości w komunikacie.
+  Dotyczy trybu domyślnego i dwóch gniazd; przy `--port N` (jedno gniazdo) `serve` sekcji `dashboard` nie sprawdza i startuje z ostrzeżeniem w logu.
 
 ## Sekcja `prototype`
 

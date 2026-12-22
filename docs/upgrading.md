@@ -73,8 +73,8 @@ Zmiany, po których operator musi coś zrobić, są na górze listy i oznaczone 
   `init`, `sign`, `export`, `server-cert` i `team list|check` (wymagają `openssl`), rejestr `identity/team.yaml` w warstwie organizacji i nasłuch TLS
   Kokpitu. Nowe klucze: `dashboard.identity.team` (manifest i config maszyny; działa tylko, gdy `true` jest w obu) oraz `dashboard.identity.tls`
   (`cert`, `key`, `ca`, `port`, opcjonalnie `bind`; tylko config maszyny, w manifeście błąd). Rdzeń 2.10.0 nie zna klucza `identity` w sekcji
-  `dashboard`. W manifeście `doctor` ostrzega „dashboard.identity: unknown key”, w configu maszyny nie ostrzega wcale, a `dashboard serve` w obu przypadkach **startuje**
-  (nie kończy się BLOCKED) z ostrzeżeniem w logu „dashboard.worktrees unreadable” i pokazuje tylko zakładkę bieżącego katalogu, bez zakładek worktree; `link` nie reaguje. Dopisz
+  `dashboard`. W manifeście `doctor` ostrzega „dashboard.identity: unknown key”, w configu maszyny nie ostrzega wcale, a `dashboard serve` bez `--port` (tryb domyślny i dwóch gniazd)
+  kończy się BLOCKED z nazwą klucza, w obu przypadkach (w trybie `--port N` startuje z ostrzeżeniem w logu i samą zakładką bieżącego katalogu); `link` nie reaguje. Dopisz
   więc klucz dopiero, gdy wszystkie maszyny projektu mają 2.11.0. Nic się nie zmienia w istniejących formatach ani w kodach wyjścia. Opis i wdrożenie:
   [team-identity](team-identity.md).
 
@@ -98,7 +98,7 @@ Zmiany, po których operator musi coś zrobić, są na górze listy i oznaczone 
 3. Projekty: przeniesienie modułów nie zmienia wygenerowanych plików, haków ani manifestu, ale nowe pola wzorców zakazu atrybucji tak (kopia skryptu haka), więc uruchom `skillsync link` w każdym projekcie (bez ścieżki: we wszystkich) i sprawdź `skillsync doctor`.
 4. Uruchom ponownie zatrzymane procesy: `skillsync-ctl start` (Linux), `skillsync dashboard serve` i `skillsync prototype serve`, jeśli ich używasz.
 
-Cofnięcie: tag `v2.10.0` (`uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.10.0`); M3 i tożsamość zespołu nie zmieniają formatów danych. Klucze nowe w 2.11.0 nie blokują 2.10.0 (sprawdzone): `workflow.escalation`, `workflow.backlog` i `redact.env` są ignorowane bez ostrzeżenia, a `dashboard.identity` daje ostrzeżenie `doctor` (tylko w manifeście) i ostrzeżenie w logu `dashboard serve`, który wtedy pokazuje tylko zakładkę bieżącego katalogu. Usuń z manifestu i configu maszyny `dashboard.identity` (`team`, `tls`) przed cofnięciem, jeśli zależy Ci na zakładkach worktree i czystym `doctor`; pozostałe klucze możesz zostawić.
+Cofnięcie: tag `v2.10.0` (`uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.10.0`); M3 i tożsamość zespołu nie zmieniają formatów danych. Klucze nowe w 2.11.0 nie blokują 2.10.0 (sprawdzone): `workflow.escalation`, `workflow.backlog` i `redact.env` są ignorowane bez ostrzeżenia, a `dashboard.identity` daje ostrzeżenie `doctor` (tylko w manifeście), a `dashboard serve` bez `--port` kończy się BLOCKED z nazwą klucza. Usuń z manifestu i configu maszyny `dashboard.identity` (`team`, `tls`) przed cofnięciem; pozostałe klucze możesz zostawić.
 
 ## Przejście 2.9.1 → 2.10.0
 
