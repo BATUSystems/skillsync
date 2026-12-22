@@ -49,6 +49,16 @@ class TheBlocksAreSummed(unittest.TestCase):
         self.assertEqual(quality._test_counts('3 passed, 1 skipped in 0.2s\n'), (3, 1))
         self.assertEqual(quality._unittest_totals('3 passed in 1s\n'), None)
 
+    def test_a_windows_console_and_a_coloured_closing_line_are_read(self):
+        crlf = 'Ran 4 tests in 0.1s\r\n\r\nOK (skipped=1)\r\n' + 'Ran 2 tests in 0.1s\r\n\r\nOK\r\n'
+        self.assertEqual(quality._test_counts(crlf), (5, 1))
+        coloured = 'Ran 3 tests in 0.1s\n\n\x1b[32mOK\x1b[0m (\x1b[33mskipped=1\x1b[0m)\nRan 2 tests in 0.1s\n\n\x1b[31mFAILED\x1b[0m (\x1b[31mfailures=1\x1b[0m, \x1b[33mskipped=2\x1b[0m)\n'
+        self.assertEqual(quality._test_counts(coloured), (2, 3))
+        self.assertEqual(test_run._failure_count(coloured), 1)
+
+    def test_a_suffix_after_the_seconds_does_not_hide_the_block(self):
+        self.assertEqual(quality._test_counts('Ran 4 tests in 0.1s (3.13)\nOK\n'), (4, 0))
+
 
 class TheFailuresAreSummed(unittest.TestCase):
     def test_failure_count_sums_the_blocks(self):
@@ -72,6 +82,26 @@ class TheFailuresAreSummed(unittest.TestCase):
         text = '=== 2 failed, 5 passed in 1.0s ===\n=== 1 failed, 9 passed in 2.0s ===\n'
         self.assertEqual(test_run._hidden_failures(text), 3)
         self.assertEqual(test_run._hidden_failures('=== 4 passed in 1.0s ===\n'), 0)
+
+    def test_expected_failures_are_no_failures_and_unexpected_successes_are(self):
+        self.assertEqual(test_run._failure_count('FAILED (errors=1, expected failures=2)\n'), 1)
+        self.assertEqual(test_run._hidden_failures(block(3, 'FAILED (errors=1, expected failures=2)')), 1)
+        self.assertEqual(test_run._hidden_failures(block(3, 'FAILED (unexpected successes=1)') + block(2)), 1)
+        self.assertEqual(test_run._hidden_failures(block(3, 'OK (expected failures=2)')), 0)
+
+    def test_a_coloured_failed_line_is_read_by_the_hidden_failures_and_the_failure_count(self):
+        text = block(3, '\x1b[31mFAILED\x1b[0m (\x1b[31mfailures=2\x1b[0m)')
+        self.assertEqual(test_run._hidden_failures(text), 2)
+        self.assertEqual(test_run._failure_count(text), 2)
+
+    def test_two_tools_in_one_output_take_the_larger_count(self):
+        text = block(5, 'FAILED (failures=2)') + '=== 3 failed, 5 passed in 1.0s ===\n'
+        self.assertEqual(test_run._hidden_failures(text), 3)
+
+    def test_a_repeated_summary_gives_a_larger_number_but_the_same_verdict(self):
+        once = block(5, 'FAILED (failures=2)')
+        self.assertEqual(test_run._hidden_failures(once + once), 4)
+        self.assertGreater(test_run._hidden_failures(once), 0)
 
 
 if __name__ == '__main__':

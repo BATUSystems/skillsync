@@ -167,7 +167,8 @@ def _cargo_totals(output):
     return tuple(sum(int(row[i]) for row in found) for i in range(3))
 
 
-_UNITTEST_RAN = re.compile(r'(?m)^Ran (\d+) tests?(?: in [\d.]+s)?[ \t]*\r?$')   # the whole line: a text of a `-v` line that starts with `Ran N tests` is no summary
+_UNITTEST_RAN = re.compile(r'(?m)^Ran (\d+) tests?(?: in [\d.]+s[^\n]*)?[ \t]*\r?$')   # the whole line: a text of a `-v` line that starts with `Ran N tests` is no summary
+_ANSI_SEQ = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]')   # Python 3.13+ colours the closing line (`OK`, `FAILED`, `skipped=N`) with a terminal or FORCE_COLOR
 _UNITTEST_END = re.compile(r'(?m)^(?:OK|FAILED) \(([^)\n]*)\)')
 
 
@@ -175,6 +176,7 @@ def _unittest_totals(output):
     """`(ran, skipped)` of the unittest output, summed over every block (one `Ran N tests` line and one `OK (...)` / `FAILED (...)` line per module run: several modules run one after another
     in one command print several blocks), or None without a `Ran N tests` line at the start of a line. `skipped=N` counts only inside the closing line of a block, so a line of a `-v` run that
     names `skipped=` in its text does not count."""
+    output = _ANSI_SEQ.sub('', output)
     ran = _UNITTEST_RAN.findall(output)
     if not ran:
         return None
