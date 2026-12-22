@@ -129,7 +129,7 @@
   "linux/symlink": "Measured locally (full run 2.4 + step 3.1t): Node 22, SKILLSYNC_TEST_LIBRARY and SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE set, no Chrome.",
   "linux/copy": "As linux/symlink with SKILLSYNC_NO_SYMLINK=1. Since step 5.1 the prototype tests that plant hostile links use the OS-level guard (`needs_os_symlinks`), so they run in copy mode and no longer appear here.",
   "ubuntu-latest/*": "Measured from the CI logs of 8 jobs (Python 3.11-3.14, symlink and copy): 15 skips each, identical (13 Chrome E2E tests of category e2e-chrome run in the `e2e` job, the Windows-only test, the zsh hook test: the runner has no zsh); plus 3 Windows-only junction tests of test_skillsync_resolve_loop (not in those logs, same behaviour as the Linux entries). Added later, not measured on these runners yet: the 11 Chrome tests of test_skillsync_milestone_page_e2e and one Windows-only junction test of the milestone modules.",
-  "windows-latest/*": "windows-latest/copy measured from the CI logs of Python 3.11, 3.12 and 3.13 (identical sets); windows-latest/symlink stays null: the matrix excludes it (no OS symlinks without Developer Mode). The three PowerShell host tests of test_skillsync_completion_generate do not skip there: they run on `pwsh` when it is on PATH (the runner image has PowerShell 7) and on Windows PowerShell 5.1 (`powershell`) only when there is no `pwsh`. The skips of the milestone and dashboard attach modules were added from two runs on a Windows 11 workstation (Python 3.11, copy mode), the second one with `os.symlink` refused to stand for a runner without the symlink privilege; not yet confirmed by a CI log. The 11 Chrome tests of the milestone view are listed here as on the other keys. The identity store and CLI tests of POSIX modes, owners, symlinks and FIFOs skip on Windows (measured on a Windows 11 workstation, Python 3.11, copy mode, 16.12; not yet confirmed by a CI log): there the store is closed by the ACL (see WindowsAcl).",
+  "windows-latest/*": "windows-latest/copy measured from the CI logs of Python 3.11, 3.12 and 3.13 (identical sets); windows-latest/symlink stays null: the matrix excludes it (no OS symlinks without Developer Mode). The three PowerShell host tests of test_skillsync_completion_generate do not skip there: they run on `pwsh` when it is on PATH (the runner image has PowerShell 7) and on Windows PowerShell 5.1 (`powershell`) only when there is no `pwsh`. The skips of the milestone and dashboard attach modules were added from two runs on a Windows 11 workstation (Python 3.11, copy mode), the second one with `os.symlink` refused to stand for a runner without the symlink privilege; not yet confirmed by a CI log. The 11 Chrome tests of the milestone view are listed here as on the other keys. The identity store and CLI tests of POSIX modes, owners, symlinks and FIFOs skip on Windows (measured on a Windows 11 workstation, Python 3.11, copy mode, 16.12; not yet confirmed by a CI log): there the store is closed by the ACL (see WindowsAcl). Added 22.12 from a Windows 11 workstation run (Python 3.14, Git for Windows openssl 3.2.3, copy mode): 6 POSIX-mode tests of identity_team, 3 of identity_server_cert (POSIX modes, hard links) and the symlink test of identity_registry. The tests that skip for a missing x509 -not_before/-not_after are not listed: they wait for the log of a CI runner.",
   "macos-latest/*": "Measured from the CI runs of main (v1.3.0, 12.11): 35 skips, the same in all four jobs (3.11/3.12, symlink/copy): the Chrome E2E scenarios (job e2e), the Azure tests without the machine descriptor, the env lifecycle tests (process ownership backend on Linux only), BSD mktemp, file system limits and shellcheck (not installed on the macOS runner). The peer-outside-the-loopback test of test_skillsync_identity_pairing skips on macOS (category no-second-loopback): macOS has only 127.0.0.1 on its loopback by default, so 127.0.0.2 cannot be bound; Linux runs it. The expired-certificate test of test_skillsync_identity_team skips on macOS (category no-x509-validity-dates): the system openssl is LibreSSL without x509 -not_before/-not_after, so an already expired certificate cannot be issued there; Linux and Windows (Git for Windows openssl 3) run it. Not yet confirmed by a CI log.",
   "e2e-chrome": "The 13 Chrome scenario scripts (one test per tests/e2e/prototype/*.mjs, incl. test_widok, test_w and test_p) are allowed: CI runs no Chrome; the prototype E2E runs separately with Chrome and leased ports. The 11 tests of test_skillsync_milestone_page_e2e (the milestone view of the status page) skip the same way and run in the `e2e` job, where a skip is an error.",
   "macos-uv/*": "The local macOS matrix (macmatrix-driver) runs the interpreters of uv (python-build-standalone) 3.11 and 3.12, which have NO time.tzset (the system Python and the setup-python of the CI runners have it): the key of that layout is macos-uv = macos-latest plus the tests that skip on a missing time.tzset (categories no-tzset and windows-no-mechanism). The CI runners keep macos-latest."
@@ -3960,6 +3960,46 @@
    {
     "id": "test_skillsync_identity_tls.ServeCommand.test_single_origin_with_the_tls_listener_is_blocked_with_a_message_and_nothing_listens",
     "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_team.CaInit.test_a_wide_directory_is_refused",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_team.CaInit.test_permissions_are_private",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_team.Export.test_the_file_is_private",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_team.MemberInit.test_permissions_are_private",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_team.PrivateDirectories.test_a_directory_made_meanwhile_by_somebody_else_gets_the_checks_of_an_existing_one",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_team.Signing.test_a_ca_key_with_wide_permissions_is_not_used",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_server_cert.CredentialsTests.test_a_key_with_wide_permissions_is_refused",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_server_cert.CredentialsTests.test_a_symlinked_or_shared_key_is_refused",
+    "category": "filesystem"
+   },
+   {
+    "id": "test_skillsync_identity_server_cert.RefusalTests.test_an_open_output_directory_is_refused",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_registry.RefusedRegistryTest.test_a_symlink_in_place_of_the_file_is_refused_in_the_tree_and_in_the_commit",
+    "category": "symlinks-reason"
    }
   ],
   "macos-latest/symlink": [
