@@ -3,7 +3,8 @@
 `--open-plan` (CORE-2700-PERFPY, K5/D4/D5) answers with the first open plan only: what the hook takes from it must equal what it takes from
 the full report (differential cases), it starts no process outside `linkage`, reads no specs, FRD files or claims and one run record.
 The hook falls back to the full `status` with an older CLI. Both forms read the environment secrets once per call
-(`common.secrets_scope`) and close the scope also after an error. `dashboard show` does the same; the server never opens the scope."""
+(`common.secrets_scope`) and close the scope also after an error. `dashboard show`, `dashboard tests` and `backlog show` do the same; a parser
+never opens it (its caller is the command) and the server never opens the scope."""
 import argparse
 import ast
 import contextlib
@@ -548,7 +549,8 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
                                   if (isinstance(node, ast.Name) and node.id == 'secrets_scope')
                                   or (isinstance(node, ast.Attribute) and node.attr == 'secrets_scope'))
         self.assertEqual(aliases, [])
-        self.assertEqual(sorted(opened), [('dashboard/core.py', '_cmd_show'), ('dashboard/core.py', '_cmd_tests'), ('status.py', '_cmd_status')])
+        self.assertEqual(sorted(opened), [('backlog_cli.py', 'cmd_show'), ('dashboard/core.py', '_cmd_show'), ('dashboard/core.py', '_cmd_tests'),
+                                          ('status.py', '_cmd_status')])
 
 class OnlyTheKernelReadsTheEnvironmentSecrets(unittest.TestCase):
     def test_every_other_module_takes_them_from_masking_secrets(self):

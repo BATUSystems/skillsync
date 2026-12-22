@@ -26,7 +26,7 @@ import unicodedata
 from datetime import date, timedelta
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from .common import cut_whole, file_lines, redact, secrets_scope
+from .common import cut_whole, file_lines, redact
 from .doc_open import open_doc
 
 KEY = 'workflow.backlog'
@@ -175,8 +175,7 @@ def parse_backlog(text):
     """
     if text.startswith('\ufeff'):
         text = text[1:]
-    with secrets_scope():   # `redact` reads the environment once, not once per title (a file of 1 MiB holds ~95 000 tasks)
-        return _parse(file_lines(text))
+    return _parse(file_lines(text))   # the command opens `secrets_scope` (backlog_cli.cmd_show): a parser never does
 
 
 def _parse(lines):
