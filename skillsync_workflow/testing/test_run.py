@@ -28,7 +28,7 @@ from pathlib import Path
 from ..checkpoint_log import ids_in_progress, parse_checkpoints
 from ..common import read_project
 from ..fsutil import isabs
-from ..quality import _test_counts, _vstest_summary, evidence_reason, karma_unexecuted_reason, run_validation
+from ..quality import _cargo_totals, _test_counts, _vstest_summary, evidence_reason, karma_unexecuted_reason, run_validation
 from ..runs import _slug
 from . import test_events as events
 from . import test_gate
@@ -53,7 +53,9 @@ def _failure_count(output, tool=None):
     found = re.search(r'(\d+) failed', output)
     total = max(total, int(found.group(1))) if found else total
     karma = karma_line.read_output(output)
-    return max(total, karma['failed']) if karma else total
+    total = max(total, karma['failed']) if karma else total
+    cargo = _cargo_totals(output)
+    return max(total, cargo[1]) if cargo else total
 
 
 _UNITTEST_FAILED = re.compile(r'(?m)^FAILED \(([^)\n]*)\)')
