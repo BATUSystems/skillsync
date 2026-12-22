@@ -68,18 +68,16 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   Which cell does not block comes from the plan (`informational` in `scripts/ci_plan.py`, read by `continue-on-error` of `ci.yml`), so the tests and the YAML share one
   source. Before READY of a release the full runs on macOS (both modes) and on Windows run locally on the sha of the candidate. The aggregate check `tests`, the ruleset,
   `rust-wheel.yml` and `release-smoke.yml` are unchanged.
-
 - **The warning of the `pre-implement` verdict says how to clear it (PL and EN):** a new gate and a new report with the line `Supersedes: name-of-the-old-report`.
   The skill `pre-implement` (PL and EN) and `docs/workflow-details.md` §8 describe the step.
 - **`doctor` after the attribution patterns changed:** the copy of the hook script that holds the attribution patterns differs from the generator data until `skillsync link` runs; `doctor` reports it with the existing warning "differ from the generator data (outdated copy)" and the step `skillsync link` (the new `prefilter` fields change that data). The copy stays at least as strict as before.
-
-- **Status page, the tab "Testy": a run that ended `BLOCKED` is "blocked", no longer "interrupted".** The attempt reader and the `tests` data of the page
+- **Cockpit, the tab "Testy": a run that ended `BLOCKED` is "blocked", no longer "interrupted".** The attempt reader and the `tests` data of the page
   give the new state `blocked` (PL "zablokowany", EN "blocked") when the recorded end is `BLOCKED`: the run ended without a trustworthy result
   (the command did not run, hit its timeout or was stopped by a signal, or exited 0 without a positive test count or with failures in its output),
   with its reason from `end.reason` in the body of the section. "Interrupted" stays for a run without a recorded end whose process is gone or has
   been silent past the threshold, and for an end with a missing or unknown status. Same chip style as "interrupted"; the event file format (`v: 1`)
   is unchanged, so older files read by the new rule. The test gate is unchanged: only `passed` is a proof. An older page shows no label for the new state.
-- **The status page (Cockpit) modules in their own package:** `skillsync_workflow/dashboard.py` is now `skillsync_workflow/dashboard/core.py`,
+- **The Cockpit modules in their own package:** `skillsync_workflow/dashboard.py` is now `skillsync_workflow/dashboard/core.py`,
   and `dashboard_agents`, `dashboard_attach`, `dashboard_detach`, `dashboard_estimates`, `dashboard_forecast`, `dashboard_http`, `dashboard_ports`,
   `dashboard_sessions`, `dashboard_tests`, `dashboard_token`, `identity` and `servers` live in `skillsync_workflow/dashboard/` without the prefix
   (`dashboard.http`, `dashboard.identity`, `dashboard.servers`, …). Their old names are deprecated: they keep working through 2.11.x and 2.12.x,
@@ -94,7 +92,6 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `quality` → `dashboard.identity` (`doctor` reads the owner identity on use). `_MOVED_TO` in `skillsync_workflow/__init__.py` maps an old name
   to the full new one, and `scripts/merge_modules.py` counts a change of the former `dashboard.py` as a change of `dashboard.core` (`BECAME_PACKAGE`).
   `py_compile` in CI and in the documented checks covers `skillsync_workflow/dashboard/*.py`.
-
 - **`cargo test` runs: ignored tests are skipped tests.** `skillsync test-run` now counts the `I ignored` of every `test result:` line of `cargo test` as skipped,
   on every path (adapter, no adapter, `--format lines`). A run with `#[ignore]` tests and exit code 0 therefore ends `BLOCKED`
   ("Skipped tests require explicit disposition") unless `--allow-skips` is given; before, those tests were not counted and the run passed.

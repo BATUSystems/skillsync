@@ -25,7 +25,7 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | `milestone` (`list`, `graph`, `show`, `check`, `tracker`) | [Milestone'y](#milestoney-milestone) |
 | `test-run` | [Testy](#testy-test-run) |
 | `dashboard`, `approvals` | [Dashboard i zgody](#dashboard-i-zgody) |
-| `identity` (`pair`, `show`, `unpair`, `ca-init`, `init`, `sign`, `export`, `team`) | [Tożsamość właściciela](#tożsamość-właściciela-identity) |
+| `identity` (`pair`, `show`, `unpair`, `ca-init`, `init`, `sign`, `export`, `server-cert`, `team`) | [Tożsamość właściciela](#tożsamość-właściciela-identity) |
 | `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark`, `backlog` (`show`, `progress`) | [Rozszerzenia workflow](#rozszerzenia-workflow) |
 | `prototype` | [Prototypy](#prototypy) |
 | `leakcheck`, `leakguard` | [Bezpieczeństwo](#bezpieczeństwo) |

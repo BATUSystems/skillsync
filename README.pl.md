@@ -238,6 +238,7 @@ Dokumentacja (`docs/`) jest po polsku; skille i interfejs Kokpitu są dostępne 
 | zrobić klikalny prototyp HTML | [prototypes](docs/prototypes.md) |
 | założyć własną warstwę organizacji lub osobistą | [layers-authoring](docs/layers-authoring.md), [przykład](docs/examples/personal-layer/) |
 | zrozumieć izolację i `leakcheck` | [security](docs/security.md) |
+| wpuścić zespół do Kokpitu certyfikatami klienta | [team-identity](docs/team-identity.md) |
 | uruchomić testy i zobaczyć wyniki | [test-adapters](docs/test-adapters.md) |
 | poznać kontrakt JSON Kokpitu | [dashboard-contract](docs/dashboard-contract.md) |
 | przejść na nowszą wersję | [upgrading](docs/upgrading.md) |
