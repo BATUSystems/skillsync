@@ -197,7 +197,6 @@ class DoctorFindings(Case):
         self.assertTrue(fired)
         self.assertTrue(missing)
 
-
     def test_a_package_deleted_in_the_window_leaves_the_finding_to_be_judged(self):
         self.put(self.package, '{"devDependencies": {"jest-junit": "1"}}')
         with self.window(self.package, self.delete(self.package)) as fired:
