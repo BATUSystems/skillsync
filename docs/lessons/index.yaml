@@ -536,6 +536,10 @@ lessons:
     title: "Adres LAN maszyny wirtualnej CI na macOS znika w trakcie testu: ponawiaj warunek środowiska, nie zachowanie produktu"
     tags: [skillsync, tests, macos, ci, network, flaky, dashboard]
     paths: ['tests/unified_helpers.py', 'tests/test_skillsync_unified_origins.py', 'tests/test_skillsync_unified_loopback.py', 'tests/test_skillsync_unified_network.py', 'tests/test_skillsync_unified_prototype_actions.py', 'tests/test_skillsync_dashboard_ports.py', 'tests/test_skillsync_dashboard_single_port_golden.py', 'tests/test_skillsync_unified_lan_helpers.py']
+  - path: liczniki-cargo-test-suma-po-binarkach.md
+    title: "Liczniki `cargo test`: suma linii `test result:` po wszystkich binarkach, nie pierwsze trafienie `N passed`"
+    tags: [skillsync, testing, test-run, cargo, rust, counts, adapters]
+    paths: ['skillsync_workflow/quality.py', 'skillsync_workflow/testing/test_run.py', 'skillsync_workflow/testing/test_adapters/rust.py', 'tests/test_skillsync_cargo_totals.py', 'tests/test_skillsync_adapter_rust.py']
   - path: nazwa-localhost-i-ipv6-zaleza-od-przegladarki.md
     title: "Nazwa *.localhost: każda przeglądarka rozwiązuje ją po swojemu, a Chrome idzie najpierw na [::1]"
     tags: [skillsync, dashboard, identity, localhost, ipv6, browser, safari, cookies]
@@ -548,10 +552,6 @@ lessons:
     title: "Porównanie Kokpitu na żywo dwóch wersji: serwer rodzaju `project` z warstwą z `SKILLSYNC_CONFIG`, bo `--layer` i `--port` dają serwer standalone bez Historii"
     tags: [testing, dashboard, verification, chrome, cdp, process]
     paths: ['skillsync_workflow/dashboard/token.py', 'skillsync_workflow/dashboard/core.py', 'skillsync_workflow/dashboard/http.py']
-  - path: liczniki-cargo-test-suma-po-binarkach.md
-    title: "Liczniki `cargo test`: suma linii `test result:` po wszystkich binarkach, nie pierwsze trafienie `N passed`"
-    tags: [skillsync, testing, test-run, cargo, rust, counts, adapters]
-    paths: ['skillsync_workflow/quality.py', 'skillsync_workflow/testing/test_run.py', 'skillsync_workflow/testing/test_adapters/rust.py', 'tests/test_skillsync_cargo_totals.py', 'tests/test_skillsync_adapter_rust.py']
   - path: licznik-eskalacji-liczy-rekordy-kroku-nie-usterke.md
     title: "Licznik `escalate` liczy rekordy problemu kroku, nie jedną usterkę: rundy review pod jedną nazwą kroku szybko dają `stop`"
     tags: [skillsync, workflow, escalation, checkpoint, review, orchestrator]
