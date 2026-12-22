@@ -1,7 +1,8 @@
 """The `dashboard:` setting (machine config and project manifest) that narrows or sets where `dashboard serve` listens.
 
 Keys: `local_only` (true: both sockets on 127.0.0.1), `read_bind`, `approve_bind` (a literal address, `localhost`, `0.0.0.0`
-or `::`) and the nested `worktrees` (`exclude`: list of worktree paths, `inactive_days`: integer >= 1, `mode`: `attached` (default) or `auto`;
+or `::`), the nested `identity` (`team: true|false`, NOPASS part B: the team identity by a client certificate; it counts only when the manifest AND the
+machine config both say `true`, see `team_enabled`) and the nested `worktrees` (`exclude`: list of worktree paths, `inactive_days`: integer >= 1, `mode`: `attached` (default) or `auto`;
 manifest only, refused in the machine config). Precedence of the sources is flag > manifest > machine config > default (`dashboard_ports.resolve`); within one
 source an explicit `read_bind`/`approve_bind` wins over the `local_only` shortcut. The manifest (a repository one may have cloned) can only
 NARROW: a non-loopback bind there is refused (BLOCKED, `doctor` error); widening is for a flag or the machine config. `local_only: false` means "no preference"
@@ -12,7 +13,8 @@ import ipaddress
 from . import dashboard_worktrees, layers
 from .common import load_yaml
 
-KNOWN_KEYS = ('local_only', 'read_bind', 'approve_bind', 'worktrees')
+KNOWN_KEYS = ('local_only', 'read_bind', 'approve_bind', 'worktrees', 'identity')
+IDENTITY_KEYS = ('team',)
 WORKTREE_KEYS = ('exclude', 'inactive_days', 'mode')
 DEFAULT_INACTIVE_DAYS = 7
 LOOPBACK_BIND = '127.0.0.1'
@@ -49,6 +51,16 @@ def _worktrees_errors(value, where):
     return errors
 
 
+def _identity_errors(value, where):
+    """Errors of the nested `identity` section (key names only, never values)."""
+    if not isinstance(value, dict):
+        return [f'{where}: must be a mapping']
+    errors = [f'{where}.{key}: unknown key (known: {", ".join(IDENTITY_KEYS)})' for key in value if key not in IDENTITY_KEYS]
+    if 'team' in value and not isinstance(value['team'], bool):
+        errors.append(f'{where}.team: must be true or false')
+    return errors
+
+
 def _validate(section, where, manifest=True):
     """`(errors, warnings)` of the shape of a `dashboard:` section."""
     errors, warnings = [], []
@@ -66,6 +78,8 @@ def _validate(section, where, manifest=True):
             problem = _bind_problem(section[key])
             if problem:
                 errors.append(f'{where}.{key}: {problem}')
+    if 'identity' in section:
+        errors.extend(_identity_errors(section['identity'], f'{where}.identity'))
     if 'worktrees' in section:
         if manifest:
             errors.extend(_worktrees_errors(section['worktrees'], f'{where}.worktrees'))
@@ -130,6 +144,31 @@ def machine_section():
     if not isinstance(data, dict):
         raise ValueError(f'machine config {path}: must be a mapping')
     return data.get('dashboard')
+
+
+def team_enabled(manifest, machine=None):
+    """`(enabled, reason)`: the team identity (a client certificate checked against the registry of the team) is on only when the project manifest
+    (`dashboard.identity.team: true`) AND the machine config (the consent of this computer, the same key) both say so. `machine` is the
+    `dashboard:` section of the machine config (None: read it). `reason` is None when on, else `manifest-off`, `machine-off`, `both-off` or
+    `invalid-config` (a section that cannot be read counts as off, never as an exception: this is asked on the request path)."""
+    try:
+        project = manifest.get('dashboard') if isinstance(manifest, dict) else None
+        section = machine_section() if machine is None else machine
+        for where, value in (('manifest', project), ('machine', section)):
+            errors, _warnings = validate_dashboard(value, where, narrow_only=where == 'manifest')
+            if errors:
+                return False, 'invalid-config'
+    except (ValueError, OSError, RuntimeError):
+        return False, 'invalid-config'
+
+    def on(value):
+        identity = value.get('identity') if isinstance(value, dict) else None
+        return isinstance(identity, dict) and identity.get('team') is True
+
+    project_on, machine_on = on(project), on(section)
+    if project_on and machine_on:
+        return True, None
+    return False, 'both-off' if not project_on and not machine_on else ('manifest-off' if not project_on else 'machine-off')
 
 
 def worktree_settings(manifest):

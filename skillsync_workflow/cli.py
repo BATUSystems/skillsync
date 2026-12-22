@@ -4986,6 +4986,11 @@ def cmd_identity_export(args) -> int:
     return team.cmd_export(args)
 
 
+def cmd_identity_team(args) -> int:
+    from skillsync_workflow.dashboard import registry
+    return registry.cmd_team(args)
+
+
 class _TopParser(argparse.ArgumentParser):
     """The root parser. When only one command was registered (parse first, import later), an error of the root parser
     (`unrecognized arguments`, an invalid command) first completes the tree, so its usage line lists every command as before."""
@@ -5241,6 +5246,28 @@ def main() -> None:
     identity_export_parser.add_argument("--dir", default=None, help="Directory of the member key (default: the identity directory)")
     identity_export_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
     identity_export_parser.set_defaults(func=cmd_identity_export)
+    identity_team_parser = identity_subparsers.add_parser(
+        "team", help="List the team registry of the organisation layer or check a certificate against it (read-only)",
+        description="The registry of the team is identity/team.yaml in the organisation layer. It counts only as committed in the layer "
+                    "repository (HEAD): a file that differs from the commit, a layer that is no git checkout or a damaged file gives no "
+                    "members. `list` shows the members and the state of the registry (approved, dirty, missing, invalid, no-git); "
+                    "`check` tells whether a fingerprint (64 hex digits) or a certificate file (PEM) is in the approved registry. "
+                    "Members are added or removed by a commit of that file in the layer; nothing here writes it.")
+    identity_team_subparsers = identity_team_parser.add_subparsers(dest="team_command", required=True)
+    identity_team_list_parser = identity_team_subparsers.add_parser(
+        "list", help="Show the members and the state of the registry",
+        description="Show the members of the registry of the organisation layer and its state. Read-only.")
+    add_layer_flag(identity_team_list_parser)
+    identity_team_list_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_team_list_parser.set_defaults(func=cmd_identity_team)
+    identity_team_check_parser = identity_team_subparsers.add_parser(
+        "check", help="Tell whether a fingerprint or a certificate file is in the approved registry",
+        description="Exit 0 when the SHA-256 fingerprint (64 hex digits, any letter case) or the certificate file (PEM) is a member in the committed "
+                    "registry, 1 when it is not, 2 when the registry is not approved (dirty, missing, invalid, no git) or the input is bad.")
+    identity_team_check_parser.add_argument("subject", metavar="FINGERPRINT-OR-PEM", help="A SHA-256 fingerprint (64 hex digits) or a certificate file")
+    add_layer_flag(identity_team_check_parser)
+    identity_team_check_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_team_check_parser.set_defaults(func=cmd_identity_team)
 
     # One command needs only its own module: parse first, import later (the full tree is built for `--help`, `completion`
     # and unknown commands, where the help and the error text list every command).

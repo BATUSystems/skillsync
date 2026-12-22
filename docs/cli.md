@@ -25,7 +25,7 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | `milestone` (`list`, `graph`, `show`, `check`, `tracker`) | [Milestone'y](#milestoney-milestone) |
 | `test-run` | [Testy](#testy-test-run) |
 | `dashboard`, `approvals` | [Dashboard i zgody](#dashboard-i-zgody) |
-| `identity` (`pair`, `show`, `unpair`, `ca-init`, `init`, `sign`, `export`) | [Tożsamość właściciela](#tożsamość-właściciela-identity) |
+| `identity` (`pair`, `show`, `unpair`, `ca-init`, `init`, `sign`, `export`, `team`) | [Tożsamość właściciela](#tożsamość-właściciela-identity) |
 | `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark` | [Rozszerzenia workflow](#rozszerzenia-workflow) |
 | `prototype` | [Prototypy](#prototypy) |
 | `leakcheck`, `leakguard` | [Bezpieczeństwo](#bezpieczeństwo) |
@@ -1197,6 +1197,8 @@ Przeglądarkę tego komputera paruje się raz w terminalu; potem Kokpit każdego
 | `identity init --name N [--email A] [--dir K] [--json]` | klucz członka (EC P-256, 0600, w katalogu tożsamości, nigdy nie nadpisywany) i żądanie certyfikatu (CSR); wypisuje ścieżkę CSR i 16 znaków odcisku klucza publicznego | 0 PASS, 1 FAIL, 2 BLOCKED |
 | `identity sign CSR [--days N] [--ca-dir K] [--out P] [--email A] [--json]` | CA podpisuje żądanie: tylko `clientAuth`, `CA:FALSE`, nazwa z żądania (rozszerzenia z żądania są ignorowane), domyślnie 365 dni (najwyżej 825); raport podaje pełny SHA-256 certyfikatu (wpis rejestru); tylko w terminalu (hasło CA) | 0 PASS, 1 FAIL, 2 BLOCKED |
 | `identity export [--cert P] [--ca-cert P] [--out P] [--dir K] [--json]` | `.p12` z kluczem, certyfikatem członka i certyfikatem CA; hasło pliku wpisane dwa razy; plik 0600; tylko w terminalu | 0 PASS, 1 FAIL, 2 BLOCKED |
+| `identity team list [--layer ID=PATH] [--json]` | rejestr zespołu: plik `identity/team.yaml` w warstwie organizacji (ostatnia obecna warstwa `org`, bez tłumaczeń); pokazuje członków (imię, odcisk SHA-256, data, konto, role) i stan: `approved` (zacommitowany), `dirty` (plik różni się od `HEAD`), `missing` (brak w `HEAD`), `invalid` (odrzucony przez parser), `no-git` (warstwa nie jest własnym checkoutem git). Liczy się wyłącznie rewizja `HEAD` warstwy; brudny, nieśledzony, usunięty albo podmieniony na link plik nie daje członków. Dodanie lub usunięcie członka to commit tego pliku w warstwie (polecenie niczego nie zapisuje) | 0 PASS (także dla stanu innego niż `approved`: stan jest w raporcie), 2 BLOCKED (brak warstwy organizacji) |
+| `identity team check ODCISK-LUB-PEM [--layer ID=PATH] [--json]` | czy odcisk (64 znaki szesnastkowe, wielkość liter bez znaczenia) albo plik certyfikatu PEM jest członkiem zatwierdzonego rejestru | 0 PASS (członek), 1 FAIL (nie członek), 2 BLOCKED (rejestr nie jest `approved`, zły argument, brak warstwy) |
 
 Polecenia zespołu wymagają polecenia `openssl` (na Windows dostarcza je Git for Windows); hasła trafiają do procesu `openssl` tylko przez zmienną jego środowiska, nigdy przez argument. Rejestr zespołu i serwer TLS: kolejne kroki części B.
 
