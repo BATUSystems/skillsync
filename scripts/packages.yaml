@@ -11,8 +11,9 @@
 # `route` must return for it, `max_bytes` the budget of the records ONE module file of the package routes to (report only; the first value
 # is the measurement rounded up to 8 KiB). A new module needs no entry here; a record with its path in `paths` of the index covers it.
 version: 1
-strict: [kernel, security, testing]
-compat: []   # no exceptions: `security` imports only the kernel
+strict: [kernel, security, testing, prototypes, dashboard]
+compat:   # one exception (CORE-2110-M3 Q6): `doctor` reads the owner identity, imported on use only
+  - {from: quality, to: identity}
 packages:
   - id: kernel
     modules:
@@ -89,6 +90,9 @@ packages:
       - agent_runs
       - ceremony
       - claims
+      - dashboard_history     # plan status changes and their history (`status` → `abandon_plan`); a flat file in `workflow` since M3
+      - dashboard_listen      # the `dashboard` settings, validated outside the status page too (`milestone_source`, `quality`); since M3
+      - dashboard_worktrees   # worktree settings of the status page, read by `milestone_source`; since M3
       - delivery
       - delivery_mode
       - dispatch
@@ -153,7 +157,16 @@ packages:
   - id: dashboard
     modules:
       - dashboard
-      - dashboard_*
+      - dashboard_agents
+      - dashboard_attach
+      - dashboard_detach
+      - dashboard_estimates
+      - dashboard_forecast
+      - dashboard_http
+      - dashboard_ports
+      - dashboard_sessions
+      - dashboard_tests
+      - dashboard_token
       - identity          # the owner identity of the status page
       - servers
     knowledge:

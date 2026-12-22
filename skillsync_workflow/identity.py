@@ -823,6 +823,12 @@ def _running_pages():
     return _pairable_servers(prune=False)
 
 
+def identity_findings(language):
+    """The owner identity lines of `skillsync doctor` (`doctor_findings`); `quality.doctor` imports this module on use (the `compat`
+    entry of `scripts/packages.yaml`). Moved from `dashboard` in M3."""
+    return doctor_findings(language)
+
+
 def doctor_findings(lang, store=None, servers=None):
     """`[(level, path, reason)]` of `skillsync doctor`: the lines of `mode_notes` for this machine and, where the identity is on, what each
     running status page says in its state file: it does not hold [::1], it gives no identity, or it listens beyond the loopback. Nothing

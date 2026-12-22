@@ -2105,9 +2105,3 @@ def register(subparsers):
     i18n.add_language_argument(url)
     url.add_argument('--json', action='store_true', help='JSON {schema, status, url, port, pid[, tab, tabs, role, readUrl, lanUrls]} or BLOCKED {code, reason} (exit 2)')
     url.set_defaults(func=_cmd_url)
-
-
-def identity_findings(language):
-    """The owner identity lines of `skillsync doctor` (`identity.doctor_findings`)."""
-    from . import identity
-    return identity.doctor_findings(language)
