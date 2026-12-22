@@ -4952,17 +4952,17 @@ def cmd_skills_index(args) -> int:
 
 
 def cmd_identity_show(args) -> int:
-    from skillsync_workflow import identity
+    from skillsync_workflow.dashboard import identity
     return identity.cmd_show(args)
 
 
 def cmd_identity_unpair(args) -> int:
-    from skillsync_workflow import identity
+    from skillsync_workflow.dashboard import identity
     return identity.cmd_unpair(args)
 
 
 def cmd_identity_pair(args) -> int:
-    from skillsync_workflow import identity
+    from skillsync_workflow.dashboard import identity
     return identity.cmd_pair(args)
 
 

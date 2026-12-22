@@ -60,12 +60,13 @@ class TestRunStep(unittest.TestCase):
             report = fresh("from skillsync_workflow.testing import test_run\n"
                            "result = test_run.resolve_step(sys.argv[2], 'R1', None)", directory)
         self.assertEqual(report['result'], ['F1.1', 'checkpoint'])
-        self.assertNotIn('skillsync_workflow.dashboard', report['loaded'])
+        self.assertNotIn('skillsync_workflow.dashboard.core', report['loaded'])
 
 
 class OldNames(unittest.TestCase):
     def test_every_moved_name_is_the_same_object_in_the_dashboard(self):
-        from skillsync_workflow import checkpoint_log, dashboard
+        from skillsync_workflow import checkpoint_log
+        from skillsync_workflow.dashboard import core as dashboard
         self.assertEqual(len(set(NAMES)), 23)
         for name in NAMES:
             with self.subTest(name=name):

@@ -4,7 +4,8 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-from skillsync_workflow import dashboard, status
+from skillsync_workflow import status
+from skillsync_workflow.dashboard import core as dashboard
 from tests.test_skillsync_workflow import WorkflowFixture
 
 PLAN = ('# Plan\n## Cel\nc\n## Kryteria\nk\n## TESTY\nt\n## Wiedza\nw\n## Ryzyka\nr\n## Kontrakty\nk\n## Migracja\nm\n'

@@ -73,15 +73,15 @@ def resolve_run_id(root, kind, run_id, spec=None, plan=None):
         if not agent_runs.RUN_ID_RE.fullmatch(run_id):
             raise ValueError(f"--run-id: pattern {agent_runs.RUN_ID_RE.pattern}")
         return run_id
-    from . import dashboard
+    from . import doctext, plan_docs, plan_text
     base = Path(root).resolve()
     spec_path, plan_path = _inside_root(base, spec, "--spec"), _inside_root(base, plan, "--plan")
     if kind == "spec":
         if spec_path is None:
-            plans, specs = dashboard.list_plans(base), dashboard.list_specs(base)
-            chosen = dashboard.choose_plan(plans)
+            plans, specs = plan_docs.list_plans(base), plan_docs.list_specs(base)
+            chosen = plan_docs.choose_plan(plans)
             referenced = {item["spec"] for item in plans if item.get("spec")}
-            candidates = [item for item in specs if item["status"] in dashboard.SPEC_OPEN and item["path"] not in referenced
+            candidates = [item for item in specs if item["status"] in plan_text.SPEC_OPEN and item["path"] not in referenced
                           and not (chosen and chosen["mtime"] >= item["mtime"])]   # the rule of the page: an open spec newer than the plan
             if len(candidates) > 1:
                 raise ValueError("Several open specs without a plan: pass --spec <file> or --run-id")
@@ -89,11 +89,11 @@ def resolve_run_id(root, kind, run_id, spec=None, plan=None):
             spec_path = base / rel if rel and (base / rel).is_file() else None
         if spec_path is None:
             raise ValueError("No spec selected: pass --spec <file> or --run-id")
-        fields = dashboard.parse_header(dashboard.read_masked(spec_path, 400_000))[1]
+        fields = plan_text.parse_header(doctext.read_masked(spec_path, 400_000))[1]
         stem = spec_path.stem
         names = []
         for value in (fields.get("przebieg") or fields.get("run"), fields.get("plan")):
-            token = dashboard.first_token(value)
+            token = plan_text.first_token(value)
             if token:
                 names.append(Path(token).stem if value is fields.get("plan") else token)
         names.append(stem)
@@ -108,10 +108,10 @@ def resolve_run_id(root, kind, run_id, spec=None, plan=None):
                          and (item.name == stem or item.name.endswith("-" + stem))) if runs.is_dir() and not runs.is_symlink() else []
         return similar[-1] if similar else names[0]
     if plan_path is not None:
-        fields = dashboard.parse_header(dashboard.read_masked(plan_path, 400_000))[1]
-        token = dashboard.first_token(fields.get("przebieg") or fields.get("run"))
+        fields = plan_text.parse_header(doctext.read_masked(plan_path, 400_000))[1]
+        token = plan_text.first_token(fields.get("przebieg") or fields.get("run"))
     else:
-        chosen = dashboard.choose_plan(dashboard.list_plans(base))
+        chosen = plan_docs.choose_plan(plan_docs.list_plans(base))
         token = chosen.get("run") if chosen else None
     if not token or not agent_runs.RUN_ID_RE.fullmatch(token):
         raise ValueError("Could not determine the plan run (no plan or no `Przebieg:` (or `Run:`) line): pass --run-id")
@@ -220,8 +220,8 @@ def spec_review_recorded(root, run_id):
         return True   # nothing can be said about a store that is a link: no remark
     if directory.is_dir() and not directory.is_symlink():
         try:
-            from . import dashboard
-            if dashboard.review_rounds([item.name.lower() for item in directory.iterdir() if item.is_file() and not item.is_symlink()], "spec"):
+            from . import plan_text
+            if plan_text.review_rounds([item.name.lower() for item in directory.iterdir() if item.is_file() and not item.is_symlink()], "spec"):
                 return True
             events = agent_runs.read_events(directory)
         except (OSError, ValueError):

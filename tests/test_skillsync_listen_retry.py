@@ -16,7 +16,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from skillsync_workflow import dashboard_http as dh  # noqa: E402
+from skillsync_workflow.dashboard import http as dh  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
 
 REAL_ACTIVATE = socketserver.TCPServer.server_activate

@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-from skillsync_workflow import dashboard_http as dh  # noqa: E402
+from skillsync_workflow.dashboard import http as dh  # noqa: E402
 from skillsync_workflow import prototype as pt  # noqa: E402
 from skillsync_workflow import stopsignal  # noqa: E402
 from serve_start import lost_bind  # noqa: E402

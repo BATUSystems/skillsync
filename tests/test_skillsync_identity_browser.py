@@ -40,11 +40,11 @@ for _entry in (str(ROOT), str(ROOT / "tests")):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
 
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
-from skillsync_workflow import dashboard_ports as ports  # noqa: E402
-from skillsync_workflow import dashboard_sessions as ds  # noqa: E402
-from skillsync_workflow import dashboard_token  # noqa: E402
-from skillsync_workflow import identity  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
+from skillsync_workflow.dashboard import ports  # noqa: E402
+from skillsync_workflow.dashboard import sessions as ds  # noqa: E402
+from skillsync_workflow.dashboard import token as dashboard_token  # noqa: E402
+from skillsync_workflow.dashboard import identity  # noqa: E402
 from skillsync_workflow import status as status_mod  # noqa: E402
 from tests import test_skillsync_prototype_handoff as handoff  # noqa: E402
 from tests.test_skillsync_identity_pairing import PairingCase, Terminal, ipv6_loopback  # noqa: E402
@@ -398,7 +398,7 @@ class OwnerHandover(handoff.Base):
         who = self.owner()
         _done, child = self.hand_over(who)
         self.assertEqual(self.me(child)["user"]["login"], ds.IDENTITY_LOGIN)   # control
-        code = ("import sys; sys.path.insert(0, sys.argv[1]); from skillsync_workflow import identity; "
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from skillsync_workflow.dashboard import identity; "
                 "print(identity.IdentityStore(sys.argv[2]).unpair())")
         done = subprocess.run([sys.executable, "-c", code, str(ROOT), str(self.identity_dir)], capture_output=True, text=True, timeout=60)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "1"), done.stderr)
@@ -745,7 +745,7 @@ class RealServer(PairingCase):
 
 EXCLUSIVE_SPY = '''import json, os, sys
 sys.path.insert(0, {root!r})
-from skillsync_workflow import dashboard_http as _srv
+from skillsync_workflow.dashboard import http as _srv
 
 
 def _spy():
@@ -840,7 +840,7 @@ class ExclusiveSockets(PairingCase):
 
 STOP_SPY = '''import os, sys
 sys.path.insert(0, {root!r})
-from skillsync_workflow import dashboard_http as _srv
+from skillsync_workflow.dashboard import http as _srv
 
 _real = _srv._start_listeners
 

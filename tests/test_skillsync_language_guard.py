@@ -28,7 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-from skillsync_workflow import dashboard_http, i18n, prototype, prototype_server  # noqa: E402
+from skillsync_workflow import i18n, prototype, prototype_server  # noqa: E402
+from skillsync_workflow.dashboard import http as dashboard_http
 from tests import test_skillsync_json_fields_k19 as k19  # noqa: E402  (module import: its test classes are not collected here a second time)
 from tests.test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 from tests.test_skillsync_prototype import PrototypeFixture  # noqa: E402
@@ -187,42 +188,48 @@ EXCEPTIONS = [
     *_entries(_W + 'quality.py', 'review', 'exact', 'control-code', 'canonical value of the review profile', 'prototyp'),
     *_entries(_W + 'quality.py', 'docs_profile', 'exact', 'control-code', 'canonical value of the review profile', 'kod'),
     *_entries(_W + 'quality.py', 'register', 'quote', 'control-code', 'the help names the values of `--profile`', 'else kod', 'default: prototyp'),
-    *_entries(_W + 'dashboard.py', 'report_warnings', 'exact', 'program-line',
+    *_entries(_W + 'plan_text.py', 'report_warnings', 'exact', 'program-line',
               'value of `run.parseWarnings[].segment`, part of the status contract (docs/dashboard-contract.md)', 'raport', 'w toku', 'zrobione'),
 
     # readers of documents written by people, in Polish or in English
     *_entries(_W + 'checkpoint_log.py', '<module>', 'within', 'document-parser', 'regex of the checkpoint, plan or spec lines',
               'w\\s+toku\\s*:?', '\\s+(?:i|oraz)\\s+'),
-    *_entries(_W + 'dashboard.py', '<module>', 'within', 'document-parser', 'regex of the checkpoint, plan or spec lines',
-              '(?:czeka|waiting)\\s*:', '(?:trwa|running|ongoing)',
-              '(?:kto|who)\\s*:', '(?:czeka\\s+na|waiting\\s+for)', '(?:Pytania otwarte|Open questions)', 'przyj[eę]te|assumed',
-              '(?P<name>Progress|Kroki|Steps)'),
-    *_entries(_W + 'dashboard.py', '<module>', 'exact', 'document-parser', 'value a person writes in a checkpoint, a table or `(kto: ...)`',
-              'nic', 'brak', 'nie', 'żadne', 'żaden', 'odbiór', 'odbior', 'akceptujacy', 'komentujacy', 'założenie', 'zalozenie'),
-    *_entries(_W + 'dashboard.py', '<module>', 'exact', 'document-parser', 'role a person writes in `(kto: ...)`', 'ekspert'),
-    *_entries(_W + 'dashboard.py', 'wait_item', 'exact', 'document-parser', 'word searched in the waiting item of a checkpoint', 'prototyp'),
-    *_entries(_W + 'dashboard.py', 'wait_item', 'within', 'document-parser', 'regex of the waiting item', 'prototyp\\w*\\s+(?P<slug>'),
-    *_entries(_W + 'dashboard.py', 'handover_value', 'exact', 'document-parser', 'header field of a plan', 'oddanie'),
-    *_entries(_W + 'dashboard.py', 'consent_buttons', 'exact', 'document-parser', 'word of a status line of a sketch', 'szkic'),
-    *_entries(_W + 'dashboard.py', 'compute_acts', 'exact', 'document-parser', 'part of a report file name', 'prototyp'),
-    *_entries(_W + 'dashboard.py', 'waiting_items', 'exact', 'document-parser', 'word searched in the waiting items', 'prototyp'),
-    *_entries(_W + 'dashboard.py', 'build_status', 'exact', 'document-parser', 'header field of a plan or a spec', 'prototyp'),
+    *_entries(_W + 'plan_text.py', '<module>', 'within', 'document-parser', 'regex of the checkpoint, plan or spec lines',
+              '(?:czeka|waiting)\\s*:', '(?:trwa|running|ongoing)', '(?:kto|who)\\s*:', '(?P<name>Progress|Kroki|Steps)'),
+    *_entries(_W + 'waiting.py', '<module>', 'within', 'document-parser', 'regex of the checkpoint, plan or spec lines',
+              '(?:czeka\\s+na|waiting\\s+for)'),
+    *_entries(_W + 'dashboard/core.py', '<module>', 'within', 'document-parser', 'regex of the checkpoint, plan or spec lines',
+              '(?:Pytania otwarte|Open questions)', 'przyj[eę]te|assumed'),
+    *_entries(_W + 'plan_text.py', '<module>', 'exact', 'document-parser', 'value a person writes in a checkpoint, a table or `(kto: ...)`',
+              'nic', 'brak', 'nie', 'żadne', 'żaden'),
+    *_entries(_W + 'waiting.py', '<module>', 'exact', 'document-parser', 'value a person writes in a checkpoint, a table or `(kto: ...)`',
+              'odbiór', 'odbior', 'akceptujacy', 'komentujacy'),
+    *_entries(_W + 'dashboard/core.py', '<module>', 'exact', 'document-parser', 'value a person writes in a checkpoint, a table or `(kto: ...)`',
+              'założenie', 'zalozenie'),
+    *_entries(_W + 'waiting.py', '<module>', 'exact', 'document-parser', 'role a person writes in `(kto: ...)`', 'ekspert'),
+    *_entries(_W + 'waiting.py', 'wait_item', 'exact', 'document-parser', 'word searched in the waiting item of a checkpoint', 'prototyp'),
+    *_entries(_W + 'waiting.py', 'wait_item', 'within', 'document-parser', 'regex of the waiting item', 'prototyp\\w*\\s+(?P<slug>'),
+    *_entries(_W + 'dashboard/core.py', 'handover_value', 'exact', 'document-parser', 'header field of a plan', 'oddanie'),
+    *_entries(_W + 'dashboard/core.py', 'consent_buttons', 'exact', 'document-parser', 'word of a status line of a sketch', 'szkic'),
+    *_entries(_W + 'dashboard/core.py', 'compute_acts', 'exact', 'document-parser', 'part of a report file name', 'prototyp'),
+    *_entries(_W + 'waiting.py', 'waiting_items', 'exact', 'document-parser', 'word searched in the waiting items', 'prototyp'),
+    *_entries(_W + 'dashboard/core.py', 'build_status', 'exact', 'document-parser', 'header field of a plan or a spec', 'prototyp'),
     # keys of WHO_ALIASES: role words that checkpoints written in Polish use
-    *_entries(_W + 'dashboard.py', '<module>', 'exact', 'document-parser', 'WHO_ALIASES keys: role words read from checkpoints',
+    *_entries(_W + 'waiting.py', '<module>', 'exact', 'document-parser', 'WHO_ALIASES keys: role words read from checkpoints',
               'akceptujący', 'komentujący'),
-    *_entries(_W + 'dashboard.py', 'parse_header', 'exact', 'document-parser', 'header field of a document', 'przebieg'),
-    *_entries(_W + 'dashboard.py', '_plan_content', 'exact', 'document-parser', 'header field of a document', 'przebieg'),
-    *_entries(_W + 'dashboard.py', 'spec_run_id', 'exact', 'document-parser', 'header field of a document', 'przebieg'),
-    *_entries(_W + 'dashboard.py', 'build_status', 'exact', 'document-parser', 'header field of a document and key of the `trwa:` stages',
+    *_entries(_W + 'plan_text.py', 'parse_header', 'exact', 'document-parser', 'header field of a document', 'przebieg'),
+    *_entries(_W + 'plan_docs.py', '_plan_content', 'exact', 'document-parser', 'header field of a document', 'przebieg'),
+    *_entries(_W + 'dashboard/core.py', 'spec_run_id', 'exact', 'document-parser', 'header field of a document', 'przebieg'),
+    *_entries(_W + 'dashboard/core.py', 'build_status', 'exact', 'document-parser', 'header field of a document and key of the `trwa:` stages',
               'przebieg', 'trwa'),
-    *_entries(_W + 'dashboard.py', 'compute_acts', 'exact', 'control-code', 'internal key of the `trwa:` stages', 'trwa'),
-    *_entries(_W + 'dashboard.py', 'build_result', 'exact', 'document-parser', 'heading of the result section of a plan', 'Wynik'),
-    *_entries(_W + 'dashboard.py', 'consent_buttons', 'exact', 'document-parser', 'phrase of a status line written by a person',
+    *_entries(_W + 'dashboard/core.py', 'compute_acts', 'exact', 'control-code', 'internal key of the `trwa:` stages', 'trwa'),
+    *_entries(_W + 'dashboard/core.py', 'build_result', 'exact', 'document-parser', 'heading of the result section of a plan', 'Wynik'),
+    *_entries(_W + 'dashboard/core.py', 'consent_buttons', 'exact', 'document-parser', 'phrase of a status line written by a person',
               'czeka na spec', 'czeka na go plan', 'czeka na go implement'),
-    *_entries(_W + 'dashboard.py', 'risky_sections', 'within', 'document-parser', 'regex of an empty section', '(?:nie dotyczy|not applicable)'),
-    *_entries(_W + 'dashboard.py', 'register', 'quote', 'quoted-token', 'the help quotes the header token', '"Przebieg: <run-id>"'),
-    *_entries(_W + 'dashboard_http.py', '<module>', 'within', 'document-parser', 'regex that highlights checkpoint phrases', '|restart sesji)'),
-    *_entries(_W + 'dashboard_http.py', 'Board.light_waiting', 'exact', 'document-parser', 'header field of a document', 'przebieg'),
+    *_entries(_W + 'dashboard/core.py', 'risky_sections', 'within', 'document-parser', 'regex of an empty section', '(?:nie dotyczy|not applicable)'),
+    *_entries(_W + 'dashboard/core.py', 'register', 'quote', 'quoted-token', 'the help quotes the header token', '"Przebieg: <run-id>"'),
+    *_entries(_W + 'dashboard/http.py', '<module>', 'within', 'document-parser', 'regex that highlights checkpoint phrases', '|restart sesji)'),
+    *_entries(_W + 'dashboard/http.py', 'Board.light_waiting', 'exact', 'document-parser', 'header field of a document', 'przebieg'),
     *_entries(_W + 'knowledge_checks.py', '<module>', 'exact', 'document-parser', 'journal status a person writes in a record',
               'otwarte', 'zamknięte', 'zastąpione'),
     *_entries(_W + 'plan_closure.py', '<module>', 'within', 'document-parser', 'regex of a placeholder in a plan', '(?:po wykonaniu|after'),
@@ -405,7 +412,7 @@ class NegativeInjection(unittest.TestCase):
     }
 
     def test_injected_polish_text_is_a_problem(self):
-        for module in ('skillsync_workflow/dashboard.py', 'skillsync_workflow/prototype.py', 'library/hooks/check-closure.py'):
+        for module in ('skillsync_workflow/dashboard/core.py', 'skillsync_workflow/prototype.py', 'library/hooks/check-closure.py'):
             source = (ROOT / module).read_text(encoding='utf-8')
             before = check(polish_constants(module, source))[0]
             for name, (snippet, function) in self.INJECTED.items():
@@ -572,10 +579,10 @@ JSON_CATALOG_CALLS = {
     ('prototype.py', '_chat_acceptor', 'proto.cli.chatConfigFromEnv'),
     ('prototype.py', '_chat_acceptor', 'proto.cli.chatAcceptorUnset'),
     ('prototype.py', 'mark_untrusted', 'proto.gen.agent.{}'),
-    ('dashboard_token.py', 'blocked_report', 'key'),
-    ('dashboard_http.py', '_check_distinct_origins', 'srv.serve.sameOrigin'),
-    ('dashboard_http.py', 'open_prototype_origin', 'key'),
-    ('dashboard_http.py', 'open_prototype_origin', 'srv.serve.portOwner'),
+    ('dashboard/token.py', 'blocked_report', 'key'),
+    ('dashboard/http.py', '_check_distinct_origins', 'srv.serve.sameOrigin'),
+    ('dashboard/http.py', 'open_prototype_origin', 'key'),
+    ('dashboard/http.py', 'open_prototype_origin', 'srv.serve.portOwner'),
     ('status.py', 'pre_implement_state', 'srv.status.preVerdict'),
     ('status.py', 'pre_implement_state', 'srv.status.noPreNoRun'),
     ('status.py', 'pre_implement_state', 'srv.status.noPre'),
@@ -605,7 +612,7 @@ ENGLISH_PARAMETER_IGNORED = {
     ('prototype.py', 'defined_tokens', 'extract_tokens'): 'only the token names (element 0) are used, the warnings are dropped',
 }
 # The same key in the same function also goes to stderr in the language of the human: so many calls of the entry are not English.
-HUMAN_TWINS = {('dashboard_token.py', 'blocked_report', 'key'): 1}
+HUMAN_TWINS = {('dashboard/token.py', 'blocked_report', 'key'): 1}
 _CATALOG_FUNCTIONS = ('i18n.t', '_text')
 
 
@@ -743,7 +750,7 @@ class CatalogCalls(unittest.TestCase):
                 defining = everyone[file]
                 self.assertEqual([problem for caller in everyone.values()
                                   for problem in caller.parameter_problems(function, parameter, None if caller is defining else defining)], [])
-        self.assertTrue(everyone['dashboard_http.py'].imported_names('status.py', 'set_doc_status'), 'the cross-file calls are seen')
+        self.assertTrue(everyone['dashboard/http.py'].imported_names('status.py', 'set_doc_status'), 'the cross-file calls are seen')
 
     def test_a_call_from_another_file_with_the_language_of_the_page_is_detected(self):
         defining = model('status.py', "def set_doc_status(root, lang='en'):\n    return lang\n")

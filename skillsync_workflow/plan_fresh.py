@@ -2,7 +2,7 @@
 
 Compares the plans `docs/plans/*.md` in `in_progress` with the newest line of `.skillsync/runs/<run-id>/checkpoints.md` and the open runs
 of `agents.jsonl` (`agent-run`). Nothing is guessed from commits or from dependencies between steps; the parsers of the status page
-(`dashboard.ids_reported_done`, `ids_in_progress`, `parse_checkpoints`, `STEP_ID`) read the checkpoints, no new step grammar is made here.
+(`checkpoint_log.ids_reported_done`, `ids_in_progress`, `parse_checkpoints`, `STEP_ID`) read the checkpoints, no new step grammar is made here.
 
 Blocking findings (the Stop hook `check-closure.py` stops the turn once on them):
 - `step-reported-unchecked`: the newest line has `zrobione: X ... <sha>` (an element that starts with the step id and holds a commit sha:
@@ -25,9 +25,9 @@ open `[ ]` step and evidence of activity (a checkpoint record `<run-id>.json`/`<
 - `checkpoints-missing`: the run has a record, but no run directory (`<id>`, `<id>.<package>`) has a `checkpoints.md`.
 - `checkpoints-unreadable`: a `checkpoints.md` exists and cannot be read (a link, not a regular file, `OSError`), or the newest one has
   unread lines and not a single entry (`RUN=` and headings alone are not that).
-- `checkpoints-silent`: the file is readable, the newer of (file, record) is more than 35 minutes old (`dashboard.SILENCE_MIN`) and no run
+- `checkpoints-silent`: the file is readable, the newer of (file, record) is more than 35 minutes old (`plan_text.SILENCE_MIN`) and no run
   directory has an open `agent-run` younger than `resources.STALE_MINUTES`.
-All three are silent while the session waits for a human, by the rule of the status page (`dashboard.waiting_items`): `czeka:` in the newest
+All three are silent while the session waits for a human, by the rule of the status page (`waiting.waiting_items`): `czeka:` in the newest
 checkpoint line, `Status: ... czeka na` of the plan or its spec, open blocking questions to an expert. Record files of a package
 (`<id>.<package>.json`) are not read.
 
@@ -49,7 +49,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import agent_runs, dashboard, resources
+from . import agent_runs, checkpoint_log, common, doctext, plan_docs, plan_text, resources, waiting
 from .boundary import is_link
 from . import protocol_tokens as tokens
 from .common import append_line
@@ -72,7 +72,7 @@ def append_note(path, note, step, status):
     `(written, warnings)`; a failure here is a warning, the checkpoint record is still saved."""
     shown = f".skillsync/runs/{path.parent.name}/checkpoints.md"
     warnings = []
-    if dashboard.unclosed_bracket_start(note) is not None:
+    if plan_text.unclosed_bracket_start(note) is not None:
         warnings.append("the note has a bracket that is never closed; the Cockpit then splits the line at every `;`")
     try:
         ensure_dir(path.parent)
@@ -90,12 +90,12 @@ def append_note(path, note, step, status):
             if info.st_size:
                 os.lseek(fd, max(info.st_size - 4096, 0), os.SEEK_SET)
                 tail = os.read(fd, 4096)
-                if info.st_size > dashboard.MAX_DOC_BYTES:
+                if info.st_size > doctext.MAX_DOC_BYTES:
                     warnings.append(f"{shown} is longer than the Cockpit reads; nothing was carried over")
                 else:
-                    _start, items = dashboard.parse_checkpoints(dashboard.read_masked(path))
+                    _start, items = checkpoint_log.parse_checkpoints(doctext.read_masked(path))
                     previous = items[-1]["text"] if items else ""
-            carried = dashboard.carried_segments(previous, note, step if status == "PASS" else None)
+            carried = plan_text.carried_segments(previous, note, step if status == "PASS" else None)
             now = datetime.now().astimezone()
             eol = "\r\n" if b"\r\n" in tail else "\n"
             line = f"- {now:%H:%M} " + "; ".join([note.rstrip("; "), *carried]) + eol
@@ -128,8 +128,8 @@ def note_hint(root, run_id):
             elif time.time() - info.st_mtime > NOTE_HINT_AGE_S:
                 problem = "is older than 30 minutes"
             else:
-                text = dashboard.read_masked(path)
-                if dashboard.unread_checkpoint_lines(text) and not dashboard.parse_checkpoints(text)[1]:
+                text = doctext.read_masked(path)
+                if checkpoint_log.unread_checkpoint_lines(text) and not checkpoint_log.parse_checkpoints(text)[1]:
                     problem = "has no line the Cockpit reads"
     except OSError:
         problem = "is not readable (the run directory is a link)" if is_link(path.parent) else "is not readable"
@@ -145,10 +145,10 @@ def note_hint(root, run_id):
 
 
 def plan_steps(text):
-    """`[{phase, id, done}]` of the section `## Progress` (older plans: `## Kroki`/`## Steps`, see `dashboard.plan_progress_lines`); `phase` is the `###` heading ('' without)."""
+    """`[{phase, id, done}]` of the section `## Progress` (older plans: `## Kroki`/`## Steps`, see `plan_text.plan_progress_lines`); `phase` is the `###` heading ('' without)."""
     steps = []
-    for phase, line in dashboard.plan_progress_lines(text):
-        match = dashboard.STEP_RE.match(line)
+    for phase, line in plan_text.plan_progress_lines(text):
+        match = plan_text.STEP_RE.match(line)
         if match:
             steps.append({'phase': phase, 'id': match.group('id'), 'done': match.group('mark') != ' '})
     return steps
@@ -157,23 +157,23 @@ def plan_steps(text):
 def done_elements(text):
     """`[(ids, sha_present)]` of the elements of the `zrobione:` segment of a checkpoint text (the keyword rule of the status page:
     Polish in any segment first, then English at the start of a segment)."""
-    reported = set(dashboard.ids_reported_done(text))
+    reported = set(checkpoint_log.ids_reported_done(text))
     if not reported:
         return []
-    segments = dashboard.split_segments(text)
+    segments = checkpoint_log.split_segments(text)
     match = None
-    for pattern in (dashboard.DONE_RE, dashboard.DONE_EN_RE):
+    for pattern in (checkpoint_log.DONE_RE, checkpoint_log.DONE_EN_RE):
         match = next((found for found in (pattern.search(item) for item in segments) if found), None)
         if match:
             break
     if not match:
         return []
     found = []
-    for element in dashboard.split_top_level(match.group('seg')):
-        lead = dashboard.ID_LIST_RE.match(element)
+    for element in checkpoint_log.split_top_level(match.group('seg')):
+        lead = checkpoint_log.ID_LIST_RE.match(element)
         if not lead:
             continue
-        ids = [item for item in dashboard.ID_FIND_RE.findall(lead.group('ids')) if item in reported]
+        ids = [item for item in checkpoint_log.ID_FIND_RE.findall(lead.group('ids')) if item in reported]
         if ids:
             found.append((ids, bool(SHA_IN_TEXT.search(element))))
     return found
@@ -219,7 +219,7 @@ def _run_logs(directories):
             info = path.lstat()
             stamp = info.st_mtime
             if stat.S_ISREG(info.st_mode):
-                text = dashboard.read_text(path)
+                text = doctext.read_text(path)
         except (FileNotFoundError, NotADirectoryError):
             continue
         except OSError:
@@ -246,7 +246,7 @@ def _has_live_run(directories, now):
         except (OSError, ValueError):
             continue
         for item in opened.values():
-            started = dashboard.parse_iso(item.get('t')) if isinstance(item.get('t'), str) else None
+            started = common.parse_iso(item.get('t')) if isinstance(item.get('t'), str) else None
             if started is not None and now - started.timestamp() <= resources.STALE_MINUTES * 60:
                 return True
     return False
@@ -254,7 +254,7 @@ def _has_live_run(directories, now):
 
 def _log_state(directories, logs, records, now):
     """`(code, detail, extra fields)` of the log of one run (see the module description), or None. The detail quotes no line of the log."""
-    recorded = dashboard.newest_record(records)
+    recorded = plan_docs.newest_record(records)
     stamps = [stamp for stamp in [recorded, *(item[1] for item in logs)] if stamp is not None]
     if not stamps or now - max(stamps) > WINDOW_HOURS * 3600:
         return None
@@ -268,31 +268,31 @@ def _log_state(directories, logs, records, now):
         return ('checkpoints-unreadable', f'{_log_name(broken)} cannot be read (a link, not a regular file or no access); '
                 'make it a readable regular file', {})
     text, _stamp, name = _newest_checkpoints(logs)
-    unread = dashboard.unread_checkpoint_lines(text)
-    if unread and not dashboard.parse_checkpoints(text)[1]:
+    unread = checkpoint_log.unread_checkpoint_lines(text)
+    if unread and not checkpoint_log.parse_checkpoints(text)[1]:
         return ('checkpoints-unreadable', f'{_log_name(name)} has {len(unread)} unread line(s) and no entry; '
                 'write `- HH:MM done: …; in progress: …`', {'count': len(unread)})
-    if age > dashboard.SILENCE_MIN * 60 and not _has_live_run(directories, now):
+    if age > plan_text.SILENCE_MIN * 60 and not _has_live_run(directories, now):
         return ('checkpoints-silent', f'no report of the run for {int(age // 60)} min (checkpoints.md and checkpoint records) and no open '
                 f'sub-agent run; append a line `- HH:MM ...` to {_log_name(name)} (`checkpoint --note` only together with a step record)', {})
     return None
 
 
-def _waits_for_human(root, plan_text, logs, expert):
-    """Does the status page say that the session waits for a human (`dashboard.waiting_items`)."""
-    status, status_text = dashboard.doc_status(plan_text)
-    _title, fields = dashboard.parse_header(plan_text)
+def _waits_for_human(root, plan, logs, expert):
+    """Does the status page say that the session waits for a human (`waiting.waiting_items`)."""
+    status, status_text = plan_text.doc_status(plan)   # M3: the parameter was `plan_text`, now the name of the module
+    _title, fields = plan_text.parse_header(plan)
     spec = None
-    path = dashboard.resolve_doc(root, dashboard.first_token(fields.get('spec')))
+    path = plan_docs.resolve_doc(root, plan_text.first_token(fields.get('spec')))
     if path is not None:
         try:
-            spec_status, spec_status_text = dashboard.doc_status(dashboard.read_text(path, dashboard.HEADER_BYTES))
+            spec_status, spec_status_text = plan_text.doc_status(doctext.read_text(path, plan_text.HEADER_BYTES))
             spec = {'status': spec_status, 'statusText': spec_status_text}
         except OSError:
             pass
     text = _newest_checkpoints(logs)[0]
-    items = dashboard.parse_checkpoints(text)[1] if text is not None else []
-    return bool(dashboard.waiting_items({'checkpoints': items[-1:]}, spec, {'status': status, 'statusText': status_text}, None,
+    items = checkpoint_log.parse_checkpoints(text)[1] if text is not None else []
+    return bool(waiting.waiting_items({'checkpoints': items[-1:]}, spec, {'status': status, 'statusText': status_text}, None,
                                         expert=expert))
 
 
@@ -301,13 +301,13 @@ def _log_state_findings(root, open_plans, now):
     found, listed, expert = [], None, None
     for run_id, plans in open_plans.items():
         try:
-            listed = listed or dashboard.record_files(root)
+            listed = listed or plan_docs.record_files(root)
             directories = _run_directories(root, run_id)
             logs = _run_logs(directories)
-            state = _log_state(directories, logs, dashboard.run_records(root, run_id, listed), now)
+            state = _log_state(directories, logs, plan_docs.run_records(root, run_id, listed), now)
             if state is None:
                 continue
-            expert = expert if expert is not None else dashboard.build_expert_questions(root)
+            expert = expert if expert is not None else waiting.build_expert_questions(root)
             if any(_waits_for_human(root, text, logs, expert) for _label, text in plans):
                 continue
         except Exception:   # noqa: BLE001 - this reminder never costs the other findings of `analyze`
@@ -324,12 +324,12 @@ def analyze(root, now=None, allowed=None):
     limit = timedelta(hours=WINDOW_HOURS).total_seconds()
     entries, run_steps, open_plans = [], {}, {}
     for path, text, plan_mtime in _plans(root):
-        status, _ = dashboard.doc_status(text)
+        status, _ = plan_text.doc_status(text)
         run = tokens.RUN_LINE.search(text[:4000])
         if status != 'in_progress' or not run or not agent_runs.RUN_ID_RE.fullmatch(run.group(1)):
             continue
         steps = plan_steps(text)
-        entries.append((path, plan_mtime, run.group(1), steps, dashboard.plan_step_gaps(text)))
+        entries.append((path, plan_mtime, run.group(1), steps, plan_text.plan_step_gaps(text)))
         if any(not item['done'] for item in steps):
             open_plans.setdefault(run.group(1), []).append((f'docs/plans/{path.name}', text))
         run_steps.setdefault(run.group(1), set()).update(item['id'] for item in steps)
@@ -352,7 +352,7 @@ def analyze(root, now=None, allowed=None):
         checkpoints, ck_mtime, _directory = _newest_checkpoints(_run_logs(directories))
         if checkpoints is not None and run_id not in checked_runs:   # any age: the page ignores these lines for as long as they are there
             checked_runs.add(run_id)
-            unread = dashboard.unread_checkpoint_lines(checkpoints)
+            unread = checkpoint_log.unread_checkpoint_lines(checkpoints)
             if unread:
                 numbers = [f'line {number}' for number in unread]
                 findings.append(_aggregate('checkpoint-line-unreadable', label, numbers, numbers,
@@ -360,14 +360,14 @@ def analyze(root, now=None, allowed=None):
                                            f'{len(unread)} line(s) of checkpoints.md of the run are not read'))
         newest = None
         if checkpoints is not None and fresh(ck_mtime):
-            _, items = dashboard.parse_checkpoints(checkpoints)
+            _, items = checkpoint_log.parse_checkpoints(checkpoints)
             newest = items[-1]['text'] if items else None
         if newest is not None and run_id not in reported_runs:
             reported_runs.add(run_id)   # a plan with no readable step at all still gets `checkpoint-id-skipped` (the retro case)
             findings.extend(_checkpoint_id_findings(label, newest, run_steps.get(run_id, set())))
         if not by_id:
             continue
-        marked = (dashboard.ids_in_progress(newest) or []) if newest is not None else []
+        marked = (checkpoint_log.ids_in_progress(newest) or []) if newest is not None else []
         if newest is not None:
             seen = set()
             for ids, has_sha in done_elements(newest):
@@ -382,7 +382,7 @@ def analyze(root, now=None, allowed=None):
             except (OSError, ValueError):
                 continue
             for agent, item in opened.items():
-                started = dashboard.parse_iso(item.get('t')) if isinstance(item.get('t'), str) else None
+                started = common.parse_iso(item.get('t')) if isinstance(item.get('t'), str) else None
                 step = item.get('step')
                 if (item.get('kind') != 'run' or started is None or not isinstance(step, str) or step not in by_id or not fresh(started.timestamp())
                         or covers(marked, step)):
@@ -420,12 +420,12 @@ def _hints(hints):
 def _checkpoint_id_findings(label, newest, plan_ids):
     """`checkpoint-id-skipped` and `checkpoint-id-unknown` of the newest checkpoint line (see the module description)."""
     found = []
-    skipped = [item for item in dashboard.report_warnings(newest) if item['reason'] in ('no-step-id', 'later-id')]
+    skipped = [item for item in plan_text.report_warnings(newest) if item['reason'] in ('no-step-id', 'later-id')]
     if skipped:
         found.append(_aggregate('checkpoint-id-skipped', label, [item['fragment'].split()[0] for item in skipped if item['fragment']],
-                                [item['fragment'] for item in skipped], _hints(dashboard.step_id_hint(item['reason']) for item in skipped),
+                                [item['fragment'] for item in skipped], _hints(plan_text.step_id_hint(item['reason']) for item in skipped),
                                 f'{len(skipped)} element(s) of the newest checkpoint have no readable step id'))
-    reported = list(dict.fromkeys((dashboard.ids_in_progress(newest) or []) + dashboard.ids_reported_done(newest)))
+    reported = list(dict.fromkeys((checkpoint_log.ids_in_progress(newest) or []) + checkpoint_log.ids_reported_done(newest)))
     unknown = [item for item in reported if item not in plan_ids and not any(covers([item], step) for step in plan_ids)] if plan_ids else []   # no readable step in the plans: nothing to compare with
     if unknown:
         found.append(_aggregate('checkpoint-id-unknown', label, unknown, unknown,

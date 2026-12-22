@@ -15,11 +15,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
-from . import dashboard, doc_open
+from . import doc_open, plan_docs
 from . import protocol_tokens as tokens
 from . import status as status_core
 from .common import WriteRefused, append_line, cut_whole, redact
-from .prototype_server import FileLock, LockTimeout, LockUnavailable
+from .locks import FileLock, LockTimeout, LockUnavailable
 
 ACTIONS = ('archive', 'unarchive', 'abandon')
 LOCK_NAME = status_core.PLAN_STATUS_LOCK
@@ -211,7 +211,7 @@ def _change_times(root: Path, paths) -> status_core.PlanChangeTimes:
 
 def _record(path: Path, mark: bytes | None = None, root: Path | None = None):
     """(sha, status, title, mtime, candidate, restore) pliku planu albo None; z pamięcią podręczną o kluczu list dokumentów strony
-    (ścieżka, `dashboard._doc_stamp`, sekrety środowiska `mark`); plik zapisany przed chwilą jest czytany przy każdym wywołaniu.
+    (ścieżka, `plan_docs._doc_stamp`, sekrety środowiska `mark`); plik zapisany przed chwilą jest czytany przy każdym wywołaniu.
     `candidate`: wynik `status.abandon_candidate` (część definicji czytana z treści); `restore`: status po `unarchive` planu `archived`.
     Z `root` plik jest otwierany przez `doc_open` (bez podążania za linkiem; stat i bajty z jednego otwarcia, uchwyt zamykany także przy trafieniu
     w pamięć podręczną); bez `root` jak dawniej, po ścieżce."""
@@ -223,8 +223,8 @@ def _record(path: Path, mark: bytes | None = None, root: Path | None = None):
         else:
             doc = doc_open.open_doc(root, path)
             info = doc.info
-        mark = dashboard._secrets_mark() if mark is None else mark
-        key, stamp = str(path), (dashboard._doc_stamp(info), mark)
+        mark = plan_docs._secrets_mark() if mark is None else mark
+        key, stamp = str(path), (plan_docs._doc_stamp(info), mark)
         hit = _cache.get(key)
         if hit is not None and hit[0] == stamp:
             return hit[1]
@@ -246,7 +246,7 @@ def _record(path: Path, mark: bytes | None = None, root: Path | None = None):
     value = (status_core.git_blob_sha(raw), state, title, info.st_mtime, status_core.abandon_candidate(text), restore)
     if len(_cache) >= _CACHE_LIMIT:
         _cache.clear()
-    _cache[key] = (dashboard._kept_stamp(stamp, read_at, info, mark), value)
+    _cache[key] = (plan_docs._kept_stamp(stamp, read_at, info, mark), value)
     return value
 
 
@@ -288,7 +288,7 @@ def collect(tabs: list[TabRoot], now: float | None = None) -> dict:
     rows: dict[tuple, dict] = {}
     order: list[tuple] = []
     cut: list = []
-    mark = dashboard._secrets_mark()
+    mark = plan_docs._secrets_mark()
     for tab in tabs:
         for path, sha, state, title, mtime, abandoned, restore in _plans_of(tab, now, cut, mark):
             rel = path.relative_to(tab.root).as_posix()

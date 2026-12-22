@@ -8,6 +8,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - None.
 
+### Changed
+
+- **Instruction `instructions/BATUSystems-Skillsync.md`: `py_compile` after a change of Python covers `skillsync_workflow/dashboard/*.py`**, the
+  package the status page modules moved to in 2.11.0 (CORE-2110-M3).
+
 ## [2.10.0] - 2026-12-19
 
 ### Breaking

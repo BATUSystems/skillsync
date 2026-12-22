@@ -29,7 +29,7 @@ import re
 import secrets
 import threading
 
-from . import prototype_server as proto_engine
+from .. import prototype_server as proto_engine
 
 PER_LOGIN = 50                       # lasting sessions of one account; a new one beyond it removes the oldest
 COOKIE_MAX_AGE = 400 * 24 * 3600     # the longest life browsers give a cookie; renewed at every `GET /_api/v1/session`
