@@ -122,6 +122,44 @@ class ApprovedRegistryTest(RegistryCase):
         result = self.read()
         self.assertEqual((result['state'], result['reason']), ('dirty', 'differs-from-commit'))   # control: a real change is still refused
 
+    def test_only_a_line_ending_is_forgiven_every_other_difference_of_the_tree_is_dirty(self):
+        # the comparison forgives `\r\n` against `\n` and nothing else: the members come from the COMMITTED bytes, the tree is only asked "is it the same text"
+        text = document(('Ala Kowalska', ALA))
+        self.committed(text)
+        target = self.layer / 'identity' / 'team.yaml'
+        base = text.encode('utf-8')
+        variants = {
+            'a lone CR inside a value': base.replace(b'Kowalska', b'Kowal\rska'),
+            'a CR before the CRLF of a line': base.replace(b'\n', b'\r\r\n', 1),
+            'a CR at the end of the file': base + b'\r',
+            'a byte order mark': b'\xef\xbb\xbf' + base,
+            'a trailing space': base.replace(b'schema: 1\n', b'schema: 1 \n', 1),
+            'a tab': base.replace(b'  - name', b'\t- name', 1),
+            'an extra empty line': base + b'\n',
+            'another member': base + b'  - name: Bob\n    fingerprint: ' + BOB.encode() + b'\n    added: 2026-12-22\n',
+            'another fingerprint behind CRLF': base.replace(ALA.encode(), STRANGER.encode()).replace(b'\n', b'\r\n'),
+        }
+        for name, content in variants.items():
+            with self.subTest(name):
+                target.write_bytes(content)
+                result = self.read()
+                self.assertEqual((result['state'], result['reason']), ('dirty', 'differs-from-commit'), name)
+                self.assertNotIn('members', result)   # nobody is let in by a dirty tree
+        for name, content in {'CRLF': base.replace(b'\n', b'\r\n'), 'mixed line endings': base.replace(b'\n', b'\r\n', 2)}.items():
+            with self.subTest(name):   # control: the same text with other line endings is the committed registry
+                target.write_bytes(content)
+                result = self.read()
+                self.assertEqual(result['state'], 'approved', name)
+                self.assertEqual([member['name'] for member in result['members']], ['Ala Kowalska'])   # the members of the commit
+
+    def test_the_members_come_from_the_commit_not_from_the_tree_even_with_crlf(self):
+        self.committed(document(('Ala Kowalska', ALA)))
+        (self.layer / 'identity' / 'team.yaml').write_bytes(document(('Ala Kowalska', ALA)).replace('\n', '\r\n').encode('utf-8'))
+        result = self.read()
+        self.assertEqual(result['state'], 'approved')
+        self.assertIsNotNone(registry.find_member(result, ALA))
+        self.assertIsNone(registry.find_member(result, STRANGER))
+
     def test_the_letter_case_of_a_fingerprint_is_normalised_in_the_file_and_in_the_question(self):
         self.committed(document(('Ala Kowalska', ALA.upper())))
         result = self.read()
