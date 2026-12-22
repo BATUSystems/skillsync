@@ -243,7 +243,8 @@ def read_registry(layer_dir, checkout=None, timeout=None):
             tree = _tree_bytes(directory)
         except RegistryError as error:
             return _result(error.state, error.reason, str(error), commit=commit[:12])
-        if tree != committed:
+        # a working tree written with CRLF (`core.autocrlf` of Git for Windows) holds the committed text: the line ending alone is no edit
+        if tree is None or tree.replace(b'\r\n', b'\n') != committed.replace(b'\r\n', b'\n'):
             reason = 'deleted-in-tree' if tree is None else 'differs-from-commit'
             return _result('dirty', reason, 'the registry file differs from the committed revision: commit it (or restore it) first', commit=commit[:12])
         try:
