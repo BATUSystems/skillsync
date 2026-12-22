@@ -722,7 +722,7 @@ def _redact(value, secrets):
         return tuple(_redact(item, secrets) for item in value)
     if not isinstance(value, str):
         return value
-    if not value.isascii() and _FORMAT_HINT.search(value):   # a secret behind format characters (zero-width space, bidi controls...): the key or the value is read without them
+    if not value.isascii() and _HIDDEN_HINT.search(value):   # a secret behind hidden characters (zero-width space, bidi controls, variation selectors...): the key or the value is read without them
         plain = _without_format_characters(value)
         if plain != value:
             masked = _mask_text(plain, secrets)
@@ -789,9 +789,23 @@ _FORMAT_HINT = re.compile('[\u00ad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u0
                           '\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f]')
 
 
+# Default_Ignorable_Code_Point characters outside the category Cf, which a display hides all the same (so a secret can be split by one): the combining
+# grapheme joiner, the Hangul fillers, the Khmer inherent vowels, the Mongolian free variation selectors, the variation selectors (FE00-FE0F and the
+# supplement E0100-E01EF), the halfwidth Hangul filler and the code points that Unicode reserves as default ignorable but has not assigned (U+2065,
+# U+FFF0-FFF8, U+E0000, U+E0002-E001F, U+E0080-E00FF, U+E01F0-E0FFF). Written as a table, not read from `unicodedata` (it has no such property).
+_INVISIBLE = re.compile('[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2065\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufff8'
+                        '\U000e0000\U000e0002-\U000e001f\U000e0080-\U000e00ff\U000e0100-\U000e01ef\U000e01f0-\U000e0fff]')
+# the quick look of `_redact`: any hidden character, of the category Cf or of the table above
+_HIDDEN_HINT = re.compile(_FORMAT_HINT.pattern[:-1] + _INVISIBLE.pattern[1:])
+
+
 def _without_format_characters(text):
-    """`text` without the characters of the Unicode category Cf (zero width space and joiner, bidi controls, soft hyphen, byte order mark)."""
-    return ''.join(char for char in text if unicodedata.category(char) != 'Cf')
+    """`text` without the characters a display hides: the category Cf (zero width space and joiner, bidi controls, soft hyphen, byte order mark)
+    and the table `_INVISIBLE`. The per-character filter runs only when the quick look for Cf finds something (a text with emoji has U+FE0F, not Cf)."""
+    text = _INVISIBLE.sub('', text)
+    if _FORMAT_HINT.search(text):
+        return ''.join(char for char in text if unicodedata.category(char) != 'Cf')
+    return text
 
 
 def _mask_text(text, secrets):
