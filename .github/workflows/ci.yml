@@ -1,8 +1,10 @@
 # CI generatora (K13). Bez sekretów; uprawnienia tylko do odczytu.
 # Poziomy testów: zadanie `plan` (scripts/ci_plan.py) wybiera poziom z rodzaju zdarzenia i diffu: `full` (push do main, harmonogram, ręczny start:
-# 17 komórek), `release` (PR z gałęzi release/*, etykieta ci:full, zmiana rdzenia generatora/CI: wszystkie moduły, 10 komórek), `selected` (moduły
+# 17 komórek), `release` (PR z gałęzi release/*, etykieta ci:full, zmiana rdzenia generatora/CI: wszystkie moduły, 6 komórek: Ubuntu 4, jedna macOS, jedna Windows), `selected` (moduły
 # z scripts/merge_modules.py na 4 komórkach) albo `docs` (tylko dokumenty). Komórki `full` i `release` są dzielone na shardy zależnie od systemu
-# (ubuntu 4, windows 3, macos 2; scripts/ci_shards.py): darmowa organizacja ma ok. 20 równoległych jobów, w tym ok. 5 macOS. Wymaganym checkiem rulesetu jest
+# (ubuntu 4, windows 3, macos 3; scripts/ci_shards.py): darmowa organizacja ma ok. 20 równoległych jobów, w tym ok. 5 macOS, dlatego `release` i `selected` mają
+# jedną komórkę macOS (3.13, copy, blokująca); reszta macOS i Windows jest tylko w `full` (informacyjnie), a przed READY biegnie pełny bieg lokalny na
+# maszynach macOS i Windows właściciela. Które komórki nie blokują, mówi plan (`informational` w macierzy). Wymaganym checkiem rulesetu jest
 # zadanie zbiorcze `tests`, nie pojedyncze `test (...)`: nazwy zadań testowych zależą od poziomu i shardu.
 # Skipy testów są sprawdzane według tests/skip-baseline.json (klucz <system>/<tryb>) przez scripts/check_skips.py.
 # Testy E2E Chrome działają tylko w zadaniu `e2e` (K11); w macierzy nie ustawiamy SKILLSYNC_E2E_CHROME,
@@ -71,9 +73,9 @@ jobs:
     name: test (${{ matrix.os }}, ${{ matrix.python }}, ${{ matrix.mode }}, ${{ matrix.label }})
     needs: plan
     runs-on: ${{ matrix.os }}
-    # v1.0.0 gate: Ubuntu and macOS block. Native Windows stays in the matrix for visibility but does not block (support: a later release).
-    # Python 3.14 is informational (continue-on-error), 3.13 blocks like 3.11 and 3.12.
-    continue-on-error: ${{ matrix.os == 'windows-latest' || matrix.python == '3.14' }}
+    # Gate: Ubuntu blocks and so does ONE macOS cell (3.13, copy); native Windows stays in the matrix for visibility but does not block (support: a later release).
+    # Python 3.14 and the other macOS cells (the full tier only) are informational too. The plan says which cell it is: `informational` of scripts/ci_plan.py.
+    continue-on-error: ${{ matrix.informational }}
     # Time limits per system (the ruleset requires the aggregate job `tests`, not these jobs, because their names depend on the tier and the shard). The suite grows with every release and the same commit
     # varies by up to 1.5x between runners. Measured on the 10638 tests of the pull request of 1.16.0 (#95): Windows took from 71 min to over 90 min
     # (a job was cancelled by the former limit of 90), macOS about 60-72 min, Ubuntu stayed well below its limit. The limits keep a margin above the
@@ -82,7 +84,8 @@ jobs:
     strategy:
       fail-fast: false
       # The cells come from the plan: tier `full` = 17 combinations (Windows only in the copy mode and not on 3.14, macOS not on 3.14, 3.14
-      # informational on Ubuntu; scripts/ci_plan.py `full_cells`) split per system (SHARDS_BY_OS), `release` = 10 of them, `selected` = 4 cells, `docs` = 1 cell.
+      # informational on Ubuntu; scripts/ci_plan.py `full_cells`) split per system (SHARDS_BY_OS), `release` = 6 of them (one macOS and one Windows cell),
+      # `selected` = 4 cells, `docs` = 1 cell.
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     defaults:
       run:
@@ -145,7 +148,7 @@ jobs:
           fi
       - name: ui-verify dependencies (npm, cache outside the repo)
         # Without this step the PNG tests of the ui-verify skill skip with a reason `needs-ui-verify-deps` (node:test skips are not in the unittest log).
-        # Not binding on windows-latest (the whole job has continue-on-error there).
+        # Not binding on an informational cell (windows-latest and the like: the whole job has continue-on-error there).
         run: |
           echo "UI_VERIFY_CACHE_DIR=$RUNNER_TEMP/ui-verify-cache" >> "$GITHUB_ENV"
           echo "UI_VERIFY_TEST_CACHE=$RUNNER_TEMP/ui-verify-cache" >> "$GITHUB_ENV"
@@ -212,7 +215,7 @@ jobs:
 
   tests:
     # The single required check of the ruleset (the names of the `test` jobs depend on the tier and the shard). Blocking = every cell that has no
-    # continue-on-error (Windows and Python 3.14 are informational: GitHub reports their failure as success of the job, so it does not fail here).
+    # continue-on-error (informational cells: Windows, Python 3.14 and the macOS cells but one; GitHub reports their failure as success of the job, so it does not fail here).
     name: tests
     needs: [plan, test]
     if: always()

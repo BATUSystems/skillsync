@@ -124,17 +124,17 @@ class PlanTests(unittest.TestCase):
             self.assertLess(item['index'], item['shards'])
         self.assertEqual(len({(i['os'], i['python'], i['mode'], i['index']) for i in include}), len(include))
 
-    def test_release_matrix_has_311_and_the_highest_python_of_every_system(self):
+    def test_release_matrix_is_ubuntu_in_four_cells_and_one_cell_of_macos_and_windows(self):
         cells = ci_plan.release_cells()
         self.assertEqual(set(cells), {('ubuntu-latest', '3.11', 'symlink'), ('ubuntu-latest', '3.11', 'copy'), ('ubuntu-latest', '3.14', 'symlink'),
-                                      ('ubuntu-latest', '3.14', 'copy'), ('macos-latest', '3.11', 'symlink'), ('macos-latest', '3.11', 'copy'),
-                                      ('macos-latest', '3.13', 'symlink'), ('macos-latest', '3.13', 'copy'), ('windows-latest', '3.11', 'copy'),
-                                      ('windows-latest', '3.13', 'copy')})
+                                      ('ubuntu-latest', '3.14', 'copy'), ('macos-latest', '3.13', 'copy'), ('windows-latest', '3.13', 'copy')})
+        self.assertEqual(len(cells), 6)
         self.assertLessEqual(set(cells), set(ci_plan.full_cells()))
         result = ci_plan.plan('pull_request', 'release/2.1.0', set(), 'b', 'HEAD', ROOT, ['README.md'])
         self.assertEqual(result['tier'], 'release')
         self.assertEqual(result['modules'], [])        # every module: the shards discover them
-        self.assertEqual(len(result['matrix']['include']), 4 * 4 + 4 * 2 + 2 * 3)
+        self.assertEqual(len(result['matrix']['include']), 4 * 4 + 1 * ci_plan.SHARDS_BY_OS['macos-latest'] + 1 * 3)
+        self.assertEqual(ci_plan.SHARDS_BY_OS['macos-latest'], 3)    # one cell fits the job limit with three shards (about 45-55 min of 90)
 
     def test_docs_tier_runs_one_cell_with_the_guards_and_the_tests_that_name_the_document(self):
         result = ci_plan.plan('pull_request', 'docs/x', set(), 'b', 'HEAD', ROOT, ['docs/upgrading.md'])
@@ -162,9 +162,25 @@ class PlanTests(unittest.TestCase):
         result = ci_plan.plan('pull_request', 'fix/x', set(), 'b', 'HEAD', ROOT, ['skillsync_workflow/status.py'])
         self.assertEqual(result['tier'], 'selected')
         self.assertEqual({(i['os'], i['python'], i['mode']) for i in result['matrix']['include']}, set(ci_plan.SELECTED_CELLS))
+        self.assertEqual(set(ci_plan.SELECTED_CELLS), {('ubuntu-latest', '3.11', 'symlink'), ('ubuntu-latest', '3.12', 'copy'),
+                                                       ('macos-latest', '3.13', 'copy'), ('windows-latest', '3.13', 'copy')})
         self.assertIn(('ubuntu-latest', '3.12', 'copy'), ci_plan.SELECTED_CELLS)       # a blocking copy cell (3.14 is informational)
         self.assertNotIn(('ubuntu-latest', '3.14', 'copy'), ci_plan.SELECTED_CELLS)
         self.assertTrue(all(i['shards'] == 1 for i in result['matrix']['include']))
+
+    def test_only_one_macos_cell_blocks_and_every_windows_cell_and_python_314_are_informational(self):
+        # K3-K5: `informational` of a cell comes from the plan (one source for the tests and for continue-on-error of ci.yml)
+        for tier_event, ref, changed in (('push', 'main', None), ('pull_request', 'release/2.1.0', ['README.md']), ('pull_request', 'fix/x', ['skillsync_workflow/status.py']),
+                                         ('pull_request', 'docs/x', ['docs/upgrading.md'])):
+            result = ci_plan.plan(tier_event, ref, set(), 'b', 'HEAD', ROOT, changed)
+            for item in result['matrix']['include']:
+                cell = (item['os'], item['python'], item['mode'])
+                with self.subTest(tier=result['tier'], cell=cell):
+                    self.assertIs(item['informational'], ci_plan.informational(cell))
+                    want = item['os'] == 'windows-latest' or item['python'] == '3.14' or (item['os'] == 'macos-latest' and cell != ('macos-latest', '3.13', 'copy'))
+                    self.assertIs(item['informational'], want)
+        blocking_macos = {cell for cell in ci_plan.full_cells() if cell[0] == 'macos-latest' and not ci_plan.informational(cell)}
+        self.assertEqual(blocking_macos, {('macos-latest', '3.13', 'copy')})
 
     def test_a_large_selected_set_uses_two_shards(self):
         original = ci_plan.SELECTED_SPLIT
@@ -266,6 +282,7 @@ class PlanTests(unittest.TestCase):
         cells = ci_plan.selected_matrix(full, narrowed, ['linux'])['include']
         self.assertEqual({(i['os'], i.get('narrow', False), i['shards']) for i in cells},
                          {('ubuntu-latest', True, 1), ('macos-latest', False, 2), ('windows-latest', False, 2)})
+        self.assertEqual({i['informational'] for i in cells if i['os'] == 'macos-latest'}, {False})    # the one macOS cell of the tier blocks
 
     def test_without_a_map_every_cell_runs_the_full_list(self):
         for systems in (None, []):
