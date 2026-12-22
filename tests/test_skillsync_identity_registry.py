@@ -87,7 +87,7 @@ class RegistryCase(unittest.TestCase):
     def write(self, text, relative='identity/team.yaml', base=None):
         target = (base or self.layer) / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding='utf-8')
+        target.write_bytes(text.encode('utf-8'))   # LF on every system: `write_text` would write CRLF on Windows
 
     def commit(self, message='registry', base=None):
         self.git('add', '-A', cwd=base)
