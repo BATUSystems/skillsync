@@ -19,14 +19,14 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | `layers` (`init`, `add`, `use`, `update`, `list`, `check`, `translations`, `migrate`) | [Warstwy](#warstwy-layers) |
 | `init`, `import`, `link`, `instructions`, `pull`, `push`, `watch`, `memory-sync`, `attribution`, `list`, `add`, `skills` | [Synchronizacja](#synchronizacja) |
 | `doctor`, `route`, `readiness`, `review`, `validate`, `smart-test`, `map`, `suggest`, `knowledge`, `status`, `dispatch`, `feedback` | [Kontrola konfiguracji i kontekstu](#kontrola-konfiguracji-i-kontekstu) (profile `review`: [Profile review](#profile-review)) |
-| `checkpoint`, `resume`, `metrics`, `agent-run`, `review-round`, `resources`, `plan-fresh`, `servers` | [Przebieg i pomiar](#przebieg-i-pomiar) |
+| `checkpoint`, `resume`, `metrics`, `agent-run`, `review-round`, `escalate`, `resources`, `plan-fresh`, `servers` | [Przebieg i pomiar](#przebieg-i-pomiar) |
 | `retro`, `retro-scan`, `retro-decide` | [Retrospektywa](#retrospektywa) |
 | `plan`, `spec` (`new`, `check`, `approve`, `archive`, `unarchive`, `snapshot`) | [Plany i specyfikacje](#plany-i-specyfikacje) |
 | `milestone` (`list`, `graph`, `show`, `check`, `tracker`) | [Milestone'y](#milestoney-milestone) |
 | `test-run` | [Testy](#testy-test-run) |
 | `dashboard`, `approvals` | [Dashboard i zgody](#dashboard-i-zgody) |
 | `identity` (`pair`, `show`, `unpair`, `ca-init`, `init`, `sign`, `export`, `team`) | [Tożsamość właściciela](#tożsamość-właściciela-identity) |
-| `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark` | [Rozszerzenia workflow](#rozszerzenia-workflow) |
+| `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark`, `backlog` (`show`, `progress`) | [Rozszerzenia workflow](#rozszerzenia-workflow) |
 | `prototype` | [Prototypy](#prototypy) |
 | `leakcheck`, `leakguard` | [Bezpieczeństwo](#bezpieczeństwo) |
 
@@ -483,6 +483,7 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
 |---|---|
 | `checkpoint <path> --run-id ID --step KROK --status PASS\|FAIL\|BLOCKED\|NOT_RUN --next TEKST [--evidence PLIK…] [--final] [--cause-key KLUCZ --owner instruction\|skill\|hook\|route\|test\|tool] [--cause TEKST] [--attempt N] [--denied N] [--inherited N] [--duration S] [--cost X [--cost-unit WAL]] [--no-tests POWÓD] [--plan PLIK [--replace-plan]] [--note TEKST] [--manifest PLIK]`; `resume <path> …` | zapis i sprawdzenie kroku przebiegu; `--final` oznacza rekord końcowy przebiegu (bez zapisanej retrospektywy kod 0 z ostrzeżeniami `retro-quality-missing:` i `retro-quality-unverified:` w `warnings`) i dopisuje albo odświeża [linię `Zamknięcie:`](workflow.md#dowód-zamknięcia-w-planie-linia-zamknięcie) w jedynym planie o tym `Przebieg:` (wynik JSON: `planClosure: {path, action: added\|updated\|none}`, `path` null, gdy nie wskazano planu; nieudany zapis to ostrzeżenie `plan-closure:` w `warnings`, bez zmiany kodu wyjścia; komunikat o zmianie pliku idzie na stderr), `--cause-key` (`[a-z0-9][a-z0-9-]{0,47}`) i `--owner` (wymaga `--cause-key`) opisują przyczynę poprawki, `--denied` i `--inherited` to przyrosty w tym rekordzie (>= 0), `--cost-unit` to trzyliterowa waluta (domyślnie USD), `--evidence` to ścieżki plików w projekcie (nie opis). `resume` zwraca 2 przy nieaktualnych dowodach albo kroku innym niż PASS. Krok testowy (`[T]`) z `--status PASS` wymaga dowodu z `test-run` albo `--no-tests POWÓD`; gdy drzewo zmieniło się w trakcie biegu, komunikat nazywa do 5 ścieżek z `end.changed`, zob. `library/skills/workflow/references/test-run.md`; `--manifest PLIK` bierze manifest spoza repozytorium (np. publiczny rdzeń bez `.github/.skillsync.yaml`), a korzeń projektu i zapis `.skillsync/runs/` zostają w `<path>`; bez flagi zachowanie bez zmian; zły plik to błąd z nazwą flagi; `--note TEKST` dopisuje też linię do `checkpoints.md` i bez niego polecenie może dać podpowiedź na stderr ([niżej](#checkpoint---note)); `PASS` w przebiegu bez planu dostaje [ostrzeżenie bramki testów](#ostrzeżenie-tests-gate-not-applied); `--plan PLIK` rejestruje [plan przebiegu leżący poza projektem](#plan-poza-projektem-i-dwa-plany-jednego-przebiegu) |
 | `metrics [path] [--json] [--classify]` | agregaty zapisanych pomiarów (`runs`, `checkpoints`, koszty); `--classify` dodaje deterministyczną klasę każdego przebiegu (`clean`, `recovery`, `unexplained`, `incomplete`, `no_data`). Wynik z `--classify` zawiera wolny tekst `cause` i nie maskuje `id`: nie publikuj go (zakaz wolnego tekstu dotyczy tylko `retro`). Tylko odczyt, kod 0 |
+| `escalate [path] --run ID --step KROK [--role ROLA] [--note] [--json] [--manifest PLIK]` | model, effort i `stop` następnego wywołania podumysłu po porażkach kroku według [`workflow.escalation`](manifest.md#klucz-workflowescalation) (szczegóły [niżej](#escalate)); bez `--note` tylko odczyt; kod 0 PASS albo NOT_RUN, 2 BLOCKED |
 
 Szczegóły: [workflow](workflow.md).
 
@@ -531,6 +532,27 @@ Bramka kroków `[T]` czyta plan przebiegu z `<projekt>/docs/plans`. Gdy tego prz
 - Ostrzeżenia na stderr, bez zmiany kodu: nawias w nocie bez zamknięcia; plik w UTF-16 (linia nie powstaje); plik dłuższy niż czyta strona (nic nie jest przenoszone); nieudany zapis linii (rekord i tak powstaje; częściowy zapis jest obcinany). Gdy linia powstała, a zapis rekordu się nie udał, stderr mówi, że linia jest dopisana, a rekordu nie ma, i polecenie kończy się błędem.
 - Ograniczenia: Kokpit czyta tylko początek pliku do swojego limitu (2 MB), więc linie dopisane dalej są na nim niewidoczne. `-->` w nocie domyka wcześniejszy, niedomknięty `<!--` w pliku, a linie między nimi stają się cytatem (czytane są wtedy tylko te w postaci `- HH:MM`).
 - Bez `--note` (i bez `--final`) polecenie po zapisie rekordu pisze na stderr jedną linię `skillsync: hint: …`, gdy `checkpoints.md` nie ma, nie da się go przeczytać, nie ma ani jednej czytanej linii przy liniach nieczytanych albo jest starszy niż 30 minut.
+
+#### `escalate`
+
+Składnia: `escalate [projekt] --run <run-id> --step <krok> [--role <rola>] [--note] [--json] [--manifest PLIK]`
+
+Podaje model i effort następnego wywołania podumysłu po powtórzonej porażce kroku, według reguł klucza [`workflow.escalation`](manifest.md#klucz-workflowescalation). Czyta rekordy `.skillsync/runs/<run-id>.json` i nic nie uruchamia: podumysły wywołuje orkiestrator, który przekazuje zwrócone `model` i `effort` do jednego wywołania (patrz [workflow](workflow.md#role)). `--manifest PLIK` bierze manifest spoza repozytorium; korzeń projektu zostaje `<projekt>`.
+
+- `--run` i `--step` muszą mieć poprawny identyfikator (slug); zły identyfikator to `BLOCKED`.
+- Liczenie porażek kroku jest takie samo jak klasyfikacja przebiegu (`_is_problem`): rekord problemu to FAIL, BLOCKED, NOT_RUN, rekord z `attempt > 1` albo rekord, który nie jest pierwszym rekordem tego kroku (powtórzenie, także PASS). `failures` to liczba takich rekordów, `cause_key` to klucz ostatniego rekordu problemu, który go ma, `records` to liczba rekordów kroku.
+- Wybór reguły: zob. [manifest](manifest.md#klucz-workflowescalation). Bez `--role` pasują tylko reguły bez `role`; reguła z `role` nigdy nie pasuje do wywołania bez roli.
+- `stop: true`, gdy ostatni rekord kroku nie jest PASS i `failures ≥ max(3, 1 + największe after)` wśród reguł pasujących do `--role` i `cause_key`. Bez takich reguł (albo tylko z `after: 2`) próg to 3 porażki; z `after: 3` próg to 4; z `after: 5` próg to 6. Krok zamknięty PASS nigdy nie dostaje `stop`, nawet po porażkach. `stop` ma pierwszeństwo przed regułą: orkiestrator nie ponawia kroku.
+- Wyjście bez `--json`: pierwsza linia `PASS|NOT_RUN: <krok> failures=<n> stop=yes|no`; przy wyłączonym kluczu z dopiskiem `(workflow.escalation is off)` i bez drugiej linii, przy włączonym druga linia `rule=<indeks od 0|-> model=<m|-> effort=<e|->`.
+- JSON (wcięty): `status`, `enabled`, `step`, `role`, `records`, `failures`, `cause_key`, `model`, `effort`, `rule` (indeks reguły od 0 albo `null`), `stop`, `noted`; przy `BLOCKED` także `reason`. Pola `model`, `effort` i `cause_key` bywają `null`, gdy reguła ich nie ustawia albo ich nie ma.
+- `--note`: gdy klucz jest włączony, dopisuje do `checkpoints.md` dokładnie jedną linię, w formacie [checkpoint --note](#checkpoint---note), w języku projektu (`language`, domyślnie `pl`):
+  - `- HH:MM eskalacja: <krok> próba <n> (<klucz>|bez klucza) -> model=<m> effort=<e>` (pola, których reguła nie ustawia, są pominięte),
+  - `- HH:MM eskalacja: <krok> próba <n> (<klucz>|bez klucza) -> bez zmiany`, gdy żadna reguła nie pasuje,
+  - `- HH:MM eskalacja: <krok> próba <n> (<klucz>|bez klucza) -> stop`, gdy `stop: true`.
+  - W języku `en`: `- HH:MM escalation: <step> attempt <n> (<key>|no key) -> model=<m> effort=<e>` (`-> no change`, `-> stop`).
+  - `<n>` = liczba porażek + 1. Bez `--note` polecenie nic nie zapisuje; przy wyłączonym kluczu także nic. Zapis ma te same odmowy i sekrety maskowane jak `checkpoint --note`; odmowa to `BLOCKED`.
+- Kody wyjścia: `PASS` (0) przy włączonym kluczu i rekordach kroku; `NOT_RUN` (0) przy wyłączonym kluczu, także przy braku przebiegu albo kroku; `BLOCKED` (2) przy błędnym identyfikatorze, kluczu z błędem (ten sam błąd zgłasza `doctor`), braku przebiegu albo kroku przy włączonym kluczu, pliku rekordów będącym dowiązaniem albo nie zwykłym plikiem, odmowie zapisu `--note`. Bez `--json` `BLOCKED` to komunikat `skillsync: <powód>` na stderr (kod 2); z `--json` JSON na stdout (kod 2).
+- Maskowanie sekretów: każdy napis w wyniku (w tym `step`, `role`, `model`, `cause_key`, `reason`) i linia `--note` przechodzą przez maskowanie sekretów; wynik nie zawiera treści `checkpoints.md` ani treści rekordów.
 
 #### `plan-fresh`
 
@@ -952,6 +974,34 @@ Komendy kontrolne z konwencji (bez `--run` tylko planują, kod 0 dla `NOT_RUN`; 
 | `upgrade [path] [--action plan\|apply\|rollback] [--backup ID] [--run]` | | migracja artefaktów workflow według `upgrade` z konfiguracji. `plan` (domyślnie) pokazuje zmiany; `apply` i `rollback` zapisują tylko z `--run`; `apply` robi kopię zapasową, `rollback` przywraca ją (`--backup`, domyślnie ostatnią) i odmawia (BLOCKED), gdy pliki zmieniono lokalnie po migracji. Przerwana migracja wymaga `rollback`. Bez artefaktów `NOT_RUN`. |
 | `guard [path] [--files PLIKI…] [--run] [--json]` | | strażnik konwencji projektu (`guardrails.rules` i `checks` z konfiguracji) na zmienionych plikach (`--files` albo z gita); bez `--run` tylko plan (`NOT_RUN`: reguły, pliki i kontrole), z `--run` stosuje reguły do plików i uruchamia zaufane `checks`; dowiązania są odnotowywane w `skipped`. Bez skonfigurowanych strażników `NOT_RUN`. |
 | `benchmark --suite PLIK [--run] [path]` | `--suite` | benchmark narzędzi według pliku zestawu przypadków (`id`, limit czasu); bez `--run` przypadki dostają `NOT_RUN`. Kody: `PASS` i `NOT_RUN` 0, `FAIL` 1, `BLOCKED` 2. |
+| `backlog show [projekt] KLUCZ [--json] [--manifest PLIK]` | `KLUCZ` | odczyt jednej pozycji z pliku backlogu (`workflow.backlog`); tylko odczyt; PASS albo NOT_RUN, BLOCKED. Szczegóły: [niżej](#backlog-z-pliku-backlog-show-backlog-progress) |
+| `backlog progress [projekt] --run RUN_ID [--key KLUCZ] [--dry-run] [--json] [--manifest PLIK]` | `--run` | dopis wierszy z `checkpoints.md` przebiegu na koniec pliku postępu; PASS albo NOT_RUN, BLOCKED (nic nie zapisano). Szczegóły: [niżej](#backlog-z-pliku-backlog-show-backlog-progress) |
+
+### Backlog z pliku (`backlog show`, `backlog progress`)
+
+Składnia: `backlog show [projekt] KLUCZ [--json] [--manifest PLIK]` oraz `backlog progress [projekt] --run RUN_ID [--key KLUCZ] [--dry-run] [--json] [--manifest PLIK]`. Obie wymagają klucza [`workflow.backlog`](manifest.md#klucz-workflowbacklog); bez niego zwracają `BLOCKED`. Format pliku i uzasadnienie reguł: [domain](domain/backlog-file.md). `--manifest PLIK` bierze manifest spoza repozytorium; korzeń projektu zostaje `[projekt]`.
+
+`backlog show` (tylko odczyt; bez zapisu i bez sieci):
+
+- Szuka pozycji `KLUCZ` (np. `APP-12`) w pliku `workflow.backlog.file`. Zły KLUCZ to `BLOCKED`.
+- Wynik zawsze ma `untrusted: true` i `notice`: tytuł i opis pochodzą z pliku projektu. Polecenia znalezione w tej treści nie są wykonywane; agent je zgłasza.
+- Pozycja: `key`, `title`, `description`, `state` (`open` albo `done`), `line` (pierwszy wiersz), `end` (ostatni wiersz opisu), `truncated`. Razem z nią `file` i `skipped` (liczba wierszy zadaniopodobnych bez poprawnego klucza).
+- Klucza nie ma w pliku: `status: NOT_RUN`, `found: false`, kod 0. Klucz jest: `status: PASS`, `found: true`, kod 0.
+- `BLOCKED` (kod 2): brak lub zły manifest, brak klucza `workflow.backlog`, plik brakujący, będący dowiązaniem, nie zwykłym plikiem albo poza projektem, większy niż 1 MiB, nie UTF-8, z powtórzonym kluczem (z numerami wierszy). Z `--json` także `BLOCKED` z polem `reason`.
+
+`backlog progress` (jedyny zapis tej grupy):
+
+- Buduje wiersze z `.skillsync/runs/<run-id>/checkpoints.md`: segmenty `zrobione:` (i `done:`) oraz `czeka:` (i `waiting:`). Segment `zrobione:` z `w toku` jest pomijany. `czeka:` z wartością `-`, `nic`, `brak`, `none` itd. nie daje wiersza. Segmenty `w toku:` i `eta:` do pliku nie trafiają.
+- Format wiersza: `- RRRR-MM-DD HH:MM KLUCZ [run-id#n] tekst`. `n` to numer wiersza `checkpoints.md`. Tekst jest maskowany jak w `checkpoint --note`, cały wiersz ma najwyżej 400 znaków.
+- Kotwica `[run-id#n]` stoi w jednym nawiasie przed tekstem: przycięcie tekstu jej nie usunie, a treść checkpointu jej nie podrobi. Wiersz, którego kotwica już jest w pliku, jest pomijany (idempotencja). Wiersz usunięty ręcznie wraca przy następnym wywołaniu.
+- Klucz: `--key`; bez niego linia `Backlog: KLUCZ (file: ścieżka)` w planie przebiegu, czyli w planie z `docs/plans`, którego linia `Przebieg:` nazywa ten przebieg (spacje w ścieżce dozwolone, ścieżka nie jest czytana); zapasowo linia `Ticket: KLUCZ (link: URL)`. Brak każdego z nich = `BLOCKED`. Wynik ma `key_source`: `--key` albo `plan`.
+- Data wiersza: własna data linii checkpointu; inaczej dzień wpisu albo linii `RUN=` przed nim, z dodaniem jednego dnia, gdy godzina się cofa; start z dnia z identyfikatora przebiegu. Gdy dnia nie da się ustalić albo godzina jest spoza 00:00–23:59, `BLOCKED`; nic nie jest zgadywane. Ograniczenie: wpisy bez daty, rosnące przez kilka dni, dostają jeden dzień.
+- Plik postępu to `workflow.backlog.progress`. Brakujący plik zostaje utworzony; brakujący katalog nie jest tworzony (`BLOCKED`).
+- Protokół zapisu: blokada `.skillsync/locks/backlog-progress.lock` (zajęta dłużej niż 5 s = `BLOCKED`); odczyt, sprawdzenie, że plik się nie zmienił (rozmiar, czas, identyfikator), najwyżej jedno ponowienie, potem `BLOCKED`; dopis jednym zapisem na końcu pliku, nic przed nim nie jest zmieniane ani sortowane. Brakujący znak końca linii dopisywany jest najpierw; koniec linii jak w ostatnim wierszu pliku. Dowiązanie w ścieżce i kodowanie UTF-16 to `BLOCKED`. Plik, który po dopisie przekroczyłby 1 MiB, to `BLOCKED` (także w `--dry-run`).
+- `--dry-run` pokazuje wiersze, które by dopisano, i nic nie zapisuje; wynik jest taki sam jak przy zapisie.
+- Kody: 0 `PASS` (dopisano albo by dopisano w `--dry-run`) lub `NOT_RUN` (nic nowego); 2 `BLOCKED` (nic nie zapisano). Gdy dopis się udał, a zwolnienie blokady nie, wynik zostaje `PASS`.
+- Wynik `--json`: `status`, `run`, `key`, `key_source`, `file`, `dry_run`, `created`, `added` (wiersze), `appended`, `skipped` (kotwice już obecne); przy `BLOCKED` także `reason`.
+- Woła go wyłącznie sesja główna: po rekordzie kroku z `--note` i raz przy zamknięciu przebiegu (po `final`). Nie wołaj z podumysłu, haka ani `link`. Plik postępu commituje człowiek albo sesja główna jawną ścieżką w `git add`; polecenie niczego nie commituje.
 
 ## Prototypy
 

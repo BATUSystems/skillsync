@@ -89,6 +89,8 @@ packages:
   - id: workflow
     modules:
       - agent_runs
+      - backlog
+      - backlog_cli
       - ceremony
       - claims
       - dashboard_history     # plan status changes and their history (`status` → `abandon_plan`); a flat file in `workflow` since M3
@@ -100,6 +102,7 @@ packages:
       - dispatch_state
       - e2e
       - environment
+      - escalation
       - feedback
       - hostmetrics
       - knowledge

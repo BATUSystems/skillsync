@@ -79,15 +79,28 @@ Rekord zapisuje orkiestrator, nie równolegle, po każdym wyniku kroku, także `
 - `--note T` przenosi z ostatniej linii `checkpoints.md` segmenty `w toku:`, `czeka:`, `eta:` i `trwa:`, których T nie ma (`eta:` nie przechodzi po `PASS` kroku z poprzedniego `w toku:`; `czeka: -` czyści czekanie, `zrobione:` podajesz sam).
 - Ponowienie i domknięcie porażki idą pod **tą samą nazwą** `--step` z kolejnym `--attempt`, także gdy porażkę zamyka inna rola, np. kolejna runda `code-review` po poprawkach. Nowa nazwa kroku zostawia stary na `FAIL` i daje `incomplete`. Wyjątek: ponowne zamknięcie `final-2`, bo `final` ma już `PASS`. `retro` sprawdzaj też w trakcie przebiegu, nie dopiero przy zamknięciu.
 - Przy problemie (porażka, ponowienie, niewykonanie): `--cause <opis>`, `--cause-key <stały slug>`, `--attempt <n>` (liczy próby kroku w tym przebiegu, nie `.N`); `--owner instruction|skill|hook|route|test|tool` tylko przy pewności, inaczej pomiń. `warnings` w wyniku zapisu znaczy, że tak zakończony przebieg dostanie klasę `unexplained`: od razu dopisz rekord tego kroku z przyczyną lub nowym dowodem.
+- Licznik `skillsync escalate` ([claude](claude.md)) liczy problemy kroku z tych rekordów, a reguły `workflow.escalation` mogą zależeć od `--cause-key`: zapisuj każdą porażkę z kluczem. `escalate --note` dopisuje do `checkpoints.md` linię `eskalacja: <krok> próba <n> (<klucz>) -> model=… effort=…` (`-> bez zmiany`, `-> stop`), w języku projektu (`language`).
 - Znane liczby, przyrost w tym rekordzie: `--denied <n>` (odrzucone akcje), `--inherited <n>` (zastane porażki).
 - Zamknięcie: osobny krok `final` z logiem końcowych kontroli i `--status PASS --final`, przy ponownym zamknięciu `final-2`. Powtórzony krok to problem, a rekord po `--final` otwiera przebieg. Bez zamknięcia przebieg ma klasę `incomplete`.
 - Krok, który kończy się `NOT_RUN` albo `BLOCKED`, zostaje taki: nie zamieniaj go na `PASS`. Przebieg pozostaje `incomplete`; powód podaj w „Wyniku”.
+- Projekt z `workflow.backlog`: po rekordzie kroku z `--note` także `backlog progress` (niżej, „Plik postępu backlogu”).
 - W `--step`, `--cause-key` ani nazwie dowodu nie wpisuj tajemnic ani treści sesji: te pola trafiają do raportu.
 
 Zapis samych `PASS` daje fałszywe „czysto”: narzędzie nie wykryje porażki bez rekordu.
 Checkpoint niewykonalny (brak CLI albo manifestu): `NOT_RUN` w „Wyniku” z powodem; w dispatch `REPORT BLOCKED`.
 
 Projekt bez `.github/.skillsync.yaml` w katalogu pracy: `checkpoint` i `test-run` przyjmują `--manifest <plik>`, a `dashboard metrics` nie ma tej opcji i kończy się `BLOCKED`. Szacunki zapisz wtedy w „Wyniku” jako `NOT_RUN` z powodem, a odstępstwo dopisz do `checkpoints.md` (`checkpoint --note` przy rekordzie kroku).
+
+## Plik postępu backlogu (`workflow.backlog`)
+
+Projekt z `workflow.backlog` (lista zadań w pliku, bez trackera) ma raport postępu w osobnym pliku (`workflow.backlog.progress`,
+domyślnie `<plik bez .md>.progress.md`). Po rekordzie kroku z `--note` i raz przy zamknięciu przebiegu (po `final`) sesja główna
+wywołuje `skillsync backlog progress <projekt> --run <run-id>` (klucz z linii `Backlog:` planu, inaczej `Ticket:`, albo `--key <KLUCZ>`; `--dry-run` pokazuje
+wiersze bez zapisu). Polecenie dopisuje na końcu pliku wiersze `- RRRR-MM-DD HH:MM <KLUCZ> [<run-id>#<n>] <tekst>` z segmentów
+`zrobione:` i `czeka:` (bez `w toku:` i `eta:`, z maskowaniem sekretów) i nie zmienia wcześniejszych wierszy. Kotwica `<run-id>#<n>`
+(numer linii `checkpoints.md`) pomija wiersze już obecne; wiersz usunięty ręcznie wraca. Kody: 0 `PASS` albo `NOT_RUN` (nic nowego),
+2 `BLOCKED` (nic nie zapisano: zgłoś przyczynę, nie obchodź jej). Plik postępu commituj z krokiem, jawną ścieżką. Nie wołaj polecenia
+z podumysła ani haka, a bez `workflow.backlog` wcale.
 
 ## Pętla samodoskonalenia (przy zamknięciu, obowiązkowe)
 

@@ -74,6 +74,7 @@ EXIT_CLASS: dict[tuple[str, ...], str] = {
     ("smart-test",): "standard",
     ("checkpoint",): "custom",
     ("resume",): "no-fail",
+    ("escalate",): "no-fail",
     ("metrics",): "no-fail",
     ("benchmark",): "standard",
     # runs and subagents
@@ -118,6 +119,8 @@ EXIT_CLASS: dict[tuple[str, ...], str] = {
     ("milestone", "graph"): "standard",
     ("milestone", "check"): "standard",
     ("milestone", "tracker"): "no-fail",
+    ("backlog", "show"): "no-fail",
+    ("backlog", "progress"): "no-fail",
     # prototype
     ("prototype", "init"): "no-fail",
     ("prototype", "sync"): "prototype",

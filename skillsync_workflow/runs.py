@@ -757,6 +757,35 @@ def _is_problem(record, repeat):
     return repeat or record["status"] in ("FAIL", "BLOCKED", "NOT_RUN") or record["attempt"] > 1
 
 
+def read_run_records(root, run_id):
+    """Public read of the records of one run (`.skillsync/runs/<run-id>.json`), in the order they were written.
+
+    Same refusals as `checkpoint` and `resume` (a link or a non-regular file is a `ValueError`); no file is an empty list."""
+    return _read(_store_path(Path(root).resolve(), run_id))["checkpoints"]
+
+
+def step_failures(records, step):
+    """Failure counters of one step of a run, with the same notion of a problem as `_classify_run` (`_is_problem`).
+
+    Returns `{"records", "failures", "cause_key", "last_status", "passed"}`: `failures` counts the problem records of the step
+    (a record that is not the first record of the step counts as a repeat), `cause_key` is the key of the last problem record
+    that has one, `passed` says that the step has a PASS record."""
+    result = {"records": 0, "failures": 0, "cause_key": None, "last_status": None, "passed": False}
+    for record in records:
+        if record["step"] != step:
+            continue
+        repeat = result["records"] > 0
+        result["records"] += 1
+        result["last_status"] = record["status"]
+        result["passed"] = result["passed"] or record["status"] == "PASS"
+        if _is_problem(record, repeat):
+            result["failures"] += 1
+            key = record.get("cause_key")
+            if isinstance(key, str) and key:
+                result["cause_key"] = key
+    return result
+
+
 def _write_warnings(records, current, final):
     """Ostrzeżenia dla zapisu: zaliczony krok, który `_classify_run` uzna za niewyjaśniony. Rekord `--final` obejmuje wszystkie kroki."""
     _, steps = _classify_run(None, records)
