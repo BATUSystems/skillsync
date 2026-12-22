@@ -552,3 +552,7 @@ lessons:
     title: "Liczniki `cargo test`: suma linii `test result:` po wszystkich binarkach, nie pierwsze trafienie `N passed`"
     tags: [skillsync, testing, test-run, cargo, rust, counts, adapters]
     paths: ['skillsync_workflow/quality.py', 'skillsync_workflow/testing/test_run.py', 'skillsync_workflow/testing/test_adapters/rust.py', 'tests/test_skillsync_cargo_totals.py', 'tests/test_skillsync_adapter_rust.py']
+  - path: licznik-eskalacji-liczy-rekordy-kroku-nie-usterke.md
+    title: "Licznik `escalate` liczy rekordy problemu kroku, nie jedną usterkę: rundy review pod jedną nazwą kroku szybko dają `stop`"
+    tags: [skillsync, workflow, escalation, checkpoint, review, orchestrator]
+    paths: ['skillsync_workflow/escalation.py', 'skillsync_workflow/runs.py', 'library/skills/feature/references/claude.md', 'layers/core-en/skills/feature/references/claude.md']

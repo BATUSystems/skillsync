@@ -24,7 +24,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
   The skill `pre-implement` (PL and EN) and `docs/workflow-details.md` §8 describe the step.
 - **Instruction `instructions/BATUSystems-Skillsync.md`: `py_compile` after a change of Python covers `skillsync_workflow/dashboard/*.py`**, the
   package the Cockpit modules moved to in 2.11.0 (CORE-2110-M3).
-- `skills/feature/references/claude.md` and `measurement.md` (PL and EN): before a failed step is called again, the orchestrator runs `skillsync escalate` when the manifest has the key `workflow.escalation`, and passes the returned `model` and `effort` to that single sub-agent call; `stop: true` stops the step instead of another attempt. Without the key nothing changes.
+- `skills/feature/references/claude.md` and `measurement.md` (PL and EN): before a failed step is called again, the orchestrator runs `skillsync escalate` when the manifest has the key `workflow.escalation`, and passes the returned `model` and `effort` to that single sub-agent call; `stop: true` stops the step instead of another attempt. The counter counts the problem records of a step, so `escalate` is for retries of implementation steps, not for review rounds under one step name; exit 2 gives no rule and the ceiling of 3 holds. Without the key nothing changes.
 
 ## [2.10.0] - 2026-12-19
 

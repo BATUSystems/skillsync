@@ -126,10 +126,10 @@ workflow:
 Pola reguły:
 
 - `after` (wymagane): liczba całkowita ≥ 2; reguła pasuje od tylu porażek kroku (liczonych jak w `escalate`).
-- `model` (opcjonalne): niepusty napis. Nazwy modeli nie są sprawdzane, bo zależą od hosta.
+- `model` (opcjonalne): napis `[A-Za-z0-9._:/[]-]{1,100}` (np. `opus`, `claude-opus-5-5`, `opus[1m]`), bez spacji i średnika, który dzieli linię w Kokpicie. Same nazwy modeli nie są sprawdzane, bo zależą od hosta.
 - `effort` (opcjonalne): `low`, `medium`, `high`, `xhigh` albo `max`.
 - `role` (opcjonalne): niepusty napis; reguła pasuje tylko do wywołania z tą rolą (`escalate --role`).
-- `cause_key` (opcjonalne): `[a-z0-9][a-z0-9-]{0,47}`; reguła pasuje tylko, gdy ostatnia porażka kroku ma ten klucz przyczyny.
+- `cause_key` (opcjonalne): `[a-z0-9][a-z0-9-]{0,47}`; reguła pasuje tylko, gdy ma go ostatni rekord problemu kroku, który ma jakikolwiek klucz przyczyny (późniejsza porażka bez klucza go nie zeruje; jak w [cli](cli.md#escalate)).
 
 Każda reguła ma co najmniej jedno z pól `model` i `effort`.
 
