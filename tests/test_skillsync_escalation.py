@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from skillsync_workflow.escalation import (  # noqa: E402
     EFFORTS, escalation_info, escalation_rules, validate_escalation)
+from tests.test_skillsync_workflow import WorkflowFixture  # noqa: E402
 
 
 def manifest_with(value):
@@ -128,6 +129,36 @@ class ReadOnlyTests(unittest.TestCase):
         escalation_info(manifest)
         validate_escalation(manifest)
         self.assertEqual(manifest, {'workflow': {'escalation': [{'after': 2, 'effort': 'high'}]}})
+
+
+class DoctorTests(WorkflowFixture):
+    """E1b: `doctor` reports an invalid `workflow.escalation` as an error, stays silent for a valid or a missing key."""
+
+    BAD = ('', None, 'high', {'after': 2, 'effort': 'high'}, [], [{'after': 2}], [{'after': 0, 'effort': 'high'}], [{'after': 2, 'effort': 'ultra'}], [5])
+
+    def findings(self, report):
+        return [(f['level'], f['reason']) for f in report['findings'] if 'workflow.escalation' in f['reason']]
+
+    def test_a_bad_key_is_an_error_of_doctor(self):
+        for value in self.BAD:
+            with self.subTest(value=value):
+                self.manifest['workflow']['escalation'] = value
+                self.save()
+                report = self.report('doctor', code=1)
+                self.assertEqual(report['status'], 'FAIL')
+                self.assertEqual([level for level, _ in self.findings(report)][:1], ['error'])
+
+    def test_a_valid_or_missing_key_is_silent(self):
+        self.assertEqual(self.findings(self.report('doctor')), [])
+        self.manifest['workflow']['escalation'] = [{'role': 'implementer', 'after': 2, 'model': 'opus', 'effort': 'high'}, {'after': 3, 'effort': 'xhigh'}]
+        self.save()
+        report = self.report('doctor')
+        self.assertEqual((report['status'], self.findings(report)), ('PASS', []))
+
+    def test_the_message_never_quotes_the_value(self):
+        self.manifest['workflow']['escalation'] = [{'after': 2, 'effort': 'sekretna-wartosc'}]
+        self.save()
+        self.assertNotIn('sekretna-wartosc', repr(self.findings(self.report('doctor', code=1))))
 
 
 if __name__ == '__main__':
