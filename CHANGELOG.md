@@ -40,6 +40,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   to the full new one, and `scripts/merge_modules.py` counts a change of the former `dashboard.py` as a change of `dashboard.core` (`BECAME_PACKAGE`).
   `py_compile` in CI and in the documented checks covers `skillsync_workflow/dashboard/*.py`.
 
+### Fixed
+
+- **`doctor`: the check `tests-reporter-missing` is still judged when `package.json` cannot be read.** A `package.json` that is a link, or that is deleted or swapped for a link between the check and the read, used to end the check silently (no finding at all); now it counts as a `package.json` without a reporter, so the finding is kept for an Angular project that has none. A link to `package.json` is skipped (as a link to `angular.json` already was).
+
 ## [2.10.0] - 2026-12-19
 
 ### Breaking

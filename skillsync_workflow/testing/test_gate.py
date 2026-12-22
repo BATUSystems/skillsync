@@ -520,9 +520,14 @@ def doctor_findings(root):
     if angular.is_file() and not angular.is_symlink():
         try:   # `read_inside`: no link on the way (a link, or one put in place after the check, is read as no file)
             text = read_inside(root, angular, 2_000_000).decode('utf-8', errors='replace')
-            package = read_inside(root, root / 'package.json', 2_000_000).decode('utf-8', errors='replace') if (root / 'package.json').is_file() and not (root / 'package.json').is_symlink() else ''
         except OSError:
             return found
+        package = ''   # a `package.json` that cannot be read (a link, deleted or swapped after the check) is no `package.json`; the finding is still judged
+        if (root / 'package.json').is_file() and not (root / 'package.json').is_symlink():
+            try:
+                package = read_inside(root, root / 'package.json', 2_000_000).decode('utf-8', errors='replace')
+            except OSError:
+                pass
         if not re.search(r'"reporters"|junit', text, re.IGNORECASE) and not re.search(r'karma-junit-reporter|jest-junit', package):
             found.append(('angular.json', 'Angular project without a JUnit/JSON reporter for `ng test` (tests-reporter-missing): the Cockpit shows only the counters of the '
                           'tests; add a reporter (Vitest: `"reporters": ["default", "junit"]` and `--output-file`, Karma: `karma-junit-reporter`) and pass it to '
