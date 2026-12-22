@@ -323,6 +323,19 @@ class SameDashboardModule(Interpreter):
                       '        raise AssertionError(name)\n'
                       'assert not hasattr(dashboard, "__wrapped__")\n')
 
+    def test_a_from_import_of_a_name_of_the_former_module_fails_without_the_new_name(self):
+        """Python turns the `AttributeError` of `__getattr__` into a plain `ImportError` for `from package import name`: the docs
+        (`upgrading.md`, CHANGELOG) name the new module, the error cannot. Pinned so that the docs stay true if Python changes this."""
+        self.run_code('for name in ("build_status", "register"):\n'
+                      '    try:\n'
+                      '        exec(f"from skillsync_workflow.dashboard import {name}")\n'
+                      '    except ImportError as error:\n'
+                      '        assert type(error) is ImportError, type(error)\n'
+                      '        assert f"cannot import name {name!r}" in str(error), error\n'
+                      '        assert "dashboard.core" not in str(error), error\n'
+                      '    else:\n'
+                      '        raise AssertionError(name)\n')
+
     def test_a_patch_of_an_attribute_of_the_former_module_fails(self):
         """A patch by the name of 2.10.x would have hit nothing before the move as now: it fails instead of patching the package."""
         self.run_code('from unittest import mock\n'

@@ -41,7 +41,8 @@ Wydanie MINOR (sekcja **Breaking** to „None.”). Sekcja opisuje na razie pacz
   `dashboard_estimates`, `dashboard_forecast`, `dashboard_http`, `dashboard_ports`, `dashboard_sessions`, `dashboard_tests`, `dashboard_token`,
   `identity` i `servers` leżą w `skillsync_workflow/dashboard/` bez przedrostka. Stare nazwy importu tych dwunastu modułów działają w 2.11.x
   i 2.12.x i dają ten sam obiekt co nowe; usunięte zostaną najwcześniej w 2.13.0. Dawny moduł `skillsync_workflow.dashboard` aliasu nie ma,
-  bo ta nazwa jest teraz pakietem: odwołanie do jego atrybutu (np. `dashboard.build_status`) daje `AttributeError` ze wskazaniem nowej nazwy.
+  bo ta nazwa jest teraz pakietem: odczyt jego atrybutu (np. `dashboard.build_status`) daje `AttributeError` ze wskazaniem nowej nazwy,
+  a `from skillsync_workflow.dashboard import build_status` ogólny `ImportError` („cannot import name …”) bez niej.
   Własny kod w Pythonie przepnij, np.:
 
   ```python

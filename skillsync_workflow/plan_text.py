@@ -113,6 +113,8 @@ def _header_key(name):
 
 
 HEADER_ALIASES = {_header_key(tokens.names(key)[1]): _header_key(tokens.names(key)[0]) for key in ('prototype', 'handoff')}   # English header keys read as the Polish ones
+HEADER_ALIASES[_header_key(tokens.names('run')[1])] = _header_key(tokens.names('run')[0])   # `Run: id (note)` reads like `Przebieg: id (note)`
+HEADER_ALIASES['date'] = 'data'   # not in the token map yet
 
 
 

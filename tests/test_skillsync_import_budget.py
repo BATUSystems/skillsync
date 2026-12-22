@@ -148,3 +148,51 @@ class ImportBudgetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+HEADER_PROBE = r'''
+import json, sys
+sys.path.insert(0, %r)
+if sys.argv[1] == "cockpit":
+    import skillsync_workflow.dashboard.core  # noqa: F401
+from skillsync_workflow.plan_text import parse_header
+docs = json.loads(sys.argv[2])
+print("HEADERS=" + json.dumps({"parsed": [parse_header(text) for text in docs],
+                               "cockpit": sorted(name for name in sys.modules if name.startswith("skillsync_workflow.dashboard"))}))
+''' % str(ROOT)
+
+HEADER_DOCS = (
+    "# Plan\n\nRun: `2026-12-22-a` (note)\nDate: 2026-12-22\nPrototype: p.html\nHandoff: h.md\n\n## Progress\n",
+    "# Plan\n\nPrzebieg: 2026-12-22-b\nData: 2026-12-22\n\n## Progress\n",
+    "# Plan\n\nRun: A\nPrzebieg: B\n\n## Progress\n",
+)
+
+
+def parsed_headers(mode):
+    result = subprocess.run([sys.executable, "-c", HEADER_PROBE, mode, json.dumps(HEADER_DOCS)], capture_output=True, text=True,
+                            encoding="utf-8", cwd=str(ROOT), timeout=120, env=clean_env())
+    lines = [line for line in result.stdout.splitlines() if line.startswith("HEADERS=")]
+    if not lines:
+        raise AssertionError(f"no header result ({mode}): {result.stderr[-500:]}")
+    return json.loads(lines[-1][len("HEADERS="):])
+
+
+class PlanHeaderWithoutCockpitTests(unittest.TestCase):
+    """M3 review: `plan_text.parse_header` reads `Run:`/`Date:` as `Przebieg:`/`Data:` without importing the Cockpit, because the aliases
+    stand next to the definition of `HEADER_ALIASES` and no module adds to them at import time."""
+
+    def test_a_fresh_process_parses_like_one_with_the_cockpit_loaded(self):
+        lean, cockpit = parsed_headers("lean"), parsed_headers("cockpit")
+        self.assertEqual(lean["cockpit"], [], "plan_text alone loaded the Cockpit package")
+        self.assertIn("skillsync_workflow.dashboard.core", cockpit["cockpit"])
+        self.assertEqual(lean["parsed"], cockpit["parsed"])
+
+    def test_english_header_keys_are_stored_under_the_polish_names(self):
+        (_title, fields), _, _ = parsed_headers("lean")["parsed"]
+        self.assertTrue(fields["przebieg"].startswith("`2026-12-22-a`"), fields)
+        self.assertEqual(fields["data"], "2026-12-22")
+        self.assertEqual([key for key in ("run", "date", "prototype", "handoff") if key in fields], [], fields)
+
+    def test_the_first_run_line_wins_over_a_later_przebieg(self):
+        _, _, (_title, fields) = parsed_headers("lean")["parsed"]
+        self.assertEqual(fields["przebieg"], "A")

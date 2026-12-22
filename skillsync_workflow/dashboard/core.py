@@ -93,10 +93,6 @@ ASSUMPTION_TAGS = {'założenie', 'zalozenie'} | {name.strip('[]').lower() for n
 # --------------------------------------------------------------------------- parsing
 
 
-HEADER_ALIASES[_header_key(tokens.names('run')[1])] = _header_key(tokens.names('run')[0])   # `Run: id (note)` reads like `Przebieg: id (note)`
-HEADER_ALIASES['date'] = 'data'   # not in the token map yet
-
-
 def parse_eta(text):
     """`(operation, "HH:MM")` of the `eta: <operation> do HH:MM` segment of a checkpoint text, or None (no segment, no
     readable time, an empty operation, or the "nothing" values of `czeka:`)."""

@@ -304,7 +304,8 @@ class NoRawLineSplitting(unittest.TestCase):
     `re.split` with a pattern, `io.StringIO(text)` and iteration over a file handle."""
     FILES = ('skillsync_workflow/checkpoint_log.py', 'skillsync_workflow/dashboard/core.py', 'skillsync_workflow/dashboard/http.py', 'skillsync_workflow/common.py',
              'skillsync_workflow/plan_phases.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/status.py', 'skillsync_workflow/repomap.py',
-             'skillsync_workflow/cli.py')   # the files whose readers of project text are all converted
+             'skillsync_workflow/cli.py', 'skillsync_workflow/plan_text.py', 'skillsync_workflow/plan_docs.py', 'skillsync_workflow/gitread.py',
+             'skillsync_workflow/waiting.py', 'skillsync_workflow/doctext.py')   # the files whose readers of project text are all converted; M3 moved readers out of the Cockpit into the last five
     EXCEPTIONS = {
         ('skillsync_workflow/dashboard/http.py', 'render_markdown'):
             'the text is normalized first (`\\r\\n` and a lone `\\r` become `\\n`) and the other separators are ordinary characters of the line',        ('skillsync_workflow/quality.py', 'pump'):

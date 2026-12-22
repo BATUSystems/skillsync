@@ -2,9 +2,10 @@
 
 No I/O and no decision: what a violation blocks is the business of the caller. Headings and tables count outside code blocks; the header of
 a plan is the part before its first `## ` heading, within the characters the tools read (`protocol_tokens.HEADER_LIMIT`). The readers
-of the other tools are reused (`status.status_word`, `protocol_tokens.RUN_LINE`, `plan_phases` tables, `dashboard.STEP_RE` and
-`parse_progress`), so a plan that passes is a plan they can read. `status` and `dashboard` are imported inside the functions: both may
-import this module.
+of the other tools are reused (`status.status_word`, `protocol_tokens.RUN_LINE`, `plan_phases` tables, `plan_text.STEP_RE` and
+`parse_progress`), so a plan that passes is a plan they can read. `status` and `plan_text` are imported inside the functions (`status`
+imports this module at its top); no module of the Cockpit package `dashboard` is imported here (`test_skillsync_plan_format` checks
+the module level).
 """
 import re
 

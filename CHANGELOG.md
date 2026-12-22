@@ -29,8 +29,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `dashboard_sessions`, `dashboard_tests`, `dashboard_token`, `identity` and `servers` live in `skillsync_workflow/dashboard/` without the prefix
   (`dashboard.http`, `dashboard.identity`, `dashboard.servers`, …). Their old names are deprecated: they keep working through 2.11.x and 2.12.x,
   give the same module objects as the new names, and are removed in 2.13.0 at the earliest. The former module `skillsync_workflow.dashboard` has no
-  alias, because the name is now the package: an attribute of it (e.g. `dashboard.build_status`) raises `AttributeError` naming
-  `skillsync_workflow.dashboard.core`. Reading plans, checkpoints, documents and git moved out of the Cockpit into `doctext`, `gitread`, `netaddr`
+  alias, because the name is now the package: reading an attribute of it (e.g. `dashboard.build_status`) raises `AttributeError` naming
+  `skillsync_workflow.dashboard.core`, while `from skillsync_workflow.dashboard import build_status` raises a plain `ImportError`
+  ("cannot import name") without it. Reading plans, checkpoints, documents and git moved out of the Cockpit into `doctext`, `gitread`, `netaddr`
   (kernel), `plan_text`, `plan_docs` and `waiting`, so `status`, `plan-fresh`, `review-round` and `prototype` no longer import the status page.
   Behaviour, CLI, JSON, formats and exit codes are unchanged. Stop `skillsync-ctl` and the servers before updating and start them again afterwards
   (see [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.10.0 → 2.11.0").

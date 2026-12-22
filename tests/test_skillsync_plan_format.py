@@ -655,12 +655,19 @@ class SharedSources(unittest.TestCase):
         self.assertEqual(protocol_tokens.names('phase'), ('Faza', 'Phase'))
 
     def test_no_import_of_status_or_dashboard_at_module_level(self):
-        """`status` i `dashboard` mogą importować ten moduł na górze pliku (P3): import w drugą stronę jest leniwy."""
+        """`status` i `dashboard` mogą importować ten moduł na górze pliku (P3): import w drugą stronę jest leniwy.
+
+        Liczy się każda część ścieżki modułu (`from .dashboard.core import X`, `import skillsync_workflow.dashboard.http`), nie tylko pierwsza."""
         tree = ast.parse((ROOT / 'skillsync_workflow' / 'plan_format.py').read_text(encoding='utf-8'))
         for node in tree.body:
             if isinstance(node, ast.ImportFrom):
-                names = {node.module} | {alias.name for alias in node.names}
-                self.assertFalse(names & {'status', 'dashboard', 'quality', 'dashboard_http'}, names)
+                modules = [node.module or ''] + [f'{node.module}.{alias.name}' if node.module else alias.name for alias in node.names]
+            elif isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            else:
+                continue
+            parts = {part for module in modules for part in module.split('.')}
+            self.assertFalse(parts & {'status', 'dashboard', 'quality', 'dashboard_http'}, modules)
 
 
 if __name__ == '__main__':
