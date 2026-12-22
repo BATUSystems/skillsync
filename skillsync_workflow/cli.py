@@ -4966,6 +4966,26 @@ def cmd_identity_pair(args) -> int:
     return identity.cmd_pair(args)
 
 
+def cmd_identity_ca_init(args) -> int:
+    from skillsync_workflow.dashboard import team
+    return team.cmd_ca_init(args)
+
+
+def cmd_identity_init(args) -> int:
+    from skillsync_workflow.dashboard import team
+    return team.cmd_init(args)
+
+
+def cmd_identity_sign(args) -> int:
+    from skillsync_workflow.dashboard import team
+    return team.cmd_sign(args)
+
+
+def cmd_identity_export(args) -> int:
+    from skillsync_workflow.dashboard import team
+    return team.cmd_export(args)
+
+
 class _TopParser(argparse.ArgumentParser):
     """The root parser. When only one command was registered (parse first, import later), an error of the root parser
     (`unrecognized arguments`, an invalid command) first completes the tree, so its usage line lists every command as before."""
@@ -5171,6 +5191,56 @@ def main() -> None:
     identity_pair_parser.add_argument("--port", type=int, default=None,
                                       help="The port of the status page to pair with (default: the default page port, else the lowest)")
     identity_pair_parser.set_defaults(func=cmd_identity_pair)
+    identity_ca_parser = identity_subparsers.add_parser(
+        "ca-init", help="Create the certificate authority (CA) of a team (terminal only)",
+        description="Create the team CA with openssl: an EC P-256 key encrypted with a password typed twice (it never appears in an "
+                    "argument), a self-signed certificate with CRITICAL name constraints (give at least one permitted name, address "
+                    "range or e-mail domain), valid 10 years by default. The default directory is team-ca beside the identity store "
+                    "(mode 700). An existing CA is never overwritten. Needs a terminal and the openssl command.")
+    identity_ca_parser.add_argument("--name", required=True, help="Common name of the CA")
+    identity_ca_parser.add_argument("--permitted-dns", action="append", default=[], metavar="DOMAIN",
+                                    help="Permitted DNS domain (repeatable); a domain covers its subdomains")
+    identity_ca_parser.add_argument("--permitted-ip", action="append", default=[], metavar="CIDR",
+                                    help="Permitted address range, e.g. 10.20.0.0/16 (repeatable)")
+    identity_ca_parser.add_argument("--permitted-email", action="append", default=[], metavar="DOMAIN",
+                                    help="Permitted e-mail domain (repeatable)")
+    identity_ca_parser.add_argument("--days", type=int, default=3650, help="Validity in days (default 3650)")
+    identity_ca_parser.add_argument("--dir", default=None, help="Directory of the CA (default: team-ca beside the identity store)")
+    identity_ca_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_ca_parser.set_defaults(func=cmd_identity_ca_init)
+    identity_init_parser = identity_subparsers.add_parser(
+        "init", help="Create the key of a team member and a certificate request",
+        description="Create an EC P-256 key (mode 600, in the identity directory, never overwritten) and a certificate request for "
+                    "the owner of the team CA. Prints the path of the request and the first 16 characters of the key fingerprint. "
+                    "Needs the openssl command.")
+    identity_init_parser.add_argument("--name", required=True, help="Name of the member (the common name of the certificate)")
+    identity_init_parser.add_argument("--email", default=None, help="E-mail address to put in the certificate")
+    identity_init_parser.add_argument("--dir", default=None, help="Directory of the key (default: the identity directory)")
+    identity_init_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_init_parser.set_defaults(func=cmd_identity_init)
+    identity_sign_parser = identity_subparsers.add_parser(
+        "sign", help="Sign the certificate request of a member with the team CA (terminal only)",
+        description="The owner of the team CA signs a request: client authentication only, not a CA, the name of the request, "
+                    "valid 365 days by default (825 at most). Extensions asked for in the request are ignored. Prints the SHA-256 "
+                    "digest of the certificate (the registry entry). Needs a terminal (the CA key password) and the openssl command.")
+    identity_sign_parser.add_argument("csr", help="The certificate request of the member")
+    identity_sign_parser.add_argument("--days", type=int, default=365, help="Validity in days (default 365, at most 825)")
+    identity_sign_parser.add_argument("--ca-dir", default=None, help="Directory of the CA (default: team-ca beside the identity store)")
+    identity_sign_parser.add_argument("--out", default=None, help="Certificate file to write (default: <name>.pem beside the request)")
+    identity_sign_parser.add_argument("--email", default=None, help="E-mail address for the certificate (default: the one in the request)")
+    identity_sign_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_sign_parser.set_defaults(func=cmd_identity_sign)
+    identity_export_parser = identity_subparsers.add_parser(
+        "export", help="Export the key and certificate of a member as a .p12 file (terminal only)",
+        description="Make a .p12 file with the member key, the certificate and the CA certificate, protected by a password typed twice "
+                    "(asked again only when the file is imported into a browser). The file is mode 600 and never overwritten. "
+                    "Needs a terminal and the openssl command.")
+    identity_export_parser.add_argument("--cert", default=None, help="Certificate of the member (default: the only .pem in the identity directory besides ca.pem)")
+    identity_export_parser.add_argument("--ca-cert", default=None, help="CA certificate (default: ca.pem in the identity directory)")
+    identity_export_parser.add_argument("--out", default=None, help="The .p12 file to write (default: beside the certificate)")
+    identity_export_parser.add_argument("--dir", default=None, help="Directory of the member key (default: the identity directory)")
+    identity_export_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_export_parser.set_defaults(func=cmd_identity_export)
 
     # One command needs only its own module: parse first, import later (the full tree is built for `--help`, `completion`
     # and unknown commands, where the help and the error text list every command).

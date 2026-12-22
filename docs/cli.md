@@ -25,7 +25,7 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | `milestone` (`list`, `graph`, `show`, `check`, `tracker`) | [Milestone'y](#milestoney-milestone) |
 | `test-run` | [Testy](#testy-test-run) |
 | `dashboard`, `approvals` | [Dashboard i zgody](#dashboard-i-zgody) |
-| `identity` (`pair`, `show`, `unpair`) | [Tożsamość właściciela](#tożsamość-właściciela-identity) |
+| `identity` (`pair`, `show`, `unpair`, `ca-init`, `init`, `sign`, `export`) | [Tożsamość właściciela](#tożsamość-właściciela-identity) |
 | `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark` | [Rozszerzenia workflow](#rozszerzenia-workflow) |
 | `prototype` | [Prototypy](#prototypy) |
 | `leakcheck`, `leakguard` | [Bezpieczeństwo](#bezpieczeństwo) |
@@ -1193,6 +1193,12 @@ Przeglądarkę tego komputera paruje się raz w terminalu; potem Kokpit każdego
 | `identity pair [--port N]` | jednorazowy adres `http://skillsync.localhost:<port>/_identity/pair#t=…` działającego Kokpitu, ważny 2 minuty; tylko w terminalu; bez `--port` wybiera port 5140, a gdy go nie ma, najniższy | 0 PASS, 2 BLOCKED |
 | `identity show [--json]` | sparowania: identyfikator, czas sparowania, ostatnie użycie, liczba sesji tożsamości z ostatnich 12 godzin (górne ograniczenie: liczone są też pliki sesji zatrzymanych serwerów) | 0 PASS, 2 BLOCKED (magazyn niebezpieczny albo uszkodzony) |
 | `identity unpair [--json]` | usuwa wszystkie sparowania, niewykorzystane tokeny, sesje tożsamości i włączenie tożsamości; bez terminala (tylko odbiera prawa) | 0 PASS, 2 BLOCKED |
+| `identity ca-init --name N (--permitted-dns D)… (--permitted-ip CIDR)… (--permitted-email D)… [--days N] [--dir K] [--json]` | CA zespołu (`openssl`): klucz EC P-256 zaszyfrowany hasłem wpisanym dwa razy, certyfikat z krytycznymi `nameConstraints` (co najmniej jedna lista niepusta), domyślnie 10 lat, katalog `team-ca` obok magazynu tożsamości (0700); tylko w terminalu; istniejącego CA nie nadpisuje | 0 PASS, 1 FAIL (błąd `openssl`), 2 BLOCKED |
+| `identity init --name N [--email A] [--dir K] [--json]` | klucz członka (EC P-256, 0600, w katalogu tożsamości, nigdy nie nadpisywany) i żądanie certyfikatu (CSR); wypisuje ścieżkę CSR i 16 znaków odcisku klucza publicznego | 0 PASS, 1 FAIL, 2 BLOCKED |
+| `identity sign CSR [--days N] [--ca-dir K] [--out P] [--email A] [--json]` | CA podpisuje żądanie: tylko `clientAuth`, `CA:FALSE`, nazwa z żądania (rozszerzenia z żądania są ignorowane), domyślnie 365 dni (najwyżej 825); raport podaje pełny SHA-256 certyfikatu (wpis rejestru); tylko w terminalu (hasło CA) | 0 PASS, 1 FAIL, 2 BLOCKED |
+| `identity export [--cert P] [--ca-cert P] [--out P] [--dir K] [--json]` | `.p12` z kluczem, certyfikatem członka i certyfikatem CA; hasło pliku wpisane dwa razy; plik 0600; tylko w terminalu | 0 PASS, 1 FAIL, 2 BLOCKED |
+
+Polecenia zespołu wymagają polecenia `openssl` (na Windows dostarcza je Git for Windows); hasła trafiają do procesu `openssl` tylko przez zmienną jego środowiska, nigdy przez argument. Rejestr zespołu i serwer TLS: kolejne kroki części B.
 
 **Pierwsze parowanie.**
 
