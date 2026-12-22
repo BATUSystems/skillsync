@@ -96,7 +96,7 @@ refreshes itself, so attaching and detaching work without a restart of the serve
   Exclusion wins over attaching. Tabs are sorted by last activity, the main checkout first; a tab with a pending consent is marked.
   `dashboard.worktrees.mode: auto` in the manifest of the main checkout restores the choice of 2.2.x and older (a worktree with a trace of skillsync work gets a tab: an entry
   in `.skillsync/runs/`, or a plan or spec that differs from the main checkout; without a trace the reason `trace`), and the marker has no meaning. A core 2.2.x or older does not know
-  the `mode` key, and `serve` starts without worktree tabs: add the key when all machines of the project have 2.3.0.
+  the `mode` key: `doctor` reports an error and `serve` starts with a warning and only the tab of the current directory; add the key when all machines of the project have 2.3.0.
 - **Bar with one tab.** With one visible tab the bar is drawn when there are worktrees under "show all" (any reason): that tab
   and "show all", without "History"; also when the selected tab disappeared, `?tab=` names an unknown tab or a consent of another tab ended with
   an outcome to show. Without that the bar is not drawn. The "Milestones" item (below) is also on the bar with one tab when the project has milestones
