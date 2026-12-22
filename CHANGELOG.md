@@ -24,6 +24,19 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   with its reason from `end.reason` in the body of the section. "Interrupted" stays for a run without a recorded end whose process is gone or has
   been silent past the threshold, and for an end with a missing or unknown status. Same chip style as "interrupted"; the event file format (`v: 1`)
   is unchanged, so older files read by the new rule. The test gate is unchanged: only `passed` is a proof. An older page shows no label for the new state.
+- **The status page (Cockpit) modules in their own package:** `skillsync_workflow/dashboard.py` is now `skillsync_workflow/dashboard/core.py`,
+  and `dashboard_agents`, `dashboard_attach`, `dashboard_detach`, `dashboard_estimates`, `dashboard_forecast`, `dashboard_http`, `dashboard_ports`,
+  `dashboard_sessions`, `dashboard_tests`, `dashboard_token`, `identity` and `servers` live in `skillsync_workflow/dashboard/` without the prefix
+  (`dashboard.http`, `dashboard.identity`, `dashboard.servers`, …). Their old names are deprecated: they keep working through 2.11.x and 2.12.x,
+  give the same module objects as the new names, and are removed in 2.13.0 at the earliest. The former module `skillsync_workflow.dashboard` has no
+  alias, because the name is now the package: an attribute of it (e.g. `dashboard.build_status`) raises `AttributeError` naming
+  `skillsync_workflow.dashboard.core`. Reading plans, checkpoints, documents and git moved out of the Cockpit into `doctext`, `gitread`, `netaddr`
+  (kernel), `plan_text`, `plan_docs` and `waiting`, so `status`, `plan-fresh`, `review-round` and `prototype` no longer import the status page.
+  Behaviour, CLI, JSON, formats and exit codes are unchanged. Stop `skillsync-ctl` and the servers before updating and start them again afterwards.
+- For developers: the packages `dashboard` and `prototypes` have a strict boundary in `scripts/packages.yaml`; the only `compat` entry is
+  `quality` → `dashboard.identity` (`doctor` reads the owner identity on use). `_MOVED_TO` in `skillsync_workflow/__init__.py` maps an old name
+  to the full new one, and `scripts/merge_modules.py` counts a change of the former `dashboard.py` as a change of `dashboard.core` (`BECAME_PACKAGE`).
+  `py_compile` in CI and in the documented checks covers `skillsync_workflow/dashboard/*.py`.
 
 ## [2.10.0] - 2026-12-19
 
