@@ -86,6 +86,12 @@ class InvalidKeyTests(unittest.TestCase):
         for model in ('', '  ', None, 5, ['opus']):
             errors = errors_of([{'after': 2, 'model': model, 'effort': 'high'}])
             self.assertTrue(any('.model' in e for e in errors), repr(model))
+        for model in ('x; y', 'opus pro', 'a' * 101, 'opus\n', 'model<1>'):   # `;` splits a Cockpit line; bounded, no space
+            errors = errors_of([{'after': 2, 'model': model}])
+            self.assertTrue(any('.model' in e for e in errors), repr(model))
+            self.assertFalse(any(model in e for e in errors if model.strip()), errors)
+        for model in ('opus', 'claude-opus-5-5', 'opus[1m]', 'org/model:tag', 'gpt-5.2', 'a' * 100):
+            self.assertEqual(errors_of([{'after': 2, 'model': model}]), [], model)
         for effort in ('High', 'HIGH', 'ultra', '', None, 3, ['high']):
             errors = errors_of([{'after': 2, 'effort': effort, 'model': 'opus'}])
             self.assertTrue(any('.effort' in e for e in errors), repr(effort))
@@ -624,6 +630,74 @@ class EscalateCommandTests(EscalateFixture):
         self.fails('S1', 1)
         self.escalate('S1', '--note')
         self.assertEqual(self.log_lines()[-1][len('- HH:MM '):], 'escalation: S1 attempt 4 (no key) -> stop')
+
+    def test_a_note_the_file_refuses_is_blocked(self):
+        # E5 review 1: a UTF-16 `checkpoints.md` is never written; the answer is BLOCKED (exit 2), not `noted: false` with exit 0
+        self.enable()
+        self.fails('S1', 2)
+        path = self.root / LOG
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes('RUN=2026-12-22T09:00:00+01:00\n'.encode('utf-16'))
+        before = path.read_bytes()
+        data = self.escalate('S1', '--note', code=2)
+        self.assertEqual((data['status'], data['noted']), ('BLOCKED', False))
+        self.assertIn('UTF-16', data['reason'])
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_a_linked_log_or_run_directory_is_blocked(self):
+        # E5 review 7: `_note_path` refuses a link at the file and at the directory of the run; nothing is written through it
+        self.enable()
+        self.fails('S1', 2)
+        outside = self.root / 'outside'
+        outside.mkdir()
+        target = outside / 'checkpoints.md'
+        target.write_text('- 09:00 zrobione: x\n', encoding='utf-8')
+        log, run_dir = self.root / LOG, self.root / RUN_DIR
+        run_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            log.symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest('symbolic links are not available here')
+        data = self.escalate('S1', '--note', code=2)
+        self.assertEqual((data['status'], data['noted']), ('BLOCKED', False))
+        self.assertIn('is a link', data['reason'])
+        log.unlink()
+        run_dir.rmdir()
+        run_dir.symlink_to(outside, target_is_directory=True)
+        data = self.escalate('S1', '--note', code=2)
+        self.assertIn('is a link', data['reason'])
+        self.assertEqual(target.read_text(encoding='utf-8'), '- 09:00 zrobione: x\n')
+
+    def test_a_note_over_the_limit_is_blocked_as_json(self):
+        # E5 review 3: the note text is checked inside the guarded block, so --json answers JSON and exit 2, not a bare message
+        import argparse
+        import contextlib
+        import io
+        from unittest import mock
+        self.enable()
+        self.fails('S1', 2)
+        args = argparse.Namespace(path=str(self.root), manifest=None, run=RUN, step='S1', role=None, note=True, json=True)
+        out = io.StringIO()
+        with mock.patch.object(runs, 'MAX_NOTE', 10), contextlib.redirect_stdout(out):
+            code = escalation.cmd_escalate(args)
+        data = json.loads(out.getvalue())
+        self.assertEqual((code, data['status'], data['noted']), (2, 'BLOCKED', False))
+        self.assertIn('exceeds the limit', data['reason'])
+        self.assertFalse((self.root / LOG).exists())
+
+    def test_the_key_changes_no_answer_of_checkpoint_route_or_doctor(self):
+        # K1 (plan E5): the same calls before and after the key is set give the same statuses and the same fields
+        def answers(step):
+            checkpoint = self.cli('checkpoint', '--run-id', RUN, '--step', step, '--status', 'FAIL', '--next', 'n')
+            self.assertEqual(checkpoint.returncode, 0, checkpoint.stdout + checkpoint.stderr)
+            stored = self.stored()[-1]
+            route = self.report('route')
+            doctor = self.report('doctor')
+            return (json.loads(checkpoint.stdout)['status'], sorted(json.loads(checkpoint.stdout)), sorted(stored),
+                    sorted(route), route.get('status'), doctor['status'], sorted(f.get('code', '') for f in doctor.get('findings', [])))
+        before = answers('S1')
+        self.enable()
+        self.assertEqual(answers('S2'), before)
 
     def test_every_call_with_note_adds_one_more_line(self):
         self.enable()

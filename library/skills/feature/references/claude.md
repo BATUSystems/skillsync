@@ -59,6 +59,8 @@ Gdy manifest ma klucz `workflow.escalation` (domyślnie go nie ma), przed ponown
 `skillsync escalate <projekt> --run <run-id> --step <krok> --role <rola> --json --note`. Przy `enabled: true` przekaż zwrócone
 `model` i `effort` (pole `null` pomiń) w tym jednym wywołaniu `Agent`. `stop: true` zatrzymuje krok zamiast kolejnej próby
 i ma pierwszeństwo przed regułą: sufit 3 porażek z SKILL.md, a reguła `after: n` podnosi go najwyżej do n+1.
+Licznik liczy rekordy problemu kroku (także powtórzenie po PASS), nie jedną usterkę: wołaj `escalate` tylko przed ponowieniem
+kroku implementacyjnego, nie przed kolejną rundą review zapisaną pod tą samą nazwą kroku. Kod 2 (`BLOCKED`) nie daje reguły: obowiązuje sufit 3.
 `omitClaudeMd: true` (Claude Code ≥ 2.1.271; starsze wersje cicho ignorują klucz) oznacza, że
 rola nie widzi CLAUDE.md — zlecenie musi zawierać komplet poleceń, ścieżek i reguł. Model sesji głównej wybiera użytkownik.
 Przy braku roli (np. sesja sprzed `skillsync link`) zgłoś to i poproś o restart sesji

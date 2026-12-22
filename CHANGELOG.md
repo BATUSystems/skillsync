@@ -56,22 +56,28 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   the CA file, `ca_fingerprint` of the registry, a registry that is not `approved`, and a server or CA certificate that expires within 30 days (the certificates of the members are not watched). Only a project with `dashboard.identity.team: true` in its manifest gets these notes.
   See [docs/team-identity.md](docs/team-identity.md), [docs/security.md](docs/security.md) and [docs/dashboard-contract.md](docs/dashboard-contract.md).
 - **Optional native line sieve of the leak scanner (CORE-2900-R1).** `skillsync_native.sieve` (Rust, in `rust/`, a separate package that `skillsync` does not install) lets the scanner of `leakcheck`, the git hooks and `leakguard` skip lines that hold none of the literals of the patterns and identities; `re` still decides on every line that passes, so the result is the same with and without the module. Built-in patterns carry a `prefilter` literal (read only from the generator's own files; a pattern of a project or target switches the sieve off for the scan), a line with a non-ASCII character always passes, and the answer of the module is validated (its shape on every call, and a known answer to a probe text with every kind of line break before the module is used: a module of the right version that answers wrong is not used). `SKILLSYNC_NATIVE`: empty = used when installed and fitting (any failure falls back to the full scan), `0` = off, `1` = required (a missing or failing module is BLOCKED) wherever the scan can be sieved (a scan of commits only, or one with a project or target pattern, runs in full whatever the value). Measured on the repository tree: 11.4 s → 2.5 s on Windows (same findings).
-- **Manifest key `workflow.escalation` and the read-only command `skillsync escalate` (CORE-2110-ESCALATE).** An opt-in list of rules in the project manifest tells the orchestrator which `model` and `effort` to use for the next sub-agent call of a step that failed again, by the number of failed attempts, optionally narrowed by `role` and `cause_key`. `skillsync escalate <path> --run <run-id> --step <step>` reads the records of the run and prints the rule that applies and whether the step should stop; with `--note` it appends one line to `checkpoints.md`. Without the key nothing changes. `doctor` reports an invalid key as an error, and `escalate` then returns BLOCKED (exit 2). The command starts no sub-agent. See docs/manifest.md and docs/cli.md.
+- **Manifest key `workflow.escalation` and the read-only command `skillsync escalate` (CORE-2110-ESCALATE).** An opt-in list of rules in the project manifest tells the orchestrator which `model` and `effort` to use for the next sub-agent call of a step that failed again, by the number of failed attempts, optionally narrowed by `role` and `cause_key`. `skillsync escalate <path> --run <run-id> --step <step>` reads the records of the run and prints the rule that applies and whether the step should stop; with `--note` it appends one line to `checkpoints.md`. Without the key nothing changes. `doctor` reports an invalid key as an error (a `model` must match `[A-Za-z0-9._:/[]-]{1,100}`), and `escalate` then returns BLOCKED (exit 2); a `--note` line that is not written (a link, a UTF-16 file, a write error) is BLOCKED too. The command starts no sub-agent. See docs/manifest.md and docs/cli.md.
 - **Manifest key `workflow.backlog` and the commands `skillsync backlog show` and `skillsync backlog progress` (CORE-2110-BACKLOG-INTAKE).** An opt-in key names the backlog file of a project without a tracker (a Markdown checklist of `- [ ] KEY title` lines) and a progress file next to it. `backlog show` reads one item by its key (read only; the title and the description are untrusted data, the result carries a notice). `backlog progress` appends rows built from the done and waiting segments of the run checkpoints to the end of the progress file; each row has an anchor `run-id#n`, so a repeated call adds nothing new, and earlier bytes of both files are never changed. `doctor` checks the key. Without the key nothing changes. See docs/manifest.md, docs/cli.md and docs/workflow.md.
 
 ### Changed
 
 - **Repository and CI (no change to the product code):** the workflow `rust-wheel` also runs the job `differential` (the wheel next to the product, the sieve tests with `SKILLSYNC_NATIVE=1`, three systems, Python 3.11 and 3.13, zero skipped tests; the suites of the leak scanner with the wheel and without it, both green with the same skipped tests) and the job `checksums` (SHA256 sums of the wheels); its `paths` include the sieve, the scanner and the pattern files. Nothing is published.
+- **CI of a release and of a selected pull request has one macOS cell and one Windows cell (CORE-2110-CI-MAC).** The `release` tier runs 6 cells (Ubuntu 3.11 and
+  3.14 in both modes, macOS 3.13 `copy`, Windows 3.13 `copy`) instead of 10, and `selected` runs macOS 3.13 `copy` and Windows 3.13 `copy` instead of macOS 3.13 `symlink`
+  and Windows 3.12 `copy`. The macOS cell blocks and has 3 shards (was 2); every other macOS cell, which only the `full` tier runs, and every Windows cell are informational.
+  Which cell does not block comes from the plan (`informational` in `scripts/ci_plan.py`, read by `continue-on-error` of `ci.yml`), so the tests and the YAML share one
+  source. Before READY of a release the full runs on macOS (both modes) and on Windows run locally on the sha of the candidate. The aggregate check `tests`, the ruleset,
+  `rust-wheel.yml` and `release-smoke.yml` are unchanged.
 - **The warning of the `pre-implement` verdict says how to clear it (PL and EN):** a new gate and a new report with the line `Supersedes: name-of-the-old-report`.
   The skill `pre-implement` (PL and EN) and `docs/workflow-details.md` §8 describe the step.
 - **`doctor` after the attribution patterns changed:** the copy of the hook script that holds the attribution patterns differs from the generator data until `skillsync link` runs; `doctor` reports it with the existing warning "differ from the generator data (outdated copy)" and the step `skillsync link` (the new `prefilter` fields change that data). The copy stays at least as strict as before.
-- **Status page, the tab "Testy": a run that ended `BLOCKED` is "blocked", no longer "interrupted".** The attempt reader and the `tests` data of the page
+- **Cockpit, the tab "Testy": a run that ended `BLOCKED` is "blocked", no longer "interrupted".** The attempt reader and the `tests` data of the page
   give the new state `blocked` (PL "zablokowany", EN "blocked") when the recorded end is `BLOCKED`: the run ended without a trustworthy result
   (the command did not run, hit its timeout or was stopped by a signal, or exited 0 without a positive test count or with failures in its output),
   with its reason from `end.reason` in the body of the section. "Interrupted" stays for a run without a recorded end whose process is gone or has
   been silent past the threshold, and for an end with a missing or unknown status. Same chip style as "interrupted"; the event file format (`v: 1`)
   is unchanged, so older files read by the new rule. The test gate is unchanged: only `passed` is a proof. An older page shows no label for the new state.
-- **The status page (Cockpit) modules in their own package:** `skillsync_workflow/dashboard.py` is now `skillsync_workflow/dashboard/core.py`,
+- **The Cockpit modules in their own package:** `skillsync_workflow/dashboard.py` is now `skillsync_workflow/dashboard/core.py`,
   and `dashboard_agents`, `dashboard_attach`, `dashboard_detach`, `dashboard_estimates`, `dashboard_forecast`, `dashboard_http`, `dashboard_ports`,
   `dashboard_sessions`, `dashboard_tests`, `dashboard_token`, `identity` and `servers` live in `skillsync_workflow/dashboard/` without the prefix
   (`dashboard.http`, `dashboard.identity`, `dashboard.servers`, …). Their old names are deprecated: they keep working through 2.11.x and 2.12.x,
@@ -89,6 +95,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **`cargo test` runs: ignored tests are skipped tests.** `skillsync test-run` now counts the `I ignored` of every `test result:` line of `cargo test` as skipped,
   on every path (adapter, no adapter, `--format lines`). A run with `#[ignore]` tests and exit code 0 therefore ends `BLOCKED`
   ("Skipped tests require explicit disposition") unless `--allow-skips` is given; before, those tests were not counted and the run passed.
+  The same rule holds for `skillsync validate --run` and `skillsync smart-test --run`: a check that runs `cargo test` with ignored tests now ends `BLOCKED`
+  unless the check sets `allow_skips: true` (see docs/domain/statuses-and-exit-codes.md).
 
 ### Fixed
 
@@ -105,6 +113,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `--format lines` without `PASS`/`FAIL` lines, `cargo-test` with `-q`), `cargo test || true` or a wrapper that hides the exit code ended PASS and counted the failed tests as
   passed. The `F failed` of the `test result:` lines now counts as failures the exit code hides: the run ends `BLOCKED` ("the exit code is 0 but
   the output reports N failed tests"), like the summaries of unittest, pytest, Playwright, Vitest and Jest.
+- **`test-run`: several `unittest` modules in one command are counted whole.** Modules run one after another in one command (a loop of `python -m unittest <module>`, the logs glued)
+  print one block each (`Ran N tests` and one `OK (...)` or `FAILED (...)` line), and the counters read the first block only, so a run of 1203 tests was recorded as 22
+  and a run of 418 as 2 (status and exit code were right; the counters had `source: regex`). The counters now sum every `Ran N tests` line and every `skipped=N` of a closing
+  `OK (...)` / `FAILED (...)` line, both read from the start of a line, so a `-v` line that names `skipped=` in its text does not count; the failures of the blocks are summed too
+  (`FAILED (failures=…, errors=…)`, also the failures that a clean exit code hides, and the pytest summaries). A run of one block reads as before. The defect is older
+  than 2.11.0 (2.10.0 reads the same way).
 
 
 ## [2.10.0] - 2026-12-19

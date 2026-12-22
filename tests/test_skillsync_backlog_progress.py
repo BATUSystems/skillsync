@@ -200,8 +200,8 @@ class WriteTests(ProgressFixture):
         self.assertEqual((data['status'], data['key'], data['key_source']), ('PASS', 'APP-12', 'plan'))
         self.assertIn(' APP-12 [', data['added'][0])
 
-    def plan(self, *lines):
-        self.write('docs/plans/2026-12-19-demo.md', '\n'.join(['# Plan', '', 'Status: in_progress', f'Przebieg: {RUN}', *lines, '']))
+    def plan(self, *lines, eol='\n'):
+        self.write('docs/plans/2026-12-19-demo.md', eol.join(['# Plan', '', 'Status: in_progress', f'Przebieg: {RUN}', *lines, '']))
 
     def test_key_from_the_backlog_line_with_spaces_in_the_path(self):
         self.plan('Backlog: APP-12 (file: docs/my backlog.md)')
@@ -210,6 +210,15 @@ class WriteTests(ProgressFixture):
 
     def test_backlog_line_wins_over_the_ticket_line(self):
         self.plan('Ticket: OTHER-1 (link: https://example.test/OTHER-1)', 'Backlog: APP-12 (file: docs/backlog.md)')
+        self.assertEqual(self.progress('--dry-run')['key'], 'APP-12')
+
+    def test_backlog_line_of_a_crlf_plan(self):
+        self.plan('Backlog: APP-12 (file: docs/my backlog.md)', eol='\r\n')
+        data = self.progress()
+        self.assertEqual((data['status'], data['key'], data['key_source']), ('PASS', 'APP-12', 'plan'))
+
+    def test_backlog_line_wins_over_the_ticket_line_in_a_crlf_plan(self):
+        self.plan('Ticket: OTHER-1 (link: https://example.test/OTHER-1)', 'Backlog: APP-12 (file: docs/backlog.md)', eol='\r\n')
         self.assertEqual(self.progress('--dry-run')['key'], 'APP-12')
 
     def test_backlog_line_in_a_code_block_does_not_count(self):

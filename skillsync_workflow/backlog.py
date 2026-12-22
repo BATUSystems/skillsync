@@ -473,7 +473,7 @@ def resolve_key(root, run_id, key):
     data, _ = _read_text(root, plans[0], 'plan of the run')
     if data is None:
         raise BacklogError('no --key and no plan in docs/plans names this run')
-    text = mask_fenced(_decode(data))
+    text = mask_fenced(_decode(data).replace('\r\n', '\n').replace('\r', '\n'))   # a CRLF plan (Windows) as `test_gate.plan_text` reads it
     match = PLAN_LINE_RE.search(text) or status._TICKET.search(text)
     if match is None:
         raise BacklogError('no --key and the plan of the run has no line `Backlog: KEY (file: PATH)` or `Ticket: KEY (link: URL)`')

@@ -25,7 +25,7 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | `milestone` (`list`, `graph`, `show`, `check`, `tracker`) | [Milestone'y](#milestoney-milestone) |
 | `test-run` | [Testy](#testy-test-run) |
 | `dashboard`, `approvals` | [Dashboard i zgody](#dashboard-i-zgody) |
-| `identity` (`pair`, `show`, `unpair`, `ca-init`, `init`, `sign`, `export`, `team`) | [Tożsamość właściciela](#tożsamość-właściciela-identity) |
+| `identity` (`pair`, `show`, `unpair`, `ca-init`, `init`, `sign`, `export`, `server-cert`, `team`) | [Tożsamość właściciela](#tożsamość-właściciela-identity) |
 | `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark`, `backlog` (`show`, `progress`) | [Rozszerzenia workflow](#rozszerzenia-workflow) |
 | `prototype` | [Prototypy](#prototypy) |
 | `leakcheck`, `leakguard` | [Bezpieczeństwo](#bezpieczeństwo) |
@@ -544,13 +544,13 @@ Podaje model i effort następnego wywołania podumysłu po powtórzonej porażce
 - Wybór reguły: zob. [manifest](manifest.md#klucz-workflowescalation). Bez `--role` pasują tylko reguły bez `role`; reguła z `role` nigdy nie pasuje do wywołania bez roli.
 - `stop: true`, gdy ostatni rekord kroku nie jest PASS i `failures ≥ max(3, 1 + największe after)` wśród reguł pasujących do `--role` i `cause_key`. Bez takich reguł (albo tylko z `after: 2`) próg to 3 porażki; z `after: 3` próg to 4; z `after: 5` próg to 6. Krok zamknięty PASS nigdy nie dostaje `stop`, nawet po porażkach. `stop` ma pierwszeństwo przed regułą: orkiestrator nie ponawia kroku.
 - Wyjście bez `--json`: pierwsza linia `PASS|NOT_RUN: <krok> failures=<n> stop=yes|no`; przy wyłączonym kluczu z dopiskiem `(workflow.escalation is off)` i bez drugiej linii, przy włączonym druga linia `rule=<indeks od 0|-> model=<m|-> effort=<e|->`.
-- JSON (wcięty): `status`, `enabled`, `step`, `role`, `records`, `failures`, `cause_key`, `model`, `effort`, `rule` (indeks reguły od 0 albo `null`), `stop`, `noted`; przy `BLOCKED` także `reason`. Pola `model`, `effort` i `cause_key` bywają `null`, gdy reguła ich nie ustawia albo ich nie ma.
+- JSON (wcięty): `status`, `enabled`, `step`, `role`, `records`, `failures`, `cause_key`, `model`, `effort`, `rule` (indeks reguły od 0 albo `null`), `stop`, `noted`; przy `BLOCKED` także `reason`. Pola `model`, `effort` i `cause_key` bywają `null`, gdy reguła ich nie ustawia albo ich nie ma. `BLOCKED` przed policzeniem porażek (zły identyfikator, błędny klucz, brak przebiegu albo kroku, plik rekordów albo `checkpoints.md` będący dowiązaniem) ma tylko `step`, `role`, `status`, `enabled: false`, `noted: false` i `reason`, bez `stop` i `rule`: orkiestrator nie dostaje reguły i stosuje sufit 3 porażek kroku. `BLOCKED` przy odmowie samego zapisu `--note` (UTF-16, błąd zapisu, za długa notatka) ma też pola policzonej odpowiedzi.
 - `--note`: gdy klucz jest włączony, dopisuje do `checkpoints.md` dokładnie jedną linię, w formacie [checkpoint --note](#checkpoint---note), w języku projektu (`language`, domyślnie `pl`):
   - `- HH:MM eskalacja: <krok> próba <n> (<klucz>|bez klucza) -> model=<m> effort=<e>` (pola, których reguła nie ustawia, są pominięte),
   - `- HH:MM eskalacja: <krok> próba <n> (<klucz>|bez klucza) -> bez zmiany`, gdy żadna reguła nie pasuje,
   - `- HH:MM eskalacja: <krok> próba <n> (<klucz>|bez klucza) -> stop`, gdy `stop: true`.
   - W języku `en`: `- HH:MM escalation: <step> attempt <n> (<key>|no key) -> model=<m> effort=<e>` (`-> no change`, `-> stop`).
-  - `<n>` = liczba porażek + 1. Bez `--note` polecenie nic nie zapisuje; przy wyłączonym kluczu także nic. Zapis ma te same odmowy i sekrety maskowane jak `checkpoint --note`; odmowa to `BLOCKED`.
+  - `<n>` = liczba porażek + 1. Bez `--note` polecenie nic nie zapisuje; przy wyłączonym kluczu także nic. Zapis ma te same odmowy i sekrety maskowane jak `checkpoint --note`; odmowa to `BLOCKED` z `noted: false` i bez zapisu: dowiązanie albo nie zwykły plik w miejscu `checkpoints.md` lub katalogu przebiegu, plik w UTF-16, błąd zapisu systemu, notatka ponad 2000 znaków.
 - Kody wyjścia: `PASS` (0) przy włączonym kluczu i rekordach kroku; `NOT_RUN` (0) przy wyłączonym kluczu, także przy braku przebiegu albo kroku; `BLOCKED` (2) przy błędnym identyfikatorze, kluczu z błędem (ten sam błąd zgłasza `doctor`), braku przebiegu albo kroku przy włączonym kluczu, pliku rekordów będącym dowiązaniem albo nie zwykłym plikiem, odmowie zapisu `--note`. Bez `--json` `BLOCKED` to komunikat `skillsync: <powód>` na stderr (kod 2); z `--json` JSON na stdout (kod 2).
 - Maskowanie sekretów: każdy napis w wyniku (w tym `step`, `role`, `model`, `cause_key`, `reason`) i linia `--note` przechodzą przez maskowanie sekretów; wynik nie zawiera treści `checkpoints.md` ani treści rekordów.
 
@@ -779,7 +779,7 @@ Kod 0 zdejmują tylko `--allow-no-count <powód>` (brak liczników) i `--allow-s
   od `test result:`, kolor wokół `ok`/`FAILED` jest dozwolony), nie nazwa narzędzia, więc działa też bez adaptera, z `--format lines`, w `cargo make test` i w skrypcie.
   Gdy wyjście zawiera takie linie, liczby wykonanych i pominiętych pochodzą tylko z nich: podsumowanie innego narzędzia w tym samym wyjściu (np. `cargo test && pytest`)
   nie jest doliczane. Adaptery `cargo-test` i `cargo-test-serial` uznają zapis pojedynczych testów za kompletny (liczniki ze stanów testów, `source: adapter`)
-  tylko przy kodzie 0, gdy suma `ΣP + ΣF + ΣI` równa się liczbie testów z wynikiem; inaczej (`-q` bez nazw testów, ta sama nazwa w dwóch binarkach, obcięty strumień)
+  tylko przy kodzie 0, gdy suma `ΣP + ΣF + ΣI` równa się liczbie testów z wynikiem; inaczej (`-q` bez nazw testów, ta sama nazwa dwa razy w jednej binarce albo w trzeciej binarce o tej samej etykiecie, obcięty strumień)
   liczniki idą z sumy linii (`source: regex`). Przy liczeniu z sumy linii (`source: regex`) linia `test result: FAILED` przy kodzie 0 (`cargo test || true`,
   opakowanie) daje `BLOCKED` „kod 0, ale wyjście raportuje niezaliczone”; adapter `cargo-test` z nazwami testów zgłasza je sam. Gdy liczniki daje inny
   adapter (np. `lines`, który przeczytał w tym samym wyjściu linie `PASS`/`FAIL`), linie cargo nie są czytane jako ukryte porażki.

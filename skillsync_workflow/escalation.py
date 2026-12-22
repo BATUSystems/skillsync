@@ -24,6 +24,8 @@ RULE_KEYS = ('role', 'cause_key', 'after', 'model', 'effort')
 MIN_AFTER = 2
 STOP_AFTER = 3   # `library/skills/feature/SKILL.md`: stop after 3 failed cycles
 CAUSE_KEY_RE = re.compile(r'[a-z0-9][a-z0-9-]{0,47}')
+# a model name as hosts write it (`opus`, `claude-opus-5-5`, `opus[1m]`, `org/model:tag`): no `;` (the Cockpit splits a line there), no space, bounded
+MODEL_RE = re.compile(r'[A-Za-z0-9._:/\[\]-]{1,100}')
 _MISSING = object()
 
 
@@ -59,8 +61,8 @@ def _rule_errors(index, rule):
         cause = rule['cause_key']
         if not isinstance(cause, str) or not CAUSE_KEY_RE.fullmatch(cause):
             errors.append(f'{where}.cause_key: must match [a-z0-9][a-z0-9-]{{0,47}}')
-    if 'model' in rule and not _is_text(rule['model']):
-        errors.append(f'{where}.model: must be a non-empty string')
+    if 'model' in rule and (not isinstance(rule['model'], str) or not MODEL_RE.fullmatch(rule['model'])):
+        errors.append(f'{where}.model: must match [A-Za-z0-9._:/[]-]{{1,100}}')
     if 'effort' in rule:
         effort = rule['effort']
         if not isinstance(effort, str) or effort not in EFFORTS:
@@ -194,11 +196,13 @@ def cmd_escalate(args):
         from . import plan_fresh
         from .i18n import resolve_language
         lang = resolve_language(manifest)[0]   # the project's `language`, `pl` by default (no warning here: `doctor` reports a bad value)
-        note = runs._note_text(_note_line(lang, step, counts['failures'], counts['cause_key'], rule, stop))
         try:
+            note = runs._note_text(_note_line(lang, step, counts['failures'], counts['cause_key'], rule, stop))
             result['noted'], warnings = plan_fresh.append_note(note_path, note, step, counts['last_status'])
         except ValueError as error:
             return _blocked(args, result, str(error))
+        if not result['noted']:   # a refused write (UTF-16 file, an OS error) is BLOCKED, as the docs say; the last warning names the cause
+            return _blocked(args, result, warnings[-1] if warnings else 'the note was not written')
         for warning in warnings:   # like `checkpoint --note`: the line may be written and still worth a warning
             print(f'skillsync: warning: {runs._redact(warning)}', file=sys.stderr)
     _print(args, result)

@@ -167,14 +167,26 @@ def _cargo_totals(output):
     return tuple(sum(int(row[i]) for row in found) for i in range(3))
 
 
+_UNITTEST_RAN = re.compile(r'(?m)^Ran (\d+) tests?(?: in [\d.]+s)?[ \t]*\r?$')   # the whole line: a text of a `-v` line that starts with `Ran N tests` is no summary
+_UNITTEST_END = re.compile(r'(?m)^(?:OK|FAILED) \(([^)\n]*)\)')
+
+
+def _unittest_totals(output):
+    """`(ran, skipped)` of the unittest output, summed over every block (one `Ran N tests` line and one `OK (...)` / `FAILED (...)` line per module run: several modules run one after another
+    in one command print several blocks), or None without a `Ran N tests` line at the start of a line. `skipped=N` counts only inside the closing line of a block, so a line of a `-v` run that
+    names `skipped=` in its text does not count."""
+    ran = _UNITTEST_RAN.findall(output)
+    if not ran:
+        return None
+    skipped = sum(int(n) for line in _UNITTEST_END.findall(output) for n in re.findall(r'skipped=(\d+)', line))
+    return sum(int(n) for n in ran), skipped
+
+
 def _test_counts(output, tool=None):
     run = skipped = None
-    found = re.search(r'Ran (\d+) tests?', output)
-    if found:
-        run = int(found.group(1))
-        skip = re.search(r'skipped=(\d+)', output)
-        skipped = int(skip.group(1)) if skip else 0
-        run -= skipped
+    unittest_totals = _unittest_totals(output)
+    if unittest_totals:
+        run, skipped = unittest_totals[0] - unittest_totals[1], unittest_totals[1]
     passed = re.search(r'(\d+) passed', output)
     if passed:
         run = int(passed.group(1))
