@@ -550,9 +550,12 @@ class MutatedCopy(unittest.TestCase):
         self.assertEqual((report['refused_compat'], report['compat']), ([QUALITY_EXCEPTION], []))
         # the edge stays lazy: the import on use is still there (an edge is lazy when one of its imports is); refused for the import at load
         self.assertIn(QUALITY_COMPAT, report['violations'])
-        line = '        from .dashboard import identity   # lazy: the one `compat` edge'
-        self.assertEqual(original.count(line), 1)
-        self.module('quality').write_text(original.replace(line, '        identity = None   # mutation:'), encoding='utf-8')
+        mutated = original
+        for line in ('        from .dashboard import identity   # lazy: the one `compat` edge',   # the owner identity
+                     '        from .dashboard import identity   # the same lazy `compat` edge'):   # the team identity (CORE-NOPASS B4)
+            self.assertEqual(mutated.count(line), 1)   # the edge is lazy at BOTH places: one import left keeps it
+            mutated = mutated.replace(line, '        identity = None   # mutation:')
+        self.module('quality').write_text(mutated, encoding='utf-8')
         self.failed('compat entry quality -> dashboard.identity matches no upward edge')
 
     def test_a_compat_entry_without_an_edge_fails(self):
