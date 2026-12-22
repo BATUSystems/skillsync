@@ -90,11 +90,16 @@
  "identity.team.sign.until": "Ważny do {notAfter}. Przekaż członkowi ten plik i certyfikat CA.",
  "identity.tls.listening": "Nasłuch TLS zespołu: https://{host}:{port}/ (adres {bind}; serwer prosi o certyfikat klienta zespołu, hasło właściciela nie jest tu przyjmowane)",
  "identity.tls.pathOff": "Ta ścieżka nie jest dostępna na nasłuchu TLS zespołu: odpowiadają tu tylko ścieżki logowania certyfikatem.",
+ "identity.tls.singleOrigin": "Nasłuch TLS zespołu nie działa z --single-origin (strona jest wtedy źródłem prototypów): uruchom Kokpit bez tej flagi albo usuń dashboard.identity.tls z konfiguracji maszyny.",
  "identity.unpair.nothing": "Nic do usunięcia: na tym komputerze nie ma sparowanej przeglądarki.",
  "identity.unpair.removed": {
   "one": "Usunięto {n} parowanie: każdą przeglądarkę tego komputera trzeba sparować ponownie.",
   "few": "Usunięto {n} parowania: każdą przeglądarkę tego komputera trzeba sparować ponownie.",
   "many": "Usunięto {n} parowań: każdą przeglądarkę tego komputera trzeba sparować ponownie.",
   "other": "Usunięto {n} parowań: każdą przeglądarkę tego komputera trzeba sparować ponownie."
- }
+ },
+ "identity.srv.certRequired": "Przeglądarka nie przedstawiła certyfikatu zespołu.",
+ "identity.srv.registryUnavailable": "Rejestr zespołu jest niedostępny albo niezatwierdzony; tożsamość zespołu nie działa.",
+ "identity.srv.notMember": "Ten certyfikat nie należy do członka zespołu.",
+ "identity.srv.certLimited": "Zbyt wiele nieudanych logowań certyfikatem: poczekaj kilka minut i spróbuj ponownie."
 }

@@ -84,9 +84,14 @@
  "identity.team.sign.until": "Valid until {notAfter}. Give the member this file and the CA certificate.",
  "identity.tls.listening": "TLS listener of the team: https://{host}:{port}/ (listening on {bind}; a client certificate of the team is asked for, the password of the owner is not accepted here)",
  "identity.tls.pathOff": "This path is not available on the TLS listener of the team: only the paths of the certificate sign-in are answered here.",
+ "identity.tls.singleOrigin": "The TLS listener of the team does not work with --single-origin (the page is then the origin of the prototypes): start the Cockpit without that flag or remove dashboard.identity.tls from the machine config.",
  "identity.unpair.nothing": "Nothing to remove: no browser is paired on this computer.",
  "identity.unpair.removed": {
   "one": "Removed {n} pairing: every browser of this computer has to be paired again.",
   "other": "Removed {n} pairings: every browser of this computer has to be paired again."
- }
+ },
+ "identity.srv.certRequired": "The browser did not present a team certificate.",
+ "identity.srv.registryUnavailable": "The team registry is unavailable or not approved; the team identity is off.",
+ "identity.srv.notMember": "This certificate does not belong to a team member.",
+ "identity.srv.certLimited": "Too many failed certificate sign-ins: wait a few minutes and try again."
 }

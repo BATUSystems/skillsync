@@ -1848,7 +1848,7 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
             'path': path.relative_to(root).as_posix()}
 
 
-APPROVAL_IDENTITIES = ('owner',)   # `identity` of an entry: the sources of a session without a password (`cert` comes with the team)
+APPROVAL_IDENTITIES = ('owner', 'cert')   # `identity` of an entry: the sources of a session without a password (`cert`: a certificate of the team)
 CLI_APPROVAL_SOURCES = ('cli', 'ide')  # `dashboard` is set only by the dashboard server, in its own process
 
 

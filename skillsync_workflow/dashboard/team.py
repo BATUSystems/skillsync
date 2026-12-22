@@ -125,23 +125,8 @@ def _unsafe(directory, why):
     return TeamError('unsafe-directory', '%s is not private: %s' % (Path(directory).as_posix(), why))
 
 
-def _ensure_private_directory(path):
-    """Create `path` (0700; the Windows access list of the owner) or check an existing one; a symlink, a directory of another user or
-    with wide permissions is refused."""
-    path = Path(os.path.abspath(path))
-    try:
-        info = os.lstat(path)
-    except FileNotFoundError:
-        try:
-            os.makedirs(path, mode=0o700, exist_ok=True)
-            os.chmod(path, 0o700)
-        except OSError as error:
-            raise TeamError('directory-write', 'the directory %s cannot be created (%s)' % (path.as_posix(), error.__class__.__name__)) from None
-        if not winacl.restrict_to_owner(path, emit=False):
-            raise _unsafe(path, 'the Windows access list could not be restricted to the owner')
-        return path
-    except OSError as error:
-        raise _unsafe(path, 'it cannot be examined (%s)' % error.__class__.__name__) from None
+def _check_private_directory(path, info):
+    """The checks of an existing directory (`info` = its `lstat`): not a symlink, a directory, of this user, no access for group and others."""
     if stat.S_ISLNK(info.st_mode) or identity._is_junction(path):
         raise _unsafe(path, 'it is a symlink or a junction')
     if not stat.S_ISDIR(info.st_mode):
@@ -152,6 +137,43 @@ def _ensure_private_directory(path):
         raise _unsafe(path, 'its mode is %03o instead of 700' % stat.S_IMODE(info.st_mode))
     if identity._acl_is_wide(path):
         raise _unsafe(path, 'it lets other accounts in (Windows access list)')
+
+
+def _ensure_private_directory(path):
+    """Create `path` (0700; the Windows access list of the owner) or check an existing one; a symlink, a directory of another user or
+    with wide permissions is refused."""
+    path = Path(os.path.abspath(path))
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        try:
+            raced = False
+            missing = [path]   # every level that does not exist yet becomes private (`makedirs` gives the ones above the last the default mode)
+            while not os.path.lexists(missing[-1].parent) and missing[-1].parent != missing[-1]:
+                missing.append(missing[-1].parent)
+            for level in reversed(missing):
+                try:
+                    os.mkdir(level, 0o700)
+                except FileExistsError:
+                    raced = level == path   # created meanwhile by another process: left as it is; the directory itself is checked below
+                    continue
+                os.chmod(level, 0o700)
+                if level != path and not winacl.restrict_to_owner(level, emit=False):
+                    raise _unsafe(level, 'the Windows access list could not be restricted to the owner')
+        except OSError as error:
+            raise TeamError('directory-write', 'the directory %s cannot be created (%s)' % (path.as_posix(), error.__class__.__name__)) from None
+        if raced:   # somebody else made it first: the same checks as for a directory that existed from the start
+            try:
+                _check_private_directory(path, os.lstat(path))
+            except OSError as error:
+                raise _unsafe(path, 'it cannot be examined (%s)' % error.__class__.__name__) from None
+            return path
+        if not winacl.restrict_to_owner(path, emit=False):
+            raise _unsafe(path, 'the Windows access list could not be restricted to the owner')
+        return path
+    except OSError as error:
+        raise _unsafe(path, 'it cannot be examined (%s)' % error.__class__.__name__) from None
+    _check_private_directory(path, info)
     return path
 
 
@@ -166,8 +188,9 @@ def _create_file(path, data, existing_message):
         raise TeamError('file-write', 'a file cannot be created in %s (%s)' % (Path(path).parent.as_posix(), error.__class__.__name__)) from None
     try:
         with os.fdopen(descriptor, 'wb') as handle:
-            handle.write(data)
-        restricted = winacl.restrict_to_owner(path, emit=False)
+            restricted = winacl.restrict_to_owner(path, emit=False)   # the empty file is narrowed BEFORE the secret is written
+            if restricted:
+                handle.write(data)
     except OSError as error:
         _remove(path)
         raise TeamError('file-write', 'a file cannot be written in %s (%s)' % (Path(path).parent.as_posix(), error.__class__.__name__)) from None
@@ -239,14 +262,16 @@ def _email(value):
 
 
 def _constraints(dns, ips, emails):
-    """The `nameConstraints` extension text and the list shown in a report; at least one list must be non-empty."""
+    """The `nameConstraints` extension text and the list shown in a report; a DNS or an IP list must be non-empty (e-mail domains only add to them)."""
     parts, shown = [], []
+    named_hosts = False   # a DNS or IP list: the servers the team may be served from (e-mail alone leaves the server certificate unconstrained)
     for value in dns or ():
         text = (value or '').strip().lower()
         if len(text) > 253 or not _DNS_RE.fullmatch(text):
             raise TeamError('bad-constraint', 'permitted DNS name %r is not a valid domain' % value)
         parts.append('permitted;DNS:' + text)
         shown.append('DNS:' + text)
+        named_hosts = True
     for value in ips or ():
         try:
             network = ipaddress.ip_network((value or '').strip(), strict=True)
@@ -254,15 +279,16 @@ def _constraints(dns, ips, emails):
             raise TeamError('bad-constraint', 'permitted address range %r is not a network in CIDR form (host bits must be zero)' % value) from None
         parts.append('permitted;IP:%s/%s' % (network.network_address, network.netmask))
         shown.append('IP:' + str(network))
+        named_hosts = True
     for value in emails or ():
         text = (value or '').strip().lower()
         if len(text) > 253 or not _DNS_RE.fullmatch(text):
             raise TeamError('bad-constraint', 'permitted e-mail domain %r is not a valid domain' % value)
         parts.append('permitted;email:' + text)
         shown.append('email:' + text)
-    if not parts:
-        raise TeamError('no-constraints', 'a team CA needs name constraints: give at least one --permitted-dns, --permitted-ip or '
-                                          '--permitted-email (a CA without them could vouch for any domain)')
+    if not parts or not named_hosts:
+        raise TeamError('no-constraints', 'a team CA needs name constraints for the servers: give at least one --permitted-dns or --permitted-ip '
+                                          '(--permitted-email alone leaves the server certificates of the CA unconstrained: it could vouch for any domain)')
     return 'nameConstraints = critical, ' + ', '.join(parts), shown
 
 
@@ -429,7 +455,9 @@ def _inspect_csr(csr_file):
     if _run(arguments + ['-verify']).returncode != 0:
         raise TeamError('bad-csr', 'the signature of the request is not valid (or the file is not a request)')
     text = _ok(arguments + ['-text'], 'reading the request').decode('utf-8', 'replace')
-    if 'prime256v1' not in text and 'P-256' not in text:
+    algorithm = re.search(r'^\s*Public Key Algorithm:\s*(\S+)\s*$', text, re.M)
+    curve = re.search(r'^\s*ASN1 OID:\s*(\S+)\s*$', text, re.M)   # a line of its own: a name (CN) that says "P-256" is not the key
+    if not algorithm or algorithm.group(1) != 'id-ecPublicKey' or not curve or curve.group(1) != 'prime256v1':
         raise TeamError('bad-csr', 'the request must carry an EC P-256 key')
     subject = _ok(arguments + ['-subject', '-nameopt', 'RFC2253'], 'reading the request name').decode('utf-8', 'replace').strip()
     subject = re.sub(r'^subject\s*=\s*', '', subject).strip()

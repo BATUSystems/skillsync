@@ -25,6 +25,7 @@ import unittest
 import warnings
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for _entry in (str(ROOT), str(ROOT / "tests")):
@@ -52,6 +53,7 @@ needs_validity_dates = unittest.skipUnless(
     supports_validity_dates(), "this openssl has no x509 -not_before/-not_after (LibreSSL, or OpenSSL older than 3.4): "
                                "an already expired certificate cannot be issued here")
 POSIX = os.name != "nt"
+TOTAL_SECONDS = 10   # the whole answer of one test request (a read of 6 s alone would not stop a stream)
 NAME = "board.team.test"
 SECOND_NAME = "second.team.test"
 AT = chr(64)
@@ -173,12 +175,14 @@ def request(port: int, path: str = "/healthz", method: str = "GET", host: str | 
         with context.wrap_socket(raw, server_hostname=NAME) as tls:
             head = f"{method} {path} HTTP/1.1\r\n" + (f"Host: {host}:{port}\r\n" if host else "") + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n"
             tls.sendall(head.encode("ascii") + body)
-            data = b""
+            data, deadline = b"", time.monotonic() + TOTAL_SECONDS
             while True:
                 chunk = tls.recv(65536)
                 if not chunk:
                     break
                 data += chunk
+                if time.monotonic() > deadline:   # a path that streams for ever (`/events`) must fail the test, not hang it
+                    raise TimeoutError("the answer did not end within %d s" % TOTAL_SECONDS)
     if not data:
         raise ssl.SSLEOFError("the connection was closed without an answer (the listener refused the certificate)")
     return Answer(data)
@@ -342,22 +346,30 @@ class SlowClients(TlsCase):
 @needs_openssl
 @needs_ssl
 class PathsAndContext(TlsCase):
-    def test_only_healthz_is_answered_the_rest_is_off_with_a_message(self):
+    def test_only_the_listed_paths_are_answered_the_rest_is_off_with_a_message(self):
         self.assertEqual(request(self.port, "/healthz").status, 200)   # control
         for method, path in (("GET", "/"), ("GET", "/index.html"), ("GET", "/api/status"), ("GET", "/events"), ("GET", "/_login"),
-                             ("GET", "/_login/link"), ("GET", "/_api/v1/session"), ("GET", "/assets/app.js"), ("GET", "/prototypes/demo/"),
-                             ("POST", "/api/approve"), ("POST", "/_api/v1/login"), ("POST", "/_api/v1/handoff"), ("POST", "/_identity/session"),
-                             ("GET", "/healthz/../api/status")):
+                             ("GET", "/_login/link"), ("GET", "/assets/app.js"), ("GET", "/prototypes/demo/"),
+                             ("POST", "/_api/v1/login"), ("POST", "/_api/v1/handoff"), ("POST", "/_identity/session"),
+                             ("GET", "/_identity/session"), ("GET", "/healthz/../api/status")):
             with self.subTest(f"{method} {path}"):
                 answer = request(self.port, path, method=method, cert=PKI.member, body=b"{}" if method == "POST" else b"")
                 self.assertEqual(answer.status, 404, answer.json)
                 self.assertEqual(answer.json["code"], "tls_path_off")
                 self.assertIn("TLS", answer.json["error"])
 
+    def test_the_seven_listed_paths_are_not_answered_with_the_tls_path_off_message(self):
+        self.assertEqual(sorted(dashboard_tls.TLS_ALLOWED_PATHS), sorted(
+            ["/healthz", "/_identity/cert-session", "/_api/v1/session", "/_api/v1/logout", "/api/approve", "/api/feedback-approve", "/api/plan-status"]))
+        for path in sorted(dashboard_tls.TLS_ALLOWED_PATHS):   # control: each reaches the handler of the page (whatever it answers, it is not the gate message)
+            with self.subTest(path):
+                answer = request(self.port, path, method="POST" if path != "/healthz" else "GET", cert=PKI.member, body=b"{}" if path != "/healthz" else b"")
+                self.assertNotEqual((answer.json or {}).get("code"), "tls_path_off", answer.json)
+
     def test_the_list_of_paths_is_one_constant(self):
-        self.assertEqual(dashboard_tls.TLS_ALLOWED_PATHS, frozenset({"/healthz"}))
         original = dashboard_tls.TLS_ALLOWED_PATHS
-        dashboard_tls.TLS_ALLOWED_PATHS = frozenset({"/healthz", "/api/tabs"})
+        self.assertEqual(request(self.port, "/api/tabs").json["code"], "tls_path_off")   # control: not listed, off
+        dashboard_tls.TLS_ALLOWED_PATHS = original | {"/api/tabs"}
         self.addCleanup(setattr, dashboard_tls, "TLS_ALLOWED_PATHS", original)
         self.assertEqual(request(self.port, "/api/tabs").status, 200, "a path added to the one list is answered by the handler of the page")
 
@@ -473,6 +485,89 @@ class IdentitySessionSources(unittest.TestCase):
             with self.subTest(arguments), self.assertRaises(ValueError):
                 store.create(self.PAIRING, arguments[0], fingerprint=arguments[1])
         self.assertEqual(store.create(self.PAIRING, "owner").source, "owner")   # control: the owner session is as before
+
+    def test_one_certificate_holds_at_most_four_sessions_and_only_its_own_oldest_end(self):
+        directory = Path(tempfile.mkdtemp(prefix="skillsync-tls-sessions-")).resolve()
+        self.addCleanup(shutil.rmtree, directory, True)
+        os.chmod(directory, 0o700) if POSIX else None
+        store = ds.IdentitySessionStore(SimpleNamespace(directory=str(directory)), self.SERVER)
+        other = "cd" * 32
+        foreign = [store.create(ds.CERT_PAIRING, "cert", fingerprint=other) for _ in range(2)]
+        own = [store.create(ds.CERT_PAIRING, "cert", fingerprint=self.FINGERPRINT) for _ in range(ds.IDENTITY_PER_CERT)]
+        self.assertTrue(all(store.lookup(item.token) is item for item in own + foreign), "control: up to the cap nothing ends")
+        newest = store.create(ds.CERT_PAIRING, "cert", fingerprint=self.FINGERPRINT)
+        self.assertIsNone(store.lookup(own[0].token), "the oldest session of the SAME certificate ended")
+        self.assertTrue(all(store.lookup(item.token) is item for item in own[1:] + [newest]))
+        self.assertTrue(all(store.lookup(item.token) is item for item in foreign), "the sessions of another certificate are not touched")
+        self.assertEqual(ds.IDENTITY_PER_CERT, 4)
+
+
+@needs_openssl
+@needs_ssl
+class HandshakeLimit(TlsCase):
+    def test_a_handshake_beyond_the_slots_is_closed_at_once_and_the_slot_comes_back(self):
+        self.assertEqual(dashboard_tls.MAX_HANDSHAKES, 32)
+        self.assertIsInstance(self.server.handshake_slots, threading.BoundedSemaphore)
+        slots = threading.BoundedSemaphore(1)
+        self.server.handshake_slots = slots
+        self.assertTrue(slots.acquire(blocking=False))   # the only slot is in use
+        started = time.monotonic()
+        with self.assertRaises((ssl.SSLError, OSError)):
+            request(self.port, cert=PKI.member)
+        self.assertLess(time.monotonic() - started, 2.0, "closed at once, not after the limit of the handshake")
+        self.assertEqual(self.wait_for(1)[0][1], "Busy")
+        slots.release()
+        self.assertEqual(request(self.port, cert=PKI.member).status, 200, "control: with a free slot the same client is answered")
+        self.assertTrue(slots.acquire(blocking=False), "the slot of the answered handshake was given back")
+
+    def test_a_timer_that_cannot_start_still_gives_the_slot_back(self):
+        slots = threading.BoundedSemaphore(1)
+        self.server.handshake_slots = slots
+        with mock.patch.object(threading.Timer, "start", side_effect=RuntimeError("can't start new thread")):
+            with self.assertRaises((ssl.SSLError, OSError)):
+                request(self.port, cert=PKI.member)
+            self.assertEqual(self.wait_for(1)[0][1], "RuntimeError")
+        self.assertTrue(slots.acquire(blocking=False), "the slot is back although the timer failed to start")
+        slots.release()
+        self.assertEqual(request(self.port, cert=PKI.member).status, 200, "control: the next connection is not told Busy")
+
+    def test_a_failed_handshake_gives_the_slot_back(self):
+        slots = threading.BoundedSemaphore(1)
+        self.server.handshake_slots = slots
+        self.server.handshake_seconds = 0.6
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as raw:   # not TLS at all: an alert or a reset
+            raw.sendall(b"GET / HTTP/1.1\r\n\r\n")
+            try:
+                raw.recv(1024)
+            except OSError:
+                pass
+        self.assertNotEqual(self.wait_for(1)[0][1], "ok")
+        self.assertTrue(slots.acquire(blocking=False), "the slot of the failed handshake came back")
+        slots.release()
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as idle:   # says nothing: the limit of the handshake ends it
+            try:
+                idle.recv(1024)
+            except OSError:
+                pass
+            self.assertEqual(len(self.wait_for(2)), 2)
+        self.assertNotEqual(self.handshakes[1][1], "ok")
+        self.assertTrue(slots.acquire(blocking=False), "the slot of the handshake that timed out came back")
+        slots.release()
+        self.assertEqual(request(self.port, cert=PKI.member).status, 200, "control")
+
+    def test_the_ca_file_must_hold_exactly_one_certificate(self):
+        pem = Path(PKI.ca).read_text(encoding="ascii")
+        settings = {**settings_for(0), "ca": str(self.tmp / "bundle.pem")}
+        Path(settings["ca"]).write_text(pem, encoding="ascii")
+        self.assertIsNone(dashboard_tls.credentials_problem(settings), "control: one certificate")
+        Path(settings["ca"]).write_text(pem + pem, encoding="ascii")
+        self.assertIn("one certificate expected", dashboard_tls.credentials_problem(settings) or "")
+
+    @unittest.skipUnless(hasattr(ssl, "OP_NO_RENEGOTIATION"), "this ssl module has no OP_NO_RENEGOTIATION (OpenSSL older than 1.1.0h)")
+    def test_the_context_refuses_renegotiation(self):
+        context = dashboard_tls.make_context(PKI.server, PKI.key_of(PKI.server), PKI.ca)
+        self.assertTrue(context.options & ssl.OP_NO_RENEGOTIATION)
+        self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
 
 
 class TlsSettings(unittest.TestCase):
@@ -615,6 +710,20 @@ class ServeCommand(unittest.TestCase):
         self.assertTrue(self.wait_started(proc), "the server did not start")
         time.sleep(1.0)
         self.assertFalse(self.listening(self.tls_port), "no team identity in the manifest: no TLS socket")
+
+    @unittest.skipUnless(POSIX, "the mode 600 check of the server key is POSIX only (the Windows list has its own tests in test_skillsync_identity_server_cert)")
+    def test_single_origin_with_the_tls_listener_is_blocked_with_a_message_and_nothing_listens(self):
+        self.write(team_in_manifest=True)
+        command = [sys.executable, str(ROOT / "skillsync"), "dashboard", "serve", str(self.project), "--single-origin", "--layer", f"core={ROOT / 'library'}"]
+        proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=self.env)
+        self.addCleanup(release, proc)
+        reason = self.blocked(proc)
+        self.assertIn("--single-origin", reason)
+        self.assertIn("TLS", reason)
+        self.assertFalse(self.listening(self.tls_port))
+        from skillsync_workflow import i18n
+        for lang in ("pl", "en"):   # the message exists in both languages
+            self.assertIn("single-origin", i18n.t(lang, "identity.tls.singleOrigin"))
 
     @unittest.skipUnless(POSIX, "the mode 600 check of the server key is POSIX only (the Windows list has its own tests in test_skillsync_identity_server_cert)")
     def test_credentials_that_do_not_pass_block_serve_and_nothing_listens(self):

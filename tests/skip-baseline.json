@@ -3852,6 +3852,14 @@
    {
     "id": "test_skillsync_identity_tls.ServeCommand.test_credentials_that_do_not_pass_block_serve_and_nothing_listens",
     "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_team.PrivateDirectories.test_every_new_level_is_private_and_an_existing_ancestor_is_left_alone",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_tls.ServeCommand.test_single_origin_with_the_tls_listener_is_blocked_with_a_message_and_nothing_listens",
+    "category": "posix-only"
    }
   ],
   "macos-latest/symlink": [
@@ -4318,6 +4326,10 @@
    {
     "id": "test_skillsync_identity_tls.HandshakeAndFingerprint.test_an_expired_certificate_ends_the_handshake",
     "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_cert_session.CertSessionTests.test_an_expired_certificate_never_reaches_a_session",
+    "category": "no-x509-validity-dates"
    }
   ],
   "macos-latest/copy": [
@@ -4783,6 +4795,10 @@
    },
    {
     "id": "test_skillsync_identity_tls.HandshakeAndFingerprint.test_an_expired_certificate_ends_the_handshake",
+    "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_cert_session.CertSessionTests.test_an_expired_certificate_never_reaches_a_session",
     "category": "no-x509-validity-dates"
    }
   ],
@@ -5290,6 +5306,10 @@
    {
     "id": "test_skillsync_identity_tls.HandshakeAndFingerprint.test_an_expired_certificate_ends_the_handshake",
     "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_cert_session.CertSessionTests.test_an_expired_certificate_never_reaches_a_session",
+    "category": "no-x509-validity-dates"
    }
   ],
   "macos-uv/copy": [
@@ -5795,6 +5815,10 @@
    },
    {
     "id": "test_skillsync_identity_tls.HandshakeAndFingerprint.test_an_expired_certificate_ends_the_handshake",
+    "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_cert_session.CertSessionTests.test_an_expired_certificate_never_reaches_a_session",
     "category": "no-x509-validity-dates"
    }
   ]

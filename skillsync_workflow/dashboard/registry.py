@@ -25,13 +25,14 @@ from pathlib import Path
 
 from .. import i18n, layers
 from ..common import load_yaml
-from . import identity, team
+from . import identity, sessions, team
 
 SCHEMA = identity.SCHEMA
 REGISTRY_PATH = 'identity/team.yaml'
 MAX_BYTES = 64 * 1024
 MAX_MEMBERS = 200
 GIT_TIMEOUT = 15.0
+REQUEST_GIT_TIMEOUT = 5.0     # on the request path (the consent gate holds a lock while it waits): a shorter limit
 ROLES = ('developer', 'approver')
 STATES = ('approved', 'dirty', 'missing', 'invalid', 'no-git')
 _TOP_KEYS = ('schema', 'members', 'ca_fingerprint')
@@ -96,7 +97,7 @@ def parse_registry(data):
     if len(raw) > MAX_MEMBERS:
         raise RegistryError('`members` has more than %d entries' % MAX_MEMBERS)
     ca = _fingerprint(document['ca_fingerprint'], '`ca_fingerprint`') if 'ca_fingerprint' in document else None
-    members, seen_prints, seen_names = [], set(), set()
+    members, seen_prints, seen_names, seen_slugs = [], set(), set(), set()
     for index, entry in enumerate(raw):
         where = 'members[%d]' % index
         if not isinstance(entry, dict):
@@ -128,6 +129,12 @@ def parse_registry(data):
         key = unicodedata.normalize('NFC', name).casefold()
         if key in seen_names:
             raise RegistryError('%s.name repeats an earlier entry' % where)
+        slug = sessions.cert_slug(member)   # the login `id:<slug>` of the session of this member
+        if slug.casefold() == 'owner':
+            raise RegistryError('%s: the account `owner` is the owner of this computer (name or account of a member cannot be it)' % where)
+        if slug in seen_slugs:
+            raise RegistryError('%s: the login of the member (account, or the name cut to 32 characters) repeats an earlier entry' % where)
+        seen_slugs.add(slug)
         seen_prints.add(member['fingerprint'])
         seen_names.add(key)
         members.append(member)
@@ -137,17 +144,18 @@ def parse_registry(data):
 # -- the committed revision --
 
 def _git_env():
-    env = {'PATH': os.environ.get('PATH', ''), 'LC_ALL': 'C', 'GIT_TERMINAL_PROMPT': '0', 'GIT_OPTIONAL_LOCKS': '0'}
+    env = {'PATH': os.environ.get('PATH', ''), 'LC_ALL': 'C', 'GIT_TERMINAL_PROMPT': '0', 'GIT_OPTIONAL_LOCKS': '0',
+           'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_CONFIG_NOSYSTEM': '1'}
     for name in ('HOME', 'USERPROFILE', 'SystemRoot'):
         if os.environ.get(name):
             env[name] = os.environ[name]
     return env
 
 
-def _git(cwd, *arguments):
+def _git(cwd, *arguments, timeout=None):
     """The finished `git` process, or None (no git, a timeout). Never a shell; the environment has no `GIT_DIR` and the like."""
     try:
-        return subprocess.run(['git', *arguments], cwd=os.fspath(cwd), capture_output=True, env=_git_env(), timeout=GIT_TIMEOUT,
+        return subprocess.run(['git', *arguments], cwd=os.fspath(cwd), capture_output=True, env=_git_env(), timeout=timeout or GIT_TIMEOUT,
                               check=False, shell=False)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -164,16 +172,16 @@ def _same_dir(first, second):
         return False
 
 
-def _committed_bytes(directory, checkout):
+def _committed_bytes(directory, checkout, timeout=None):
     """`(commit, bytes)` of the registry file in `HEAD` of the repository of `checkout`; raises RegistryError with `.state` for no git or no file."""
-    top = _git(directory, 'rev-parse', '--show-toplevel')
+    top = _git(directory, 'rev-parse', '--show-toplevel', timeout=timeout)
     if top is None or top.returncode or not _same_dir(_text(top), checkout):
         raise _state_error('no-git', 'no-git-checkout', 'the layer is not a git checkout of its own')
-    head = _git(directory, 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}')
+    head = _git(directory, 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}', timeout=timeout)
     if head is None or head.returncode or not re.fullmatch(r'[0-9a-f]{40,64}', _text(head)):
         raise _state_error('missing', 'no-commit', 'the layer repository has no commit yet')
     commit = _text(head)
-    listing = _git(directory, 'ls-tree', '-z', commit, '--', REGISTRY_PATH)
+    listing = _git(directory, 'ls-tree', '-z', commit, '--', REGISTRY_PATH, timeout=timeout)
     if listing is None or listing.returncode:
         raise _state_error('no-git', 'git-failed', 'git could not list the committed revision')
     row = listing.stdout.rstrip(b'\0').decode('utf-8', 'replace')
@@ -183,12 +191,12 @@ def _committed_bytes(directory, checkout):
     mode, kind, blob = match.group(1), match.group(2), match.group(3)
     if kind != 'blob' or mode not in ('100644', '100755'):
         raise _state_error('invalid', 'not-a-regular-file', 'the committed registry is not a regular file (a link or a directory)')
-    size = _git(directory, 'cat-file', '-s', blob)
+    size = _git(directory, 'cat-file', '-s', blob, timeout=timeout)
     if size is None or size.returncode or not _text(size).isdigit():
         raise _state_error('no-git', 'git-failed', 'git could not read the committed registry')
     if int(_text(size)) > MAX_BYTES:
         raise _state_error('invalid', 'too-large', 'the committed registry is larger than %d bytes' % MAX_BYTES)
-    content = _git(directory, 'cat-file', 'blob', blob)
+    content = _git(directory, 'cat-file', 'blob', blob, timeout=timeout)
     if content is None or content.returncode:
         raise _state_error('no-git', 'git-failed', 'git could not read the committed registry')
     return commit, content.stdout
@@ -220,17 +228,17 @@ def _tree_bytes(directory):
         raise _state_error('dirty', 'unreadable', 'the registry file in the working tree cannot be read') from None
 
 
-def read_registry(layer_dir, checkout=None):
+def read_registry(layer_dir, checkout=None, timeout=None):
     """The registry of the organisation layer in `layer_dir` (the directory with `layer.yaml`; `checkout` = the repository root when the layer lies
     in a subdirectory of it). Returns `{state, reason, message, path, members, caFingerprint, commit}`; `state` is `approved` (the members count),
     `dirty` (the working tree differs from `HEAD`), `missing` (nothing in `HEAD`), `invalid` (the committed file is refused) or `no-git`.
-    Only `approved` carries members. It never raises."""
+    Only `approved` carries members. `timeout` = the limit of every git call in seconds (default `GIT_TIMEOUT`). It never raises."""
     try:
         directory = Path(layer_dir)
         base = Path(checkout) if checkout is not None else directory
         if not directory.is_dir():
             return _result('missing', 'no-directory', 'the layer directory does not exist')
-        commit, committed = _committed_bytes(directory, base)
+        commit, committed = _committed_bytes(directory, base, timeout)
         try:
             tree = _tree_bytes(directory)
         except RegistryError as error:
@@ -261,17 +269,23 @@ def find_member(registry, fingerprint):
 
 # -- the commands --
 
-def _org_layer(overrides):
-    """`(layer, None)` or `(None, report)`: the organisation layer of the machine (the last present one that is no translation)."""
+def _org_layer(overrides, project=None, layer_set=None):
+    """`(layer, None)` or `(None, report)`: THE organisation layer (present, no translation, not synthetic). Exactly one counts: none is
+    `no-org-layer`, two or more are `ambiguous-org` (which registry would vouch for the team is not guessed). `layer_set` = the layers the server
+    resolved at its start for its own project; else they are resolved for `project` (the root of the served project), and only without a
+    project for the working directory of the process (the command line)."""
     try:
-        layer_set = layers.resolve_layers(layers=list(overrides or []) or None, config=layers.load_machine_config())
+        if layer_set is None:
+            layer_set = layers.resolve_layers(project, layers=list(overrides or []) or None, config=layers.load_machine_config())
     except (layers.LayerError, ValueError, OSError) as error:
         return None, _blocked('layers', str(error))
     found = [layer for layer in layer_set.layers if layer.kind == 'org' and layer.present and not layer.synthetic
              and not layer.is_translation]
     if not found:
         return None, _blocked('no-org-layer', 'there is no organisation layer on this machine (the registry lives in its identity/team.yaml)')
-    return found[-1], None
+    if len(found) > 1:
+        return None, _blocked('ambiguous-org', 'there is more than one organisation layer (%s): the team registry needs exactly one' % ', '.join(layer.id for layer in found))
+    return found[0], None
 
 
 def _blocked(code, reason, status='BLOCKED'):

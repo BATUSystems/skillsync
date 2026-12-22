@@ -329,6 +329,9 @@ IDENTITY_MAX = 12 * 3600             # seconds after the creation, renewals or n
 IDENTITY_PER_SERVER = 32             # page identity sessions of one server process; a new one beyond it ends the oldest (each has at most one child)
 IDENTITY_LOGIN = "id:owner"          # the synthetic account (its `login` and its pseudonym `account`)
 IDENTITY_ROLES = ("developer", "approver")
+CERT_PAIRING = "0" * 12               # a `cert` session has no pairing (the member is proven by the certificate and the registry): this fixed value fills the field
+IDENTITY_PER_CERT = 4                # live sessions of ONE certificate; a new one beyond it ends the oldest of the SAME certificate only
+IDENTITY_CERT_MAX = 256              # live `cert` sessions of one server process (the ceiling over all certificates); a new one beyond it ends the oldest
 IDENTITY_SOURCES = ("owner", "cert")  # how the identity was proven: the pairing of this computer, or a client certificate of the team (TLS)
 _IDENTITY_KEYS = frozenset(("v", "source", "pairing", "server", "created"))
 _IDENTITY_CHILD_KEYS = _IDENTITY_KEYS | {"parent"}   # a session handed over to the origin of the prototypes (owner sessions only)
@@ -404,6 +407,23 @@ class IdentitySession(proto_engine.Session):
 
 def is_identity_session(session) -> bool:
     return isinstance(session, IdentitySession)
+
+
+def cert_slug(member: dict) -> str:
+    """The account part of the login of a `cert` session: the `account` of the member or its name, lower case, `[a-z0-9._-]`, at most 32 characters
+    (`member` when nothing is left). The registry refuses `owner` and a repeated slug, so two members never share a login."""
+    return re.sub(r"[^a-z0-9._-]+", "-", (member.get("account") or member["name"]).lower()).strip("-")[:32] or "member"
+
+
+def cert_user(member: dict) -> dict:
+    """The synthetic account of a `cert` session: the member of the team registry (`registry.find_member`), the roles of the registry (none = no
+    role of its own: it reads like a commenter and cannot consent). The login lives in the `id:` space, so it never equals a login of `users.json`;
+    `id:owner` is the owner of the computer and belongs to nobody else."""
+    slug = cert_slug(member)
+    if slug.casefold() == "owner":   # unreachable through the registry (it refuses the name); never the login of the owner
+        slug = "owner-member"
+    return {"login": "id:" + slug, "account": "id:" + slug, "name": member["name"], "roles": list(member.get("roles") or []), "role": None,
+            "mustChange": False, "password": ""}
 
 
 def identity_user() -> dict:
@@ -499,8 +519,15 @@ class IdentitySessionStore:
                 if parent is not None:
                     excess = [item for item in self._items.values() if item.parent is parent and item is not session]
                 else:
-                    ordered = sorted((item for item in self._items.values() if item.kind == "page"), key=lambda item: (item.created, item.token))
-                    excess = ordered[:max(0, len(ordered) - self.limit)]
+                    ordered = sorted((item for item in self._items.values() if item.kind == "page" and item.source == source),
+                                     key=lambda item: (item.created, item.token))
+                    if fingerprint is not None:   # a certificate session: its own oldest ones end beyond the limit of ONE certificate, then the oldest of all `cert` ones beyond the ceiling
+                        own = [item for item in ordered if item.fingerprint == fingerprint]
+                        excess = own[:max(0, len(own) - IDENTITY_PER_CERT)]
+                        rest = [item for item in ordered if item not in excess]
+                        excess += rest[:max(0, len(rest) - IDENTITY_CERT_MAX)]
+                    else:   # the limit of the owner sessions counts the sessions of the SAME source only: members never push the owner out, nor the owner a member
+                        excess = ordered[:max(0, len(ordered) - self.limit)]
             for old in excess:
                 if old is not session:
                     self._end(old)
@@ -534,7 +561,7 @@ class IdentitySessionStore:
         if session.parent is not None and self.lookup(session.parent.token) is not session.parent:
             self._end(session)   # its page session ended (a logout, an expiry, an `unpair`)
             return None
-        if not self.pairing_alive(session.pairing):
+        if session.source != "cert" and not self.pairing_alive(session.pairing):   # a certificate has no pairing (its registry is checked by the page)
             self._end(session)
             return None
         return session
@@ -585,7 +612,7 @@ class IdentitySessionStore:
             return   # an unsafe or damaged pairings store: nothing is decided from it (no session is honoured either)
         alive = {item.id for item in state.pairings}
         for digest, record in self.files.records():
-            if record is not None and record["pairing"] in alive and 0 <= now - record["created"] <= self.maximum:
+            if record is not None and (record["source"] == "cert" or record["pairing"] in alive) and 0 <= now - record["created"] <= self.maximum:
                 continue
             if record is None and not os.path.lexists(self.files.path(digest)):
                 continue

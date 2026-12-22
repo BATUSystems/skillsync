@@ -171,12 +171,23 @@ class CaInit(TeamCase):
         self.assertFalse(self.ca_dir.exists())
         self.assertEqual(self.make_ca(permitted_dns=['team.test'], permitted_ip=[], permitted_email=[])['status'], 'PASS')   # control
 
-    def test_one_list_is_enough_and_the_others_stay_unconstrained(self):
-        report = self.make_ca(permitted_dns=[], permitted_email=[])
+    def test_a_dns_or_an_ip_list_is_enough_and_the_others_stay_unconstrained(self):
+        report = self.make_ca(permitted_dns=[], permitted_email=[])   # IP only
         self.assertEqual(report['status'], 'PASS', report)
         text = text_of(self.ca_dir / team.CA_CERT)
         self.assertIn('IP:10.20.0.0/255.255.0.0', text)
         self.assertNotIn('DNS:team.test', text)
+        shutil.rmtree(self.ca_dir)
+        report = self.make_ca(permitted_ip=[], permitted_email=[])   # DNS only
+        self.assertEqual(report['status'], 'PASS', report)
+        self.assertNotIn('IP:10.20.0.0', text_of(self.ca_dir / team.CA_CERT))
+
+    def test_an_email_list_alone_is_refused_and_nothing_is_written(self):
+        report = self.make_ca(permitted_dns=[], permitted_ip=[])
+        self.assertEqual((report['status'], report['code']), ('BLOCKED', 'no-constraints'))
+        self.assertIn('--permitted-dns', report['reason'] if 'reason' in report else json.dumps(report))
+        self.assertFalse(self.ca_dir.exists())
+        self.assertEqual(self.make_ca(permitted_ip=[])['status'], 'PASS')   # control: the same e-mail list with a DNS list
 
     def test_invalid_constraint_values_are_refused(self):
         for options in ({'permitted_dns': ['bad name!']}, {'permitted_dns': ['a..b']}, {'permitted_ip': ['10.20.0.5/16']},
@@ -227,6 +238,49 @@ class CaInit(TeamCase):
         self.assertEqual((report['status'], report['code']), ('BLOCKED', 'unsafe-directory'))
         os.chmod(self.ca_dir, 0o700)
         self.assertEqual(self.make_ca()['status'], 'PASS')
+
+
+class PrivateDirectories(TeamCase):
+    @unittest.skipUnless(POSIX, 'POSIX permission bits')
+    def test_every_new_level_is_private_and_an_existing_ancestor_is_left_alone(self):
+        os.chmod(self.tmp, 0o755)
+        before = os.stat(self.tmp).st_mode
+        old = os.umask(0o022)
+        try:
+            target = team._ensure_private_directory(self.tmp / 'a' / 'b' / 'c')
+        finally:
+            os.umask(old)
+        for level in (self.tmp / 'a', self.tmp / 'a' / 'b', target):
+            self.assertEqual(stat.S_IMODE(os.stat(level).st_mode), 0o700, level)
+        self.assertEqual(os.stat(self.tmp).st_mode, before)   # control: the existing ancestor is not touched
+        self.assertEqual(team._ensure_private_directory(self.tmp / 'a' / 'b' / 'c'), target)   # an existing private directory is accepted
+
+    @unittest.skipUnless(POSIX, 'POSIX permission bits')
+    def test_a_directory_made_meanwhile_by_somebody_else_gets_the_checks_of_an_existing_one(self):
+        target = self.tmp / 'raced'
+        real_mkdir = os.mkdir
+
+        def somebody_first(path, mode=0o777):   # the directory appears between the look and the creation, with wide permissions
+            if Path(path) == target:
+                real_mkdir(path, 0o755)
+                os.chmod(path, 0o755)
+                raise FileExistsError(path)
+            return real_mkdir(path, mode)
+
+        with mock.patch.object(team.os, 'mkdir', somebody_first):
+            with self.assertRaises(team.TeamError) as caught:
+                team._ensure_private_directory(target)
+        self.assertEqual(caught.exception.code, 'unsafe-directory')
+        os.rmdir(target)
+
+        def private_first(path, mode=0o777):   # control: the same race, the other one made it private
+            if Path(path) == target:
+                real_mkdir(path, 0o700)
+                raise FileExistsError(path)
+            return real_mkdir(path, mode)
+
+        with mock.patch.object(team.os, 'mkdir', private_first):
+            self.assertEqual(team._ensure_private_directory(target), target)
 
 
 class Processes(TeamCase):
@@ -393,6 +447,17 @@ class Signing(TeamCase):
         self.assertEqual(report['status'], 'PASS', report)
         self.assertEqual(report['name'], 'Żaneta Łukasik')
         self.assertEqual(Path(report['certificate']).name, 'zaneta-ukasik.pem')
+
+    def test_the_key_type_is_read_from_the_key_not_from_a_name_that_says_p_256(self):
+        self.make_ca()
+        rsa, ec, csr = self.tmp / 'rsa.key', self.tmp / 'ec.key', self.tmp / 'named.csr'
+        openssl('genpkey', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:2048', '-out', rsa)
+        make_csr(rsa, csr, 'P-256 prime256v1')   # the name carries both spellings; the key is RSA
+        self.assertIn('P-256', text_of(csr, 'req'))
+        self.assertEqual(self.sign(csr)['code'], 'bad-csr')
+        make_key(ec)
+        make_csr(ec, csr, 'P-256 prime256v1')   # control: an EC P-256 key with the same name is signed
+        self.assertEqual(self.sign(csr, out=self.tmp / 'named.pem')['status'], 'PASS')
 
     def test_a_request_with_another_key_type_or_a_bad_signature_is_refused(self):
         self.make_ca()

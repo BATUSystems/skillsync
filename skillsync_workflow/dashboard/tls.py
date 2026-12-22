@@ -32,8 +32,10 @@ from . import ports
 from . import team
 
 HANDSHAKE_SECONDS = 3.0
+MAX_HANDSHAKES = 32   # handshakes running at once; a connection beyond it is closed at once (a flood of half-open connections holds no more threads)
 # The paths this listener answers (one place; the next step adds the certificate sign-in here). Everything else is 404 with a message.
-TLS_ALLOWED_PATHS = frozenset({"/healthz"})
+TLS_ALLOWED_PATHS = frozenset({"/healthz", "/_identity/cert-session", "/_api/v1/session", "/_api/v1/logout", "/api/approve", "/api/feedback-approve",
+                               "/api/plan-status"})
 _SAN_RE = re.compile(r"X509v3 Subject Alternative Name:[^\n]*\n\s*([^\n]+)")
 
 
@@ -43,6 +45,7 @@ def make_context(cert_path, key_path, ca_path):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.verify_mode = ssl.CERT_OPTIONAL
+    context.options |= getattr(ssl, "OP_NO_RENEGOTIATION", 0)   # no renegotiation: the certificate of a connection is the one of its handshake
     context.load_verify_locations(cafile=str(ca_path))
     context.load_cert_chain(str(cert_path), str(key_path))
     return context
@@ -99,19 +102,31 @@ class TlsHandler(dashboard_http.Handler):
             except (OSError, ValueError):
                 pass
 
-        timer = threading.Timer(limit, expire)
-        timer.daemon = True
-        timer.start()
-        try:
-            sock.settimeout(limit)
-            sock.do_handshake()
-            der = sock.getpeercert(binary_form=True)
-            self.client_fingerprint = hashlib.sha256(der).hexdigest() if der else None
-            self.handshake_ok = True
-        except (OSError, ValueError) as error:   # an alert, a reset, the limit: the connection is closed, nothing reaches the loop
-            outcome = type(error).__name__
-        finally:
-            timer.cancel()
+        slots = getattr(self.server, "handshake_slots", None)
+        if slots is not None and not slots.acquire(blocking=False):   # too many handshakes at once: this one is closed without being read
+            outcome = "Busy"
+            expire()
+        else:
+            timer = None
+            try:   # the slot is released whatever happens below, also when the timer cannot be created or started
+                timer = threading.Timer(limit, expire)
+                timer.daemon = True
+                timer.start()
+                sock.settimeout(limit)
+                sock.do_handshake()
+                der = sock.getpeercert(binary_form=True)
+                self.client_fingerprint = hashlib.sha256(der).hexdigest() if der else None
+                self.handshake_ok = True
+            except (OSError, ValueError) as error:   # an alert, a reset, the limit: the connection is closed, nothing reaches the loop
+                outcome = type(error).__name__
+            except RuntimeError as error:   # the timer could not be started: the connection is refused, the slot is released below
+                outcome = type(error).__name__
+                self.handshake_ok = False
+            finally:
+                if timer is not None:
+                    timer.cancel()
+                if slots is not None:
+                    slots.release()
         observer = getattr(self.server, "handshake_observer", None)
         if observer is not None:
             observer(self.client_fingerprint, outcome)
@@ -165,6 +180,8 @@ class TlsServer(dashboard_http.Server):
     handshake_seconds = HANDSHAKE_SECONDS
     handshake_observer = None   # a seam of the tests and of the next step: `observer(fingerprint_or_None, outcome)` after every handshake
     tls_names = frozenset()
+    layer_set = None   # the layers resolved for the SERVED project (the organisation layer of the registry); None = resolved from the project root
+    handshake_slots = None   # a `threading.BoundedSemaphore(MAX_HANDSHAKES)` (set in `open_tls_server`)
 
     def enable_tls(self, context):
         self.tls_context = context
@@ -177,7 +194,10 @@ def credentials_problem(settings) -> str | None:
     if not ok:
         return f"TLS listener (dashboard.identity.tls): {reason}"
     try:
-        team.certificate_fingerprint(team._read_regular(settings["ca"], team.MAX_PEM_BYTES, "the CA certificate of the team"))
+        data = team._read_regular(settings["ca"], team.MAX_PEM_BYTES, "the CA certificate of the team")
+        if len(re.findall(rb"-----BEGIN CERTIFICATE-----", data)) != 1:   # a bundle would make the first block the only one that counts
+            return "TLS listener (dashboard.identity.tls): ca: one certificate expected"
+        team.certificate_fingerprint(data)
     except team.TeamError as error:
         return f"TLS listener (dashboard.identity.tls): {error.message}"
     return None
@@ -197,6 +217,7 @@ def open_tls_server(board_or_registry, settings, proto_app, verbose: bool = Fals
     server = dashboard_http.make_server(board_or_registry, settings["bind"], settings["port"], verbose, role=ports.ROLE_PAGE, proto_app=proto_app,
                                         exclusive=True, handler_base=TlsHandler, server_class=TlsServer)
     server.tls_names = names
+    server.handshake_slots = threading.BoundedSemaphore(MAX_HANDSHAKES)
     try:
         server.enable_tls(context)
     except Exception:
@@ -205,7 +226,30 @@ def open_tls_server(board_or_registry, settings, proto_app, verbose: bool = Fals
     return server
 
 
-def start_plan(board, settings, proto_app, verbose: bool, taken_ports) -> TlsServer:
+def ca_problem(settings, layer_set) -> str | None:
+    """Why the listener may not start although its CA file reads: the committed registry names a `ca_fingerprint` and the CA file of the machine
+    has another one (the registry then vouches for members of a different CA). No registry, or none that is approved, or one that names no CA:
+    None (the sign-in then refuses by itself, at every request)."""
+    if layer_set is None:
+        raise ValueError("TLS listener (dashboard.identity.tls): the layers of the served project are required")   # never the working directory
+    from . import registry
+    layer, problem = registry._org_layer(None, layer_set=layer_set)
+    if problem:
+        return None
+    found = registry.read_registry(layer.root, layer.path, timeout=registry.REQUEST_GIT_TIMEOUT)
+    declared = found.get("caFingerprint") if found.get("state") == "approved" else None
+    if not declared:
+        return None
+    try:   # a file that cannot be read here is a reason to refuse the start, not an exception out of `serve` with the sockets open
+        actual = team.certificate_fingerprint(team._read_regular(settings["ca"], team.MAX_PEM_BYTES, "the CA certificate of the team"))
+    except team.TeamError as error:
+        return f"TLS listener (dashboard.identity.tls): {error.message}"
+    if actual != declared:
+        return "TLS listener (dashboard.identity.tls.ca): the CA file is not the CA named by ca_fingerprint in the team registry (%s)" % registry.REGISTRY_PATH
+    return None
+
+
+def start_plan(board, settings, proto_app, verbose: bool, taken_ports, layer_set) -> TlsServer:
     """The listener for `dashboard serve`: the checks that make the start BLOCKED (ValueError, OSError), then `open_tls_server`. `taken_ports`: the
     ports of the other sockets of this process."""
     problem = dashboard_http.port_problem(settings["port"])
@@ -216,10 +260,15 @@ def start_plan(board, settings, proto_app, verbose: bool, taken_ports) -> TlsSer
     problem = credentials_problem(settings)
     if problem:
         raise ValueError(problem)
+    problem = ca_problem(settings, layer_set)
+    if problem:
+        raise ValueError(problem)
     if ports.port_taken(settings["bind"], settings["port"]):
         import errno
         raise OSError(errno.EADDRINUSE, "Address already in use")
-    return open_tls_server(board, settings, proto_app, verbose)
+    server = open_tls_server(board, settings, proto_app, verbose)
+    server.layer_set = layer_set
+    return server
 
 
 def origins_of(server: TlsServer) -> list[str]:

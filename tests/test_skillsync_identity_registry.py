@@ -29,7 +29,10 @@ for _entry in (str(ROOT), str(HERE)):
         sys.path.insert(0, _entry)
 
 from skillsync_workflow import dashboard_listen  # noqa: E402
+from skillsync_workflow import layers  # noqa: E402
+from skillsync_workflow.dashboard import http as dashboard_http  # noqa: E402
 from skillsync_workflow.dashboard import registry, team  # noqa: E402
+from skillsync_workflow.dashboard import tls as dashboard_tls  # noqa: E402
 
 COMMITTER = ('-c', 'user.name=Test Committer', '-c', 'user.email=committer' + chr(64) + 'registry.test', '-c', 'commit.gpgsign=false',
              '-c', 'core.hooksPath=' + os.devnull)
@@ -387,6 +390,178 @@ class CommandTest(RegistryCase):
         with mock.patch.object(registry.layers, 'resolve_layers', return_value=fake), mock.patch.object(registry.layers, 'load_machine_config'):
             layer, problem = registry._org_layer(None)
         self.assertEqual((layer.id, problem), ('acme', None))
+
+
+class AccountsOfMembersTest(RegistryCase):
+    """The login of a session is `id:<slug>` of the account (or the name): `owner` is the owner of the computer, a repeated slug would share a login."""
+
+    def refused(self, text, fragment):
+        self.committed(text)
+        result = self.read()
+        self.assertEqual((result['state'], result['members']), ('invalid', []), result)
+        self.assertIn(fragment, result['message'])
+
+    def test_the_account_owner_in_any_letter_case_is_refused_by_name_and_by_account(self):
+        self.committed(document(('Ala', ALA)))
+        self.assertEqual(self.read()['state'], 'approved')   # control: an ordinary member
+        for label, text in (('name', document(('Owner', ALA))), ('name upper', document(('OWNER', ALA))),
+                            ('account', 'schema: 1\nmembers:\n  - name: Ala\n    fingerprint: ' + ALA + '\n    added: 2026-12-22\n    account: owner\n')):
+            with self.subTest(label):
+                self.write(text)
+                self.commit(label)
+                result = self.read()
+                self.assertEqual((result['state'], result['members']), ('invalid', []), result)
+                self.assertIn('owner', result['message'])
+
+    def test_two_members_with_the_same_login_after_slugging_and_cutting_are_refused(self):
+        self.refused(document(('Ala Kowalska', ALA), ('Ala-Kowalska', BOB)), 'login of the member')   # a space and a hyphen give one slug
+        shutil.rmtree(self.layer)
+        self.layer.mkdir()
+        long_a, long_b = 'x' * 32 + ' one', 'x' * 32 + ' two'   # the same first 32 characters
+        self.refused(document((long_a, ALA), (long_b, BOB)), 'login of the member')
+        shutil.rmtree(self.layer)
+        self.layer.mkdir()
+        self.committed(document(('Ala Kowalska', ALA), ('Bob Nowak', BOB)))   # control: different logins
+        self.assertEqual(self.read()['state'], 'approved')
+
+
+class GitEnvironmentTest(RegistryCase):
+    def test_the_environment_of_git_takes_no_replace_objects_and_no_system_config(self):
+        env = registry._git_env()
+        self.assertEqual((env['GIT_NO_REPLACE_OBJECTS'], env['GIT_CONFIG_NOSYSTEM']), ('1', '1'))
+        for name in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES'):
+            self.assertNotIn(name, env)
+
+    def test_every_git_call_of_the_request_path_gets_the_short_limit_and_that_environment(self):
+        self.committed(document(('Ala', ALA)))
+        calls = []
+        real = subprocess.run
+
+        def spy(arguments, **options):
+            calls.append((arguments[:2], options.get('timeout'), options.get('env', {}).get('GIT_NO_REPLACE_OBJECTS')))
+            return real(arguments, **options)
+
+        with mock.patch.object(registry.subprocess, 'run', side_effect=spy):
+            result = registry.read_registry(self.layer, timeout=registry.REQUEST_GIT_TIMEOUT)
+        self.assertEqual(result['state'], 'approved')
+        self.assertTrue(calls)
+        self.assertEqual({timeout for _args, timeout, _flag in calls}, {registry.REQUEST_GIT_TIMEOUT})
+        self.assertEqual({flag for _args, _timeout, flag in calls}, {'1'})
+        self.assertLessEqual(registry.REQUEST_GIT_TIMEOUT, 5.0)
+
+
+class OrganisationLayerOfTheProjectTest(RegistryCase):
+    """THE organisation layer of the SERVED project, through the production path of the handler (`_team_registry` -> `_org_layer`), no provider."""
+
+    def make_org(self, name, text):
+        directory = self.temp / name
+        directory.mkdir()
+        self.git('init', '-q', cwd=directory)
+        self.write(text, base=directory)
+        self.commit(name, base=directory)
+        return directory
+
+    def config(self, *rules, **organisations):
+        raw = {'layers': [{'id': key, 'kind': 'org', 'path': str(path)} for key, path in organisations.items()],
+               'layer_rules': [{'match': [str(project)], 'use': use} for project, use in rules]}
+        return layers.parse_machine_config(raw, self.temp / 'machine.yaml', exists=False)
+
+    def handler_for(self, project, **server):
+        return SimpleNamespace(server=SimpleNamespace(**server), board=SimpleNamespace(root=project))
+
+    def test_the_registry_of_the_served_project_counts_not_the_one_of_the_working_directory(self):
+        org_a, org_b = self.make_org('org-a-dir', document(('Ala', ALA))), self.make_org('org-b-dir', document(('Bob', BOB)))
+        project_a, project_b = self.temp / 'project-a', self.temp / 'project-b'
+        project_a.mkdir()
+        project_b.mkdir()
+        config = self.config((project_a, ['org-a']), (project_b, ['org-b']), **{'org-a': org_a, 'org-b': org_b})
+        previous = os.getcwd()
+        os.chdir(project_a)   # the process stands in the project A, the served project is B
+        self.addCleanup(os.chdir, previous)
+        with mock.patch.object(registry.layers, 'load_machine_config', return_value=config):
+            served_b = dashboard_http.Handler._team_registry(self.handler_for(project_b))
+            served_a = dashboard_http.Handler._team_registry(self.handler_for(project_a))   # control: the project A reads its own registry
+        self.assertEqual(served_b['state'], 'approved', served_b)
+        self.assertIsNone(registry.find_member(served_b, ALA), 'the registry of the project A must not vouch in the project B')
+        self.assertEqual(registry.find_member(served_b, BOB)['name'], 'Bob')
+        self.assertEqual(registry.find_member(served_a, ALA)['name'], 'Ala')
+        self.assertIsNone(registry.find_member(served_a, BOB))
+
+    def test_two_organisation_layers_are_ambiguous_and_give_no_registry(self):
+        org_a, org_b = self.make_org('org-a-dir', document(('Ala', ALA))), self.make_org('org-b-dir', document(('Bob', BOB)))
+        project = self.temp / 'project'
+        project.mkdir()
+        config = self.config((project, ['org-a', 'org-b']), **{'org-a': org_a, 'org-b': org_b})
+        with mock.patch.object(registry.layers, 'load_machine_config', return_value=config):
+            found = dashboard_http.Handler._team_registry(self.handler_for(project))
+            layer, problem = registry._org_layer(None, project=project)
+        self.assertEqual((found['state'], found['reason'], found['members']), ('missing', 'ambiguous-org', []))
+        self.assertIsNone(layer)
+        self.assertEqual((problem['status'], problem['code']), ('BLOCKED', 'ambiguous-org'))
+        single = self.config((project, ['org-b']), **{'org-a': org_a, 'org-b': org_b})   # control: one layer
+        with mock.patch.object(registry.layers, 'load_machine_config', return_value=single):
+            self.assertEqual(dashboard_http.Handler._team_registry(self.handler_for(project))['state'], 'approved')
+
+    def test_the_layers_resolved_by_the_server_at_its_start_are_used_when_it_has_them(self):
+        org_a = self.make_org('org-a-dir', document(('Ala', ALA)))
+        project = self.temp / 'project'
+        project.mkdir()
+        layer_set = self.config((project, ['org-a']), **{'org-a': org_a})
+        resolved = layers.resolve_layers(project, config=layer_set)
+        with mock.patch.object(registry.layers, 'load_machine_config', side_effect=AssertionError('the machine config is not read again')):
+            found = dashboard_http.Handler._team_registry(self.handler_for(project, layer_set=resolved))
+        self.assertEqual(registry.find_member(found, ALA)['name'], 'Ala')
+
+    def test_a_missing_layer_directory_is_no_organisation_layer(self):
+        project = self.temp / 'project'
+        project.mkdir()
+        config = self.config((project, ['gone']), gone=self.temp / 'not-there')
+        with mock.patch.object(registry.layers, 'load_machine_config', return_value=config):
+            found = dashboard_http.Handler._team_registry(self.handler_for(project))
+        self.assertEqual((found['state'], found['reason']), ('missing', 'no-org-layer'))
+
+
+class CaFingerprintOfTheRegistryTest(RegistryCase):
+    """`ca_fingerprint` of the registry is compared with the CA file of the machine when the listener starts."""
+
+    def ca_file(self, body):
+        import base64
+        path = self.temp / 'ca.pem'
+        path.write_text('-----BEGIN CERTIFICATE-----\n' + base64.b64encode(body).decode('ascii') + '\n-----END CERTIFICATE-----\n', encoding='ascii')
+        return path, hashlib.sha256(body).hexdigest()
+
+    def layer_set(self):
+        return SimpleNamespace(layers=[SimpleNamespace(kind='org', present=True, synthetic=None, is_translation=False, id='acme', root=self.layer,
+                                                        path=self.layer)])
+
+    def test_a_ca_that_is_not_the_named_one_blocks_the_start_and_the_named_one_passes(self):
+        path, actual = self.ca_file(b'ca-of-the-machine')
+        self.committed('schema: 1\nca_fingerprint: ' + print_of('another-ca') + '\nmembers: []\n')
+        problem = dashboard_tls.ca_problem({'ca': str(path)}, self.layer_set())
+        self.assertIn('ca_fingerprint', problem)
+        self.assertNotIn(actual, problem)
+        self.write('schema: 1\nca_fingerprint: ' + actual.upper() + '\nmembers: []\n')
+        self.commit('the right CA')
+        self.assertIsNone(dashboard_tls.ca_problem({'ca': str(path)}, self.layer_set()))   # control
+
+    def test_no_declared_ca_or_no_approved_registry_does_not_block(self):
+        path, _actual = self.ca_file(b'ca-of-the-machine')
+        self.committed(document(('Ala', ALA)))   # no ca_fingerprint
+        self.assertIsNone(dashboard_tls.ca_problem({'ca': str(path)}, self.layer_set()))
+        self.write('schema: 1\nca_fingerprint: ' + print_of('another-ca') + '\nmembers: []\n')   # dirty: not approved, declares nothing
+        self.assertIsNone(dashboard_tls.ca_problem({'ca': str(path)}, self.layer_set()))
+
+    def test_a_ca_file_that_cannot_be_read_is_a_problem_text_not_an_exception(self):
+        path, actual = self.ca_file(b'ca-of-the-machine')
+        self.committed('schema: 1\nca_fingerprint: ' + actual + '\nmembers: []\n')
+        self.assertIsNone(dashboard_tls.ca_problem({'ca': str(path)}, self.layer_set()), 'control')
+        problem = dashboard_tls.ca_problem({'ca': str(self.temp / 'missing.pem')}, self.layer_set())
+        self.assertIn('TLS listener', problem)
+
+    def test_the_layers_of_the_served_project_are_required(self):
+        path, _actual = self.ca_file(b'ca-of-the-machine')
+        with self.assertRaises(ValueError):
+            dashboard_tls.ca_problem({'ca': str(path)}, None)
 
 
 if __name__ == '__main__':
