@@ -384,7 +384,7 @@ Maskowanie sekretów działa jak dotąd, na bajtach przed cięciem.
   z tym samym rozmiarem i przywróconym czasem modyfikacji nie zmienia klucza (znane ograniczenie klucza).
 - Link wewnątrz projektu do dozwolonego dokumentu działa tak jak wcześniej: czytany jest cel rozwiązany przez `resolve_doc`.
 
-### Pozostałe czytniki Kokpitu i `checkpoint` (CORE-2900-PLAN-READ-B)
+### Pozostałe czytniki Kokpitu i `checkpoint` (CORE-2900-PLAN-READ-B, CORE-2110-PLAN-READ-C)
 
 Tym samym czytnikiem czytane są też pliki biegu, prototypów, gita i szkiców, więc link w ich miejscu albo podmiana na link w trakcie odczytu
 nie wpuszcza treści spoza drzewa:
@@ -398,10 +398,17 @@ nie wpuszcza treści spoza drzewa:
 | `read_git`, `_origin_url`, `_has_ref`, `git_locations` | `.git/HEAD`, `config`, `refs/…`, `packed-refs`, `commondir` | katalog git; samo przekierowanie `gitdir:` pozostaje konfiguracją (worktree działa) |
 | `feedback.read_json_file` | szkice i podgląd | katalog magazynu |
 | `plans[].activity`, `choose_run_act` | czas modyfikacji `checkpoints.md`, `approvals.jsonl` | `doc_stat` bez otwarcia pliku; link jest pomijany |
+| `test_gate._run_record` (`waived_steps`, `passed_steps`) | `.skillsync/runs/<run>.json` | korzeń projektu; rekord, który jest linkiem albo został nim podmieniony, nie zwalnia ani nie zalicza kroku `[T]` |
+| `test_gate.doctor_findings` | `angular.json`, `package.json` | korzeń projektu; link do któregokolwiek z nich jest pomijany, a `package.json` nie do odczytania liczy się jak plik bez reportera |
+| `Board._branch`, odczyt `worktrees/<id>/gitdir` (Kokpit) | `.git/HEAD`, `gitdir` | katalog git i `<commondir>/worktrees` (sam katalog bazowy jest rozwiązywany przez `realpath`, jak w fazie B); `HEAD` będący linkiem nie nazywa gałęzi; wynik służy tylko do wyboru ścieżek obserwowanych przez `stat` |
+| `dashboard_history._git_stamp` | `.git` (plik `gitdir:`), `commondir` | katalog z `.git` i katalog git; link w ich miejscu nie wybiera ścieżek stempla |
+| `dashboard_history._locked_change` | plan z `docs/plans` | korzeń projektu; plan podmieniony na link po sprawdzeniu nie jest czytany (`planGone`); ryzyko rezydualne: sam zapis (`set_doc_status`) czyta plan po nazwie, ale wymaga zgodnego `expect_sha` i odrzuca link przed podmianą pliku |
 
 Zachowanie: link do pliku biegu jest pomijany (jak brak pliku); usunięcie pliku w trakcie odczytu daje brak pliku, a w `checkpoint` pod blokadą czytelny
 błąd zamiast cichego zerowania rekordów; w `dashboard metrics` `MetricsBlocked`. Ograniczenie Windows jak wyżej (gałąź zastępcza). Nowy czytnik pliku
 projektu ma korzystać z `doc_open` i mieć test z kontrolą dodatnią (ta sama treść jako zwykły plik w drzewie jest widoczna).
+Świadomie poza tą listą: pliki warstw skilla (`_asset`, `load_descriptions`; katalogi warstw zaufane przez właściciela maszyny), czytniki kamieni milowych (osobny dług), listy nazw katalogów w `test_gate` (nazwy, nie treść).
+Względny `gitdir:` z `..` jest składany leksykalnie (`normpath`) przed odczytem `commondir`; przy korzeniu będącym linkiem skutkiem jest co najwyżej nieświeży stempel pamięci podręcznej, nie odczyt spoza drzewa.
 Na Windows `doc_stat` to samo `lstat` (bez przejścia po katalogach); ochrona dróg pośrednich jest tam zawężona jak w `doc_open`.
 - **Ryzyko rezydualne** (czytnik ich nie obejmuje):
   - hard link do pliku spoza projektu jest zwykłym plikiem bez dowiązania. Nie jest wykrywany (nie sprawdzamy `st_nlink`, bo git

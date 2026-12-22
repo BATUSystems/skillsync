@@ -63,7 +63,7 @@ from .. import oserrors
 from ..testing import test_events
 from .. import stopsignal
 from .. import status as status_core
-from ..common import (WriteRefused, address_spans, emit, file_lines, is_html_field, read_project, redact,
+from ..common import (WriteRefused, address_spans, decode_text, emit, file_lines, is_html_field, read_project, redact,
                       visible_html_text)
 from ..project_context import load_layer_project
 from ..layers import LAYER_FILE, LayerError, load_machine_config
@@ -1092,7 +1092,7 @@ class Board:
     @staticmethod
     def _branch(git: Path) -> str | None:
         try:
-            head = engine.read_text(git / "HEAD", 4096).strip()
+            head = decode_text(engine.read_inside(git, git / "HEAD", 4096)).strip()   # no link on the way: a `HEAD` that is a link names no branch
         except (OSError, ValueError):
             return None
         return head[4:].strip().removeprefix("refs/heads/") or None if head.startswith("ref:") else None
@@ -1159,7 +1159,7 @@ class Board:
                     names = sorted(os.listdir(base), reverse=True) if os.path.isdir(base) else []
                     for name in names[:self.MILESTONE_WATCH_WORKTREES]:
                         try:
-                            value = engine.read_text(Path(base, name, "gitdir"), 4096).strip()
+                            value = decode_text(engine.read_inside(Path(base), Path(base, name, "gitdir"), 4096)).strip()   # no link on the way
                         except (OSError, ValueError):
                             continue
                         checkout = os.path.dirname(os.path.normpath(os.path.join(base, name, value)))
