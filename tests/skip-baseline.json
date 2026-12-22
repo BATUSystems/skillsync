@@ -405,6 +405,10 @@
     "category": "windows-only"
    },
    {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_a_character_outside_the_bmp_does_not_cut_the_block",
+    "category": "windows-only"
+   },
+   {
     "id": "test_skillsync_redact_windows.TheRealBlock.test_the_names_keep_their_case",
     "category": "windows-only"
    },
@@ -707,6 +711,10 @@
     "category": "windows-only"
    },
    {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_a_character_outside_the_bmp_does_not_cut_the_block",
+    "category": "windows-only"
+   },
+   {
     "id": "test_skillsync_redact_windows.TheRealBlock.test_the_names_keep_their_case",
     "category": "windows-only"
    },
@@ -998,6 +1006,10 @@
    },
    {
     "id": "test_skillsync_doc_open.WindowsJunction.test_a_junction_on_the_way_is_refused_without_the_right_to_make_symlinks",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_a_character_outside_the_bmp_does_not_cut_the_block",
     "category": "windows-only"
    },
    {
@@ -1300,6 +1312,10 @@
    },
    {
     "id": "test_skillsync_doc_open.WindowsJunction.test_a_junction_on_the_way_is_refused_without_the_right_to_make_symlinks",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_a_character_outside_the_bmp_does_not_cut_the_block",
     "category": "windows-only"
    },
    {
@@ -4348,6 +4364,10 @@
     "category": "windows-only"
    },
    {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_a_character_outside_the_bmp_does_not_cut_the_block",
+    "category": "windows-only"
+   },
+   {
     "id": "test_skillsync_redact_windows.TheRealBlock.test_the_names_keep_their_case",
     "category": "windows-only"
    },
@@ -4811,6 +4831,10 @@
    },
    {
     "id": "test_skillsync_doc_open.WindowsJunction.test_a_junction_on_the_way_is_refused_without_the_right_to_make_symlinks",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_a_character_outside_the_bmp_does_not_cut_the_block",
     "category": "windows-only"
    },
    {
@@ -5320,6 +5344,10 @@
     "category": "windows-only"
    },
    {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_a_character_outside_the_bmp_does_not_cut_the_block",
+    "category": "windows-only"
+   },
+   {
     "id": "test_skillsync_redact_windows.TheRealBlock.test_the_names_keep_their_case",
     "category": "windows-only"
    },
@@ -5823,6 +5851,10 @@
    },
    {
     "id": "test_skillsync_doc_open.WindowsJunction.test_a_junction_on_the_way_is_refused_without_the_right_to_make_symlinks",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_a_character_outside_the_bmp_does_not_cut_the_block",
     "category": "windows-only"
    },
    {

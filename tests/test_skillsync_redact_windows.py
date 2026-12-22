@@ -26,6 +26,11 @@ def block(items):
 
 
 class TheNamesAreTheirCase(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {'SKILLSYNC_CONFIG': os.devnull + '.absent'})   # not the config of this machine
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_the_upper_case_name_is_not_a_secret_but_the_original_is(self):
         self.assertFalse(environment_name('GITHUBPAT'))
         self.assertTrue(environment_name('githubPat'))
@@ -48,9 +53,10 @@ class TheNamesAreTheirCase(unittest.TestCase):
             self.assertEqual(redact(f'a {VALUE} b'), 'a [REDACTED] b')
 
     def test_the_block_is_not_read_off_windows(self):
-        with mock.patch.object(common, 'sys', LINUX), mock.patch.object(common, '_windows_environment', side_effect=AssertionError('read')), \
+        with mock.patch.object(common, 'sys', LINUX), mock.patch.object(common, '_windows_environment', return_value=[]) as reader, \
                 mock.patch.dict(os.environ, {'DB_PASSWORD': VALUE}):
             self.assertEqual(redact(f'a {VALUE} b'), 'a [REDACTED] b')
+        reader.assert_not_called()
 
     def test_the_listed_names_of_redact_env_match_the_original_case_too(self):
         with mock.patch.object(common, 'sys', WINDOWS), block([('DeployCode', VALUE)]), \
@@ -67,6 +73,11 @@ class TheRealBlock(unittest.TestCase):
         result = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, timeout=60, cwd=str(ROOT))
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.strip()
+
+    def test_a_character_outside_the_bmp_does_not_cut_the_block(self):
+        out = self.child(f'from skillsync_workflow import common; print(dict(common._windows_environment())["githubPat"])',
+                         AAstral='\U0001f600' + 'x', githubPat=VALUE)
+        self.assertEqual(out, VALUE)
 
     def test_the_names_keep_their_case(self):
         out = self.child('from skillsync_workflow import common; print(dict(common._windows_environment())["githubPat"])', githubPat=VALUE)

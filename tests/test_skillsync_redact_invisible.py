@@ -1,11 +1,13 @@
 """MASK-5 S3: `common.redact` and the hidden characters that are not of the category Cf (combining grapheme joiner, Hangul fillers, Khmer vowels, Mongolian and
 other variation selectors, characters reserved as default ignorable). A secret split by one of them is still masked. The table is written out here, not read
 from `unicodedata` (there is no property for it); the tests tie the table of `common._INVISIBLE` to this list and to the categories of this Python."""
+import os
 import sys
 import time
 import unicodedata
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -74,6 +76,11 @@ class MaskedBehindTheCharacter(unittest.TestCase):
         masked = redact(f'to\u3164ken={VALUE} \ufe0f')
         self.assertFalse(_INVISIBLE.search(masked))
         self.assertIn('[REDACTED]', masked)
+
+    def test_a_secret_of_the_environment_that_holds_a_hidden_character_is_masked(self) -> None:
+        secret = 'Zk3mQp9\ufe0fLw2x'
+        with mock.patch.dict(os.environ, {'DB_PASSWORD': secret}):
+            self.assertEqual(redact(f'a {secret} b password=hunter2hunter2'), 'a [REDACTED] b password=[REDACTED]')
 
     def test_the_whole_table_in_one_text(self) -> None:
         text = 'password=' + VALUE[:4] + ''.join(sorted(EXPECTED)) + VALUE[4:]

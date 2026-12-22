@@ -27,8 +27,8 @@ class Config(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name) / 'config.yaml'
-        self.addCleanup(common._REDACT_ENV_CACHE.__setitem__, slice(None), [None, frozenset()])
-        common._REDACT_ENV_CACHE[:] = [None, frozenset()]
+        self.addCleanup(setattr, common, '_REDACT_ENV_CACHE', (None, frozenset()))
+        common._REDACT_ENV_CACHE = (None, frozenset())
 
     def write(self, text):
         self.path.write_text(text, encoding='utf-8')
@@ -71,6 +71,13 @@ class Masking(Config):
         self.assertEqual(redact('Rt5yUi8Op1z'), 'Rt5yUi8Op1z')
         self.write('redact:\n  env: [DEPLOY_CODE, SECOND_CODE]\n')
         self.assertEqual(redact('Rt5yUi8Op1z'), '[REDACTED]')
+
+    def test_a_failed_read_is_not_remembered(self):
+        self.write('redact:\n  env: [DEPLOY_CODE]\n')
+        self.env(DEPLOY_CODE=VALUE)
+        with mock.patch.object(common, 'read_machine_config_yaml', side_effect=PermissionError('locked')):
+            self.assertEqual(redact(f'x {VALUE} y'), f'x {VALUE} y')
+        self.assertEqual(redact(f'x {VALUE} y'), 'x [REDACTED] y')
 
     def test_the_file_is_read_once_for_an_unchanged_config(self):
         self.write('redact:\n  env: [DEPLOY_CODE]\n')

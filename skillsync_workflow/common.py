@@ -580,7 +580,9 @@ def redact_env_names(config):
     section = config.get('redact') if isinstance(config, dict) else None
     if section is None:
         return frozenset()
-    names = section.get('env') if isinstance(section, dict) else False
+    if not isinstance(section, dict):
+        raise ValueError(_REDACT_ENV_MESSAGE)
+    names = section.get('env')
     if names is None:
         return frozenset()
     if not isinstance(names, list) or not all(isinstance(name, str) and name.strip() and '=' not in name and '\0' not in name for name in names):
@@ -588,10 +590,11 @@ def redact_env_names(config):
     return frozenset(name.strip().casefold() for name in names)
 
 
-_REDACT_ENV_CACHE = [None, frozenset()]   # [(path, mtime_ns, size) of the last read, the names]
+_REDACT_ENV_CACHE = (None, frozenset())   # ((path, mtime_ns, size) of the last read, the names): one tuple, replaced whole
 
 
 def _configured_redact_env():
+    global _REDACT_ENV_CACHE
     """The case-folded names of `redact.env` from the machine config, read again only when the file changed (path, mtime and size). Fail-safe: a
     config that is missing, unreadable, forbidden to the tests (`SKILLSYNC_FORBID_REAL_CONFIG`) or wrongly typed never raises here: the string names
     that can be read are used (masking more), the built-in rules stay."""
@@ -601,8 +604,9 @@ def _configured_redact_env():
     except (OSError, RuntimeError):
         return frozenset()
     key = (str(path), info.st_mtime_ns, info.st_size)
-    if _REDACT_ENV_CACHE[0] == key:
-        return _REDACT_ENV_CACHE[1]
+    cached = _REDACT_ENV_CACHE
+    if cached[0] == key:
+        return cached[1]
     names = frozenset()
     try:
         config = read_machine_config_yaml(path)
@@ -611,9 +615,9 @@ def _configured_redact_env():
         except ValueError:
             listed = config['redact']['env'] if isinstance(config.get('redact'), dict) and isinstance(config['redact'].get('env'), list) else []
             names = frozenset(name.strip().casefold() for name in listed if isinstance(name, str) and name.strip())
-    except Exception:   # an unreadable or invalid config: no names, the built-in rules stay
-        names = frozenset()
-    _REDACT_ENV_CACHE[:] = [key, names]
+    except Exception:   # an unreadable config: no names, the built-in rules stay; not remembered (a read that failed once is tried again)
+        return frozenset()
+    _REDACT_ENV_CACHE = (key, names)
     return names
 
 
@@ -634,7 +638,7 @@ def _windows_environment():
             entry = ctypes.wstring_at(address)
             if not entry:
                 break
-            address += (len(entry) + 1) * ctypes.sizeof(ctypes.c_wchar)
+            address += len(entry.encode('utf-16-le', 'surrogatepass')) + 2   # the bytes of the UTF-16 units (a pair of surrogates is one character here, two units there) and the NUL
             if entry.startswith('='):
                 continue
             name, _, value = entry.partition('=')
@@ -816,7 +820,7 @@ def _redact(value, secrets):
     if not value.isascii() and _HIDDEN_HINT.search(value):   # a secret behind hidden characters (zero-width space, bidi controls, variation selectors...): the key or the value is read without them
         plain = _without_format_characters(value)
         if plain != value:
-            masked = _mask_text(plain, secrets)
+            masked = _mask_text(plain, [*secrets, *(clean for clean in map(_without_format_characters, secrets))])   # a secret that holds such a character itself is read without it too
             if masked != plain:
                 return masked   # something was found behind the format characters: the result has none of them
     return _mask_text(value, secrets)
