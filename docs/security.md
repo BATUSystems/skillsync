@@ -408,6 +408,7 @@ Zachowanie: link do pliku biegu jest pomijany (jak brak pliku); usunięcie pliku
 błąd zamiast cichego zerowania rekordów; w `dashboard metrics` `MetricsBlocked`. Ograniczenie Windows jak wyżej (gałąź zastępcza). Nowy czytnik pliku
 projektu ma korzystać z `doc_open` i mieć test z kontrolą dodatnią (ta sama treść jako zwykły plik w drzewie jest widoczna).
 Świadomie poza tą listą: pliki warstw skilla (`_asset`, `load_descriptions`; katalogi warstw zaufane przez właściciela maszyny), czytniki kamieni milowych (osobny dług), listy nazw katalogów w `test_gate` (nazwy, nie treść).
+Względny `gitdir:` z `..` jest składany leksykalnie (`normpath`) przed odczytem `commondir`; przy korzeniu będącym linkiem skutkiem jest co najwyżej nieświeży stempel pamięci podręcznej, nie odczyt spoza drzewa.
 Na Windows `doc_stat` to samo `lstat` (bez przejścia po katalogach); ochrona dróg pośrednich jest tam zawężona jak w `doc_open`.
 - **Ryzyko rezydualne** (czytnik ich nie obejmuje):
   - hard link do pliku spoza projektu jest zwykłym plikiem bez dowiązania. Nie jest wykrywany (nie sprawdzamy `st_nlink`, bo git

@@ -141,7 +141,7 @@ class RunRecordParity(Case):
     def test_a_record_over_the_limit_is_empty(self):
         self.assertEqual(self.read(b'{"a": "' + b'x' * (4 * 1024 * 1024) + b'"}'), {})
 
-    def test_a_record_that_is_not_utf8_or_not_an_object_is_empty(self):
+    def test_a_record_that_is_not_utf8_is_empty(self):
         self.assertEqual(self.read(b'{"a": "\xff"}'), {})
 
     def test_a_record_that_is_not_an_object_is_empty(self):
@@ -166,6 +166,21 @@ class DoctorFindings(Case):
     def test_control_a_package_without_a_reporter_leaves_the_finding(self):
         self.put(self.package, '{}')
         self.assertTrue(self.missing())
+
+    @LINKS
+    def test_an_angular_json_that_is_a_link_is_skipped_and_nothing_is_judged(self):
+        self.angular.unlink()
+        self.put(self.outside / 'secret', '{"reporters": ["junit"]}')
+        self.angular.symlink_to(self.outside / 'secret')
+        self.assertEqual(test_gate.doctor_findings(self.root), [])   # a link is no `angular.json`: no project to judge (a link whose content is read would give the same list: it pins the skip)
+
+    @LINKS
+    def test_an_angular_json_swapped_for_a_link_in_the_window_ends_the_check_without_an_error(self):
+        self.put(self.outside / 'secret', '{"reporters": ["junit"]}')
+        with self.window(self.angular, self.link_to_outside(self.angular)) as fired:
+            found = test_gate.doctor_findings(self.root)
+        self.assertTrue(fired)
+        self.assertEqual(found, [])
 
     @LINKS
     def test_a_package_that_is_a_link_is_skipped(self):
@@ -315,7 +330,7 @@ class ChangeOfAPlanStatus(Case):
             with self.assertRaises(history.HistoryError) as caught:
                 self.change()
         self.assertTrue(fired)
-        self.assertIn(caught.exception.code, ('planGone', 'shaMismatch'))
+        self.assertEqual(caught.exception.code, 'planGone')
         self.assertEqual((self.outside / 'secret').read_text(encoding='utf-8'), PLAN)
 
     def test_a_plan_deleted_in_the_window_is_gone(self):
