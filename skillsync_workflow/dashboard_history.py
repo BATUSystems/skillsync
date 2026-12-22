@@ -18,7 +18,8 @@ from typing import NamedTuple
 from . import doc_open, plan_docs
 from . import protocol_tokens as tokens
 from . import status as status_core
-from .common import WriteRefused, append_line, cut_whole, redact
+from .common import WriteRefused, append_line, cut_whole, decode_text, redact
+from .doctext import read_inside
 from .locks import FileLock, LockTimeout, LockUnavailable
 
 ACTIONS = ('archive', 'unarchive', 'abandon')
@@ -114,8 +115,11 @@ def change_status(root, rel, action, sha, tab, via=None, by=None, guard=None) ->
 def _locked_change(root, rel, action, sha, tab, via, by, guard):
     try:
         path = status_core._doc_file(root, rel, 'plans')
-        raw = path.read_bytes()
-        mtime = path.stat().st_mtime
+        with doc_open.open_doc(root, path) as doc:   # the file that is read is the file that was opened: no link put in place after `_doc_file` is read
+            raw = doc.read(status_core.MAX_PLAN_BYTES + 1)
+            mtime = doc.info.st_mtime
+        if len(raw) > status_core.MAX_PLAN_BYTES:
+            raise ValueError('plan over the limit')
     except (OSError, ValueError, UnicodeDecodeError):
         raise HistoryError(404, 'planGone') from None
     if not isinstance(sha, str) or status_core.git_blob_sha(raw) != sha:
@@ -187,8 +191,8 @@ def _git_stamp(root: Path, paths) -> tuple:
     common = git
     try:
         if git.is_file():   # a worktree: `gitdir: <path>`, its common directory in `commondir`
-            git = Path(git.parent, git.read_text(encoding='utf-8').partition(':')[2].strip())
-            common = Path(git, (git / 'commondir').read_text(encoding='utf-8').strip())
+            git = Path(git.parent, decode_text(read_inside(git.parent, git, 4096)).partition(':')[2].strip())   # no link on the way (`doc_open`)
+            common = Path(git, decode_text(read_inside(git, git / 'commondir', 4096)).strip())
     except (OSError, ValueError):
         pass
     watched = (git / 'HEAD', git / 'index', git / 'logs' / 'HEAD', common / 'packed-refs', common / 'worktrees')
