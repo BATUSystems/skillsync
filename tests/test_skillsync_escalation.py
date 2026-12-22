@@ -612,6 +612,19 @@ class EscalateCommandTests(EscalateFixture):
         self.assertTrue(self.log_lines()[-1].endswith('eskalacja: S1 próba 4 (k-one) -> stop'))
         self.assertNotIn(';', self.log_lines()[-1])
 
+    def test_note_in_the_language_of_the_project(self):
+        self.manifest['language'] = 'en'
+        self.enable([{'after': 2, 'effort': 'low'}])
+        self.fails('S1', 2)
+        self.escalate('S1', '--note')
+        self.assertEqual(self.log_lines()[-1][len('- HH:MM '):], 'escalation: S1 attempt 3 (no key) -> effort=low')
+        self.fails('S2', 1, 'k-one')
+        self.escalate('S2', '--note')
+        self.assertEqual(self.log_lines()[-1][len('- HH:MM '):], 'escalation: S2 attempt 2 (k-one) -> no change')
+        self.fails('S1', 1)
+        self.escalate('S1', '--note')
+        self.assertEqual(self.log_lines()[-1][len('- HH:MM '):], 'escalation: S1 attempt 4 (no key) -> stop')
+
     def test_every_call_with_note_adds_one_more_line(self):
         self.enable()
         self.fails('S1', 2)

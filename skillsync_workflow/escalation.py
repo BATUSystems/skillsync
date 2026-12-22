@@ -145,11 +145,13 @@ def is_stop(rules, failures, closed_pass, role=None, cause_key=None):
     return not closed_pass and failures >= stop_after(rules, role, cause_key)
 
 
-def _note_line(step, failures, cause_key, rule, stop):
+def _note_line(lang, step, failures, cause_key, rule, stop):
+    """The `--note` line in the language of the project (catalog keys `escalation.*`): `eskalacja: <step> próba <n> (<key>) -> <action>`."""
+    from . import i18n
     if stop:   # no `;`: the status page splits a line into segments at `;`
         action = 'stop'
     elif rule is None:
-        action = 'bez zmiany'
+        action = i18n.t(lang, 'escalation.noChange')
     else:
         parts = []
         if rule['model'] is not None:
@@ -157,8 +159,8 @@ def _note_line(step, failures, cause_key, rule, stop):
         if rule['effort'] is not None:
             parts.append(f"effort={rule['effort']}")
         action = ' '.join(parts)
-    text = f"eskalacja: {step} pr\u00f3ba {failures + 1} ({cause_key or 'bez klucza'}) -> {action}"
-    return text
+    head = i18n.t(lang, 'escalation.note', step=step, attempt=failures + 1, cause=cause_key or i18n.t(lang, 'escalation.noKey'))
+    return f'{head} -> {action}'   # the arrow stays out of the catalog: its values carry no `<` or `>`
 
 
 def cmd_escalate(args):
@@ -190,7 +192,9 @@ def cmd_escalate(args):
                   rule=index, stop=stop, noted=False)
     if note_path is not None:
         from . import plan_fresh
-        note = runs._note_text(_note_line(step, counts['failures'], counts['cause_key'], rule, stop))
+        from .i18n import resolve_language
+        lang = resolve_language(manifest)[0]   # the project's `language`, `pl` by default (no warning here: `doctor` reports a bad value)
+        note = runs._note_text(_note_line(lang, step, counts['failures'], counts['cause_key'], rule, stop))
         try:
             result['noted'], warnings = plan_fresh.append_note(note_path, note, step, counts['last_status'])
         except ValueError as error:
