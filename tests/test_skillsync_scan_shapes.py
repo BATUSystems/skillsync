@@ -57,6 +57,23 @@ class OneList(unittest.TestCase):
         self.assertEqual(retro._TOKEN.sub('[REDACTED]', LANGUAGE_CODE), LANGUAGE_CODE)
 
 
+class Boundaries(unittest.TestCase):
+    def test_a_slack_token_with_an_underscore_is_still_a_shape(self):
+        token = 'xox' + 'b-' + BODY[:6] + '_' + BODY[6:]
+        self.assertTrue(has_token_shape(token))
+        self.assertTrue(prototype_finds(f'x {token} y'))
+
+    def test_the_aws_shapes_have_no_boundary_and_retro_takes_both_prefixes(self):
+        key = 'AK' + 'IA' + AWS
+        self.assertTrue(has_token_shape('Q' + key + 'Z'))
+        self.assertEqual(retro._TOKEN.sub('[REDACTED]', 'id ' + 'AS' + 'IA' + AWS + ' end'), 'id [REDACTED] end')
+
+    def test_has_token_shape_itself_finds_what_feedback_finds_through_the_list(self):
+        for name, token in SHAPES.items():
+            with self.subTest(shape=name):
+                self.assertTrue(has_token_shape(f'x {token} y', loose=True))
+
+
 class NothingIsLost(unittest.TestCase):
     """The hits the scan of the outgoing feedback had without a left boundary and with its own minimum lengths (20 / 15)."""
 

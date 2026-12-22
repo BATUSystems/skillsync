@@ -215,7 +215,7 @@ TOKEN_SHAPES = (
     (('ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'), re.compile(_LEFT + r'gh[pousr]_[A-Za-z0-9_-]{8,}')),
     (('github_pat_',), re.compile(_LEFT + r'github_pat_[A-Za-z0-9_-]{8,}')),
     (('glpat-',), re.compile(_LEFT + r'glpat-[A-Za-z0-9_-]{8,}')),
-    (('xoxa-', 'xoxb-', 'xoxp-', 'xoxr-', 'xoxs-'), re.compile(_LEFT + r'xox[abprs]-[A-Za-z0-9-]{8,}')),
+    (('xoxa-', 'xoxb-', 'xoxp-', 'xoxr-', 'xoxs-'), re.compile(_LEFT + r'xox[abprs]-[A-Za-z0-9_-]{8,}')),
     (('sk-ant-', 'sk-proj-', 'sk-svcacct-'), re.compile(_LEFT + r'sk-(?:ant|proj|svcacct)-[A-Za-z0-9_-]{8,}')),
     (('sk-',), re.compile(_LEFT + r'sk-[A-Za-z0-9]{20,}')),
     (('k_live_', 'k_test_'), re.compile(_LEFT + r'[spr]k_(?:live|test)_[A-Za-z0-9]{8,}')),

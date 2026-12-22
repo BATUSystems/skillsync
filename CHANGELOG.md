@@ -23,10 +23,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   bare `sk-` with 20+ alphanumerics, Stripe, `AKIA`/`ASIA`, `AIza`, `npm_`, JWT, Slack webhook), and a whole private key block from its header to
   `-----END` (without it up to 64 KiB). Characters that hide a key or a value are read without them: the Cf format characters plus the invisible ones
   outside Cf (U+034F, Hangul fillers, variation selectors, tag characters). A new key `redact.env` of the machine config lists variables whose values
-  are always masked (8+ characters, case-insensitive); a wrong value stops `link`, `instructions`, `push` and `retro --all` with a fixed message, while
+  are always masked (8+ characters, case-insensitive); a wrong value stops `link`, `instructions`, `pull`, `push` and `watch` without a path, and `retro --all`, with a fixed message (exit 2), while
   `redact` itself never raises on it. On Windows the variable names are read from the process environment block (`GetEnvironmentStringsW`), so
-  `githubPat` is a secret there as it is elsewhere. The scans of `feedback`, `retro` and `prototype question` read the same list of shapes (a bare
-  `sk-` followed by `-` or `_`, such as a language code, is no longer a shape).
+  `githubPat` is a secret there as it is elsewhere. The scans of `feedback` and `prototype question` read the same list of shapes, the scan of `retro` its list of prefixes (a bare
+  `sk-` followed by `-` or `_`, such as a language code, is no longer a shape; the minimum after a prefix is 8 characters, so `feedback send` also refuses
+  shorter tokens and ones with `_` or `-` inside than before).
 
 ### Changed
 
