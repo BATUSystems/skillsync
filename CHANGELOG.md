@@ -18,7 +18,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Added
 
-- **Manifest key `workflow.escalation` and the read-only command `skillsync escalate` (CORE-2110-ESCALATE).** An opt-in list of rules in the project manifest tells the orchestrator which `model` and `effort` to use for the next sub-agent call of a step that failed again, by the number of failed attempts, optionally narrowed by `role` and `cause_key`. `skillsync escalate <path> --run <run-id> --step <step>` reads the records of the run and prints the rule that applies and whether the step should stop; with `--note` it appends one line to `checkpoints.md`. Without the key nothing changes. `doctor` reports an invalid key as an error, and `escalate` then returns BLOCKED (exit 2). The command starts no sub-agent. See docs/manifest.md and docs/cli.md.
+- **Manifest key `workflow.escalation` and the read-only command `skillsync escalate` (CORE-2110-ESCALATE).** An opt-in list of rules in the project manifest tells the orchestrator which `model` and `effort` to use for the next sub-agent call of a step that failed again, by the number of failed attempts, optionally narrowed by `role` and `cause_key`. `skillsync escalate <path> --run <run-id> --step <step>` reads the records of the run and prints the rule that applies and whether the step should stop; with `--note` it appends one line to `checkpoints.md`. Without the key nothing changes. `doctor` reports an invalid key as an error (a `model` must match `[A-Za-z0-9._:/[]-]{1,100}`), and `escalate` then returns BLOCKED (exit 2); a `--note` line that is not written (a link, a UTF-16 file, a write error) is BLOCKED too. The command starts no sub-agent. See docs/manifest.md and docs/cli.md.
 
 ### Changed
 
