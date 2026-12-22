@@ -146,9 +146,6 @@ class ImportBudgetTests(unittest.TestCase):
         self.assertEqual(sorted(known - found), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 HEADER_PROBE = r'''
 import json, sys
@@ -196,3 +193,7 @@ class PlanHeaderWithoutCockpitTests(unittest.TestCase):
     def test_the_first_run_line_wins_over_a_later_przebieg(self):
         _, _, (_title, fields) = parsed_headers("lean")["parsed"]
         self.assertEqual(fields["przebieg"], "A")
+
+
+if __name__ == "__main__":
+    unittest.main()

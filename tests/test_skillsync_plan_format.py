@@ -659,7 +659,7 @@ class SharedSources(unittest.TestCase):
 
         Liczy się każda część ścieżki modułu (`from .dashboard.core import X`, `import skillsync_workflow.dashboard.http`), nie tylko pierwsza."""
         tree = ast.parse((ROOT / 'skillsync_workflow' / 'plan_format.py').read_text(encoding='utf-8'))
-        for node in tree.body:
+        for node in _module_level(tree.body):
             if isinstance(node, ast.ImportFrom):
                 modules = [node.module or ''] + [f'{node.module}.{alias.name}' if node.module else alias.name for alias in node.names]
             elif isinstance(node, ast.Import):
@@ -668,6 +668,30 @@ class SharedSources(unittest.TestCase):
                 continue
             parts = {part for module in modules for part in module.split('.')}
             self.assertFalse(parts & {'status', 'dashboard', 'quality', 'dashboard_http'}, modules)
+
+
+
+def _module_level(body):
+    """The statements run at import: the module body and every `if`/`try`/`with`/loop block in it, not the bodies of functions and classes."""
+    for node in body:
+        yield node
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        for field in ('body', 'orelse', 'finalbody'):
+            yield from _module_level(getattr(node, field, None) or [])
+        for handler in getattr(node, 'handlers', None) or []:
+            yield from _module_level(handler.body)
+        for case in getattr(node, 'cases', None) or []:
+            yield from _module_level(case.body)
+
+
+class ModuleLevelWalkTests(unittest.TestCase):
+    def test_imports_in_try_and_if_are_module_level_but_not_in_functions(self):
+        tree = ast.parse('try:\n    import a\nexcept ImportError:\n    import b\nif X:\n    from c import d\nelse:\n    import e\n'
+                         'with f:\n    import g\ndef h():\n    import i\nclass J:\n    import k\n')
+        names = [alias.name for node in _module_level(tree.body) if isinstance(node, (ast.Import, ast.ImportFrom))
+                 for alias in node.names]
+        self.assertEqual(names, ['a', 'b', 'd', 'e', 'g'])
 
 
 if __name__ == '__main__':
