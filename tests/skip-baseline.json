@@ -431,6 +431,10 @@
    {
     "id": "test_skillsync_redact_windows.TheRealBlock.test_the_block_holds_what_os_environ_holds",
     "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_an_empty_variable_leaves_the_block_after_a_restore_and_is_not_compared",
+    "category": "windows-only"
    }
   ],
   "linux/copy": [
@@ -737,6 +741,10 @@
    {
     "id": "test_skillsync_redact_windows.TheRealBlock.test_the_block_holds_what_os_environ_holds",
     "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_an_empty_variable_leaves_the_block_after_a_restore_and_is_not_compared",
+    "category": "windows-only"
    }
   ],
   "ubuntu-latest/symlink": [
@@ -1034,6 +1042,10 @@
    },
    {
     "id": "test_skillsync_redact_windows.TheRealBlock.test_the_block_holds_what_os_environ_holds",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_an_empty_variable_leaves_the_block_after_a_restore_and_is_not_compared",
     "category": "windows-only"
    }
   ],
@@ -1340,6 +1352,10 @@
    },
    {
     "id": "test_skillsync_redact_windows.TheRealBlock.test_the_block_holds_what_os_environ_holds",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_an_empty_variable_leaves_the_block_after_a_restore_and_is_not_compared",
     "category": "windows-only"
    }
   ],
@@ -4416,6 +4432,10 @@
     "category": "windows-only"
    },
    {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_an_empty_variable_leaves_the_block_after_a_restore_and_is_not_compared",
+    "category": "windows-only"
+   },
+   {
     "id": "test_skillsync_identity_team.NameConstraintsAtVerification.test_an_expired_certificate_is_rejected",
     "category": "no-x509-validity-dates"
    },
@@ -4903,6 +4923,10 @@
    },
    {
     "id": "test_skillsync_redact_windows.TheRealBlock.test_the_block_holds_what_os_environ_holds",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_an_empty_variable_leaves_the_block_after_a_restore_and_is_not_compared",
     "category": "windows-only"
    },
    {
@@ -5436,6 +5460,10 @@
     "category": "windows-only"
    },
    {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_an_empty_variable_leaves_the_block_after_a_restore_and_is_not_compared",
+    "category": "windows-only"
+   },
+   {
     "id": "test_skillsync_identity_team.NameConstraintsAtVerification.test_an_expired_certificate_is_rejected",
     "category": "no-x509-validity-dates"
    },
@@ -5963,6 +5991,10 @@
    },
    {
     "id": "test_skillsync_redact_windows.TheRealBlock.test_the_block_holds_what_os_environ_holds",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_redact_windows.TheRealBlock.test_an_empty_variable_leaves_the_block_after_a_restore_and_is_not_compared",
     "category": "windows-only"
    },
    {
