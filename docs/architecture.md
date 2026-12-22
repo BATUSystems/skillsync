@@ -75,8 +75,8 @@ Zainstalowany pakiet zawiera wyłącznie `skillsync_workflow`; `skillsync-ctl` i
 
 Generator nie zawiera treści organizacji. Wiedzę dostarczają warstwy, a generator je składa.
 
-Osobno w `rust/` leży opcjonalny, pusty moduł natywny `skillsync_native`; generator go nie importuje i działa bez niego
-([rozwój](development.md#moduł-natywny-rust)).
+Osobno w `rust/` leży opcjonalny moduł natywny `skillsync_native` (sito linii skanera wycieków); `skillsync_workflow/linesieve.py`
+importuje go leniwie, a bez niego skaner daje ten sam wynik w Pythonie ([rozwój](development.md#moduł-natywny-rust)).
 
 ## 2. Składanie warstw
 

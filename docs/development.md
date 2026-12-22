@@ -17,7 +17,7 @@ Zasady udziału zewnętrznego (zgłoszenia, `leakcheck` przed PR): [CONTRIBUTING
 | `tools/claude-eval/` | opakowanie `plugin eval` Claude Code dla skilli biblioteki i przypadki eval (`evals/`), patrz „Eval zachowania skilli” |
 | `tools/d28/` | narzędzie pomocnicze do porównywania plików (podobieństwo rezydualne po odjęciu źródeł kontraktu), uruchamiane ręcznie |
 | `scripts/` | skrypty kontrolne i pomocnicze CI oraz wydań (`check_skips.py`, `check_release.py`, `check_wheel.py`, `check_core_en.py`, `merge_modules.py`, `ci_plan.py`, `ci_shards.py`, `platform_sensitive.py`, `smoke.sh`/`smoke.ps1`, `windows_shim_check.py`, generatory `sync_renderer_defaults.py`, `sync_proto_i18n.py` i `sync_proto_locks.py`, `record_loads.py`); `import_graph.py` i jego mapa pakietów `packages.yaml` (patrz „Granice pakietów”) |
-| `rust/` | opcjonalny moduł natywny `skillsync_native` (PyO3, maturin): osobny pakiet, pusty, produkt go nie importuje; patrz „Moduł natywny (`rust/`)” |
+| `rust/` | opcjonalny moduł natywny `skillsync_native` (PyO3, maturin): osobny pakiet z sitem linii skanera wycieków; produkt importuje go leniwie i działa bez niego; patrz „Moduł natywny (`rust/`)” |
 | `library/` | warstwa `core`: skille, role, instrukcje i workflow rdzenia |
 | `layers/core-en/` | warstwa tłumaczenia `core-en` (angielskie przekłady biblioteki), patrz „Tłumaczenie biblioteki” |
 | `docs/` | dokumentacja użytkownika (ta strona i pozostałe) |
@@ -57,6 +57,7 @@ w wersji z `rust/pyproject.toml`, tu w osobnym venv. Blok dla bash (Linux, macOS
 cd rust
 rustup toolchain install                       # wersja z rust-toolchain.toml
 cargo fmt --check && cargo clippy --locked -- -D warnings
+PYO3_PYTHON=python3 cargo test --locked             # testy jednostkowe Rust (nie biegną w CI)
 python3 -m venv /tmp/maturin && /tmp/maturin/bin/pip install maturin==1.16.0
 /tmp/maturin/bin/maturin build --release --locked -i python3 --out dist
 python3 -m venv /tmp/native && /tmp/native/bin/pip install dist/*.whl
@@ -97,8 +98,9 @@ sita (`tests/test_skillsync_native_sieve.py`, `tests/test_skillsync_linesieve*.p
 `tests/test_skillsync_leakcheck_text.py`); tagi `v*` uruchamiają go zawsze, bo GitHub nie
 liczy filtrów ścieżek dla tagów. Joby:
 
-- `wheel (<system>)`: format i lint (`cargo fmt --check`, `cargo clippy -D warnings`), `cargo test`, koło (`maturin build`),
-  instalacja w czystym venv i `import skillsync_native`; koło jest artefaktem `rust-wheel-<system>`;
+- `wheel (<system>)`: format i lint (`cargo fmt --check`, `cargo clippy -D warnings`), koło (`maturin build`),
+  instalacja w czystym venv i `import skillsync_native`; koło jest artefaktem `rust-wheel-<system>`. Testy jednostkowe Rust
+  (`cargo test`) w CI nie biegną: uruchamia się je lokalnie (blok wyżej), zachowanie sita sprawdzają testy Pythona z kołem;
 - `differential (<system>, Python <wersja>)`: to samo koło obok produktu, testy sita z `SKILLSYNC_NATIVE=1` (`test_skillsync_native_sieve`,
   `test_skillsync_linesieve`, `test_skillsync_linesieve_native`), trzy systemy i Python 3.11 oraz 3.13; **zero pominiętych testów**
   jest warunkiem zaliczenia (kontrola w osobnej linii kroku, a `tests/test_skillsync_native_scaffold.py` pilnuje, żeby nie zniknęła);
@@ -606,10 +608,8 @@ Wymuszenie przeglądu całego zestawu w PR (poziom `release`): etykieta `ci:full
 (zob. „Zestaw modułów przy scalaniu”): nie widzi importów dynamicznych ani poleceń znanych tylko z nazwy; to, co przepuści, łapie bieg `full` po scaleniu do `main` i nocny.
 Lokalna próba decyzji: `python3 scripts/ci_plan.py --event pull_request --head-ref x --changed docs/cli.md` (bez gita), z gitem: `--base <sha> --head HEAD`. Podział na shardy: `python3 scripts/ci_shards.py --shards 4 --check`.
 
-Workflow `rust-wheel` (`.github/workflows/rust-wheel.yml`) buduje koło modułu natywnego na `ubuntu-latest`, `windows-latest`
-i `macos-latest`: przypięty toolchain, `cargo fmt` i `clippy`, `maturin build`, import tego samego koła na Pythonie 3.11 i 3.13,
-koło jako artefakt na 7 dni. Uruchamia się przy zmianie `rust/**` albo własnego pliku (PR, push do `main`) i na tagu `v*`
-(tagi nie przechodzą przez filtr ścieżek). Nie publikuje, nie dokłada plików do wydania, ma tylko `contents: read` i **nie
+Workflow `rust-wheel` (`.github/workflows/rust-wheel.yml`) buduje i sprawdza koło modułu natywnego na trzech systemach (joby, `paths`
+i warunki opisuje „CI modułu (workflow `rust-wheel`)”). Nie publikuje, nie dokłada plików do wydania, ma tylko `contents: read` i **nie
 jest wymaganym checkiem**, więc jego czerwony wynik nie blokuje scalenia: trzeba go przeczytać. Sam push gałęzi roboczej go
 nie uruchamia. W `ci` zmiana w `rust/` daje poziom `release` (ścieżka spoza analizy modułów).
 

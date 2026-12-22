@@ -154,8 +154,16 @@ class WheelIdentityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='sieve-identity-') as tmp:
             with mock.patch.dict('os.environ', {ENV: '1'}):
                 scanner = leakguard.prepare(target=None, identity_files=[write_identity(tmp)]).scanner()
-                literals = scanner._sieve()._spec   # the native spec object: built, so the identity literals were accepted
-        self.assertIsNotNone(literals)
+                given = []
+                real = linesieve.LineSieve.create.__func__
+                with mock.patch.object(linesieve.LineSieve, 'create', classmethod(lambda cls, literals, environ=None: given.append(literals) or real(cls, literals, environ))):
+                    sieve = scanner._sieve()
+                identity = scanner.matcher.sieve_literals()
+        # the identities give their own literals, the sieve gets them on top of the rules, and the wheel builds a spec from the whole set
+        self.assertTrue(identity)
+        self.assertEqual(len(given), 1)
+        self.assertLessEqual(set(identity), given[0])
+        self.assertIsNotNone(sieve._spec)
 
 
 @NEEDS_NATIVE
@@ -169,7 +177,8 @@ class WheelCliModesTests(unittest.TestCase):
         self.root = Path(self.tmp.name) / 'repo'
         self.root.mkdir()
         self.identity = write_identity(self.tmp.name)
-        self.env = {**__import__('os').environ, 'GIT_CONFIG_GLOBAL': __import__('os').devnull, 'GIT_CONFIG_NOSYSTEM': '1',
+        # no GIT_* of the caller (a hook sets GIT_DIR, GIT_INDEX_FILE): git must work on the temporary repository only
+        self.env = {**{k: v for k, v in __import__('os').environ.items() if not k.startswith('GIT_')}, 'GIT_CONFIG_GLOBAL': __import__('os').devnull, 'GIT_CONFIG_NOSYSTEM': '1',
                     'GIT_AUTHOR_NAME': 'Test', 'GIT_AUTHOR_EMAIL': 'test' + AT + 'example.test', 'GIT_COMMITTER_NAME': 'Test',
                     'GIT_COMMITTER_EMAIL': 'test' + AT + 'example.test'}
         self.git('init', '-q', '-b', 'main')

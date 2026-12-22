@@ -1,8 +1,8 @@
-"""The native module scaffold (`rust/`): nothing depends on it, and its workflow only builds a wheel.
+"""The native module (`rust/`): one product importer (`skillsync_workflow/linesieve.py`, lazily, with a Python fallback), pinned
+versions, and a workflow that builds and checks the wheel without publishing it.
 
 Static checks, no Rust and no wheel needed. `problems_*` functions return a list of errors; the mutation tests show that
-the main checks can fail. The import check does not follow a module name passed through a variable. When the product starts
-to use the module, the import check changes together with the Python fallback.
+the main checks can fail. The import check does not follow a module name passed through a variable.
 """
 import ast
 import copy
@@ -46,8 +46,11 @@ REQUIRED = {
     'differential': ('pip install "${wheels[0]}"', 'unittest -v tests.test_skillsync_native_sieve tests.test_skillsync_linesieve ',
                      'tests.test_skillsync_linesieve_native', 'skipped|\\(skipped=', 'exit 1',
                      # the suites of the leak scanner with the wheel and without it, compared (R1 S6 review M1)
-                     'tests.test_skillsync_leakguard_differential tests.test_skillsync_leakguard tests.test_skillsync_leakguard_cli',
-                     'tests.test_skillsync_leakcheck_text', 'SKILLSYNC_NATIVE=1 "$PY" -m unittest -v $suites',
+                     'suites="tests.test_skillsync_leakguard_differential tests.test_skillsync_leakguard tests.test_skillsync_leakguard_cli'
+                     ' tests.test_skillsync_leakguard_reader tests.test_skillsync_leakguard_smoke tests.test_skillsync_leakcheck_text"',
+                     '| tee "$RUNNER_TEMP/guard-1.log"', '| tee "$RUNNER_TEMP/guard-0.log"',
+                     '"$RUNNER_TEMP/guard-1.log" || true; } | sort > "$RUNNER_TEMP/guard-skips-1.txt"',
+                     '"$RUNNER_TEMP/guard-0.log" || true; } | sort > "$RUNNER_TEMP/guard-skips-0.txt"', 'SKILLSYNC_NATIVE=1 "$PY" -m unittest -v $suites',
                      'SKILLSYNC_NATIVE=0 "$PY" -m unittest -v $suites', 'diff -u "$RUNNER_TEMP/guard-skips-0.txt" "$RUNNER_TEMP/guard-skips-1.txt"'),
     'checksums': ('hashlib.sha256', "newline='\\n'", "assert lines, 'no wheel'"),
 }
@@ -199,7 +202,7 @@ def load_workflow():
     return yaml.safe_load(text), text
 
 
-class NothingDependsOnTheModuleTests(unittest.TestCase):
+class OneLazyImporterTests(unittest.TestCase):
     def test_no_source_imports_the_native_module(self):
         files = list(python_sources())
         names = {path.relative_to(ROOT).as_posix() for path in files}

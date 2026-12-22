@@ -86,7 +86,6 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `quality` → `dashboard.identity` (`doctor` reads the owner identity on use). `_MOVED_TO` in `skillsync_workflow/__init__.py` maps an old name
   to the full new one, and `scripts/merge_modules.py` counts a change of the former `dashboard.py` as a change of `dashboard.core` (`BECAME_PACKAGE`).
   `py_compile` in CI and in the documented checks covers `skillsync_workflow/dashboard/*.py`.
-
 - **`cargo test` runs: ignored tests are skipped tests.** `skillsync test-run` now counts the `I ignored` of every `test result:` line of `cargo test` as skipped,
   on every path (adapter, no adapter, `--format lines`). A run with `#[ignore]` tests and exit code 0 therefore ends `BLOCKED`
   ("Skipped tests require explicit disposition") unless `--allow-skips` is given; before, those tests were not counted and the run passed.
