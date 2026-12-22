@@ -286,5 +286,51 @@ class ChangeOfAPlanStatus(Case):
         self.assertEqual(caught.exception.code, 'planGone')
 
 
+class WorktreeGitdir(Case):
+    """C6: the checkouts the milestone watcher stats come from `worktrees/<id>/gitdir` of the common directory; a `gitdir` that is a link names none."""
+
+    def setUp(self):
+        super().setUp()
+        import test_skillsync_milestone_page as mp
+        self.mp = mp
+        self.source = mp.project(self.tmp)
+        self.git('init', '-q', '-b', 'main')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'demo')
+        self.side = self.tmp / 'side'
+        self.git('worktree', 'add', '-q', '-b', 'side', str(self.side))
+        entries = sorted((self.source / '.git' / 'worktrees').iterdir())
+        self.gitdir = entries[0] / 'gitdir'
+
+    def git(self, *args):
+        import subprocess
+        subprocess.run(['git', '-c', 'commit.gpgsign=false', *args], cwd=self.source, check=True, capture_output=True, env=self.mp.GIT_ENV, timeout=60)
+
+    def checkouts(self):
+        board = dashboard_http.Board(self.source, prototype_port=1)
+        board._ms_watch = None
+        return [Path(path) for path, _ in board._milestone_watch()[1]]
+
+    def test_control_a_regular_gitdir_names_the_checkout(self):
+        self.assertIn(self.side, self.checkouts())
+
+    @LINKS
+    def test_a_gitdir_that_is_a_link_names_no_checkout(self):
+        self.put(self.outside / 'secret', str(self.outside / 'co' / '.git') + '\n')
+        self.gitdir.unlink()
+        self.gitdir.symlink_to(self.outside / 'secret')
+        found = self.checkouts()
+        self.assertNotIn(self.outside / 'co', found)
+        self.assertNotIn(self.side, found)
+
+    @LINKS
+    def test_a_gitdir_put_in_place_as_a_link_in_the_window_names_no_checkout(self):
+        self.put(self.outside / 'secret', str(self.outside / 'co' / '.git') + '\n')
+        with self.window(self.gitdir, self.link_to_outside(self.gitdir)) as fired:
+            found = self.checkouts()
+        self.assertTrue(fired)
+        self.assertNotIn(self.outside / 'co', found)
+
+
 if __name__ == '__main__':
     unittest.main()
