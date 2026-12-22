@@ -193,6 +193,10 @@ EXCEPTIONS = [
     # readers of documents written by people, in Polish or in English
     *_entries(_W + 'checkpoint_log.py', '<module>', 'within', 'document-parser', 'regex of the checkpoint, plan or spec lines',
               'w\\s+toku\\s*:?', '\\s+(?:i|oraz)\\s+'),
+    *_entries(_W + 'backlog.py', '<module>', 'within', 'document-parser', 'regex of the checkpoint lines (the waiting segment)',
+              '(?:czeka|waiting)\\s*:'),
+    *_entries(_W + 'backlog.py', '<module>', 'exact', 'document-parser', 'value a person writes in a checkpoint (the "nothing" of the waiting segment, as in dashboard.py)',
+              'nic', 'brak', 'nie'),
     *_entries(_W + 'dashboard.py', '<module>', 'within', 'document-parser', 'regex of the checkpoint, plan or spec lines',
               '(?:czeka|waiting)\\s*:', '(?:trwa|running|ongoing)',
               '(?:kto|who)\\s*:', '(?:czeka\\s+na|waiting\\s+for)', '(?:Pytania otwarte|Open questions)', 'przyj[eę]te|assumed',
