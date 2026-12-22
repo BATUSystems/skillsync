@@ -40,7 +40,7 @@ def bind_free(factory, free_port, attempts=5):
 
 def state_files(env):
     """State files of the servers started with `env` (the directory `dashboard_token.state_dir()` resolves to under that environment)."""
-    from skillsync_workflow import dashboard_token
+    from skillsync_workflow.dashboard import token as dashboard_token
     with mock.patch.dict(os.environ, env):
         directory = dashboard_token.state_dir()
     return sorted(directory.glob("*.json")) if directory.is_dir() else []
@@ -71,7 +71,7 @@ def own_state(env, proc, port, root=None, started=None, windows=None, before=Non
     the start of our process (`started`, an aware `datetime` taken before `Popen`; one second of slack for the whole seconds of the file).
     `before` (`state_snapshot` taken before `Popen`) rules out a file that is still the one it was before the start: the killed predecessor of
     the same root and port leaves exactly such a file (SV1)."""
-    from skillsync_workflow import dashboard_token
+    from skillsync_workflow.dashboard import token as dashboard_token
     windows = (os.name == "nt") if windows is None else windows
     for path in state_files(env):
         try:

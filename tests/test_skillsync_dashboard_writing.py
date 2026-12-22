@@ -17,7 +17,8 @@ import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import descend  # noqa: E402
-from skillsync_workflow import dashboard, prototype_server  # noqa: E402
+from skillsync_workflow import prototype_server  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 
 NOW = 1_800_000_000_000
 MARK = {'since': NOW - 600_000, 'expiresAt': NOW + 900_000, 'renewedAt': NOW}
@@ -229,7 +230,7 @@ class BuildStatus(unittest.TestCase):
 
 class Watcher(unittest.TestCase):
     def setUp(self):
-        from skillsync_workflow import dashboard_http as srv
+        from skillsync_workflow.dashboard import http as srv
         self.temp = tempfile.TemporaryDirectory(prefix='skillsync-dashboard-writing-')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)

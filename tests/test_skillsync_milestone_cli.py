@@ -26,7 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layers_helpers import home_env  # noqa: E402
 from time_scale import scaled  # noqa: E402
 from tmp_paths import descend  # noqa: E402
-from skillsync_workflow import dashboard, milestone_check as mc, milestone_cli, milestones as ms, status  # noqa: E402
+from skillsync_workflow import milestone_check as mc, milestone_cli, milestones as ms, status  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 from skillsync_workflow.common import redact  # noqa: E402
 import test_skillsync_milestone_check as base  # noqa: E402
 

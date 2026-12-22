@@ -29,7 +29,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-from skillsync_workflow import common, dashboard, dashboard_attach, dashboard_detach, dashboard_http, dashboard_token  # noqa: E402
+from skillsync_workflow import common  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard, attach as dashboard_attach, detach as dashboard_detach, http as dashboard_http, token as dashboard_token
 from skillsync_workflow import project_context, prototype, status  # noqa: E402
 from skillsync_workflow.security import winacl  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402

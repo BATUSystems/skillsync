@@ -70,7 +70,7 @@ HEAD_NEXT = "fff0000aaa1111"
 
 PAGE_LAUNCHER = '''import sys
 sys.path.insert(0, {root!r})
-from skillsync_workflow import dashboard_ports
+from skillsync_workflow.dashboard import ports as dashboard_ports
 dashboard_ports.DEFAULT_READ_PORT = int(sys.argv.pop(1))
 from skillsync_workflow.cli import run
 run()

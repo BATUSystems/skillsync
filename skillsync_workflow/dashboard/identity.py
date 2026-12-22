@@ -56,11 +56,11 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import i18n, machine_config
-from . import prototype_server as proto_engine
-from .locks import FileLock, LockTimeout, LockUnavailable, retry_transient
-from .oserrors import describe
-from .security import winacl
+from .. import i18n, machine_config
+from .. import prototype_server as proto_engine
+from ..locks import FileLock, LockTimeout, LockUnavailable, retry_transient
+from ..oserrors import describe
+from ..security import winacl
 
 SCHEMA = 1                      # the schema of the JSON reports of the CLI
 FILE_VERSION = 1                # the field `v` of the pairings file
@@ -434,7 +434,7 @@ class IdentityStore(object):
         state = self.state()
         if state.status != 'paired':
             return {}
-        from . import dashboard_sessions   # only `show` and the status page count them
+        from . import sessions as dashboard_sessions   # only `show` and the status page count them
         files = dashboard_sessions.IdentitySessionFiles(self.sessions_path)
         counts = {item.id: 0 for item in state.pairings}
         problem = files.problem()
@@ -823,6 +823,12 @@ def _running_pages():
     return _pairable_servers(prune=False)
 
 
+def identity_findings(language):
+    """The owner identity lines of `skillsync doctor` (`doctor_findings`); `quality.doctor` imports this module on use (the `compat`
+    entry of `scripts/packages.yaml`). Moved from `dashboard` in M3."""
+    return doctor_findings(language)
+
+
 def doctor_findings(lang, store=None, servers=None):
     """`[(level, path, reason)]` of `skillsync doctor`: the lines of `mode_notes` for this machine and, where the identity is on, what each
     running status page says in its state file: it does not hold [::1], it gives no identity, or it listens beyond the loopback. Nothing
@@ -837,7 +843,7 @@ def doctor_findings(lang, store=None, servers=None):
     findings = [(level, path, i18n.t(lang, key, **params)) for level, key, params in notes]
     if not notes or not store.state().usable:
         return findings
-    from .dashboard_ports import is_loopback_bind
+    from .ports import is_loopback_bind
     for item in (servers or _running_pages)():
         port = item['port']
         if item.get('identityIpv6') is False:
@@ -950,7 +956,7 @@ def probe_identity_host(address, port, timeout=PROBE_TIMEOUT):
 def _pairable_servers(port=None, prune=True):
     """The running status pages of this version on this machine that carry the session routes (never a read socket, never an earlier
     version), by port."""
-    from . import dashboard_token   # only this command needs it
+    from . import token as dashboard_token   # only this command needs it
     found = dashboard_token._collect(lambda _name, record: record.get('schema') == dashboard_token.SCHEMA_TABS, port, None, prune)
     return sorted((item for item in found if not item['legacy'] and item['role'] in ('page', 'both', 'approve')
                    and isinstance(item.get('serverId'), str) and _SERVER_RE.fullmatch(item['serverId'])),
@@ -999,7 +1005,7 @@ def pair_report(port=None, stdin=None, store=None, probe=None, servers=None):
         where = ' on port %d' % port if port is not None else ''
         return _blocked('no-dashboard', 'no status page of this version runs%s; start `skillsync dashboard serve <project>` first' % where,
                         directory)
-    from .dashboard_ports import DEFAULT_READ_PORT
+    from .ports import DEFAULT_READ_PORT
     target = next((item for item in found if item['port'] == DEFAULT_READ_PORT), found[0])
     number, server_id = target['port'], target['serverId']
     kind, answered = probe('127.0.0.1', number)

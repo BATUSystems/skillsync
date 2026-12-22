@@ -16,7 +16,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from skillsync_workflow import dashboard, i18n, plan_format, plan_phases, protocol_tokens  # noqa: E402
+from skillsync_workflow import i18n, plan_format, plan_phases, protocol_tokens  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 
 POLISH = re.compile('[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]')
 PREFIX = 'plan.format.'

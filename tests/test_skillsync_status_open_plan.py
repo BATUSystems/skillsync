@@ -22,7 +22,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from skillsync_workflow import common, dashboard, status  # noqa: E402
+from skillsync_workflow import common, plan_docs, status  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 from skillsync_workflow.testing import test_gate  # noqa: E402
 from layers_helpers import needs_os_symlinks  # noqa: E402
 from tests.test_skillsync_dispatch import write_skill  # noqa: E402
@@ -299,7 +300,7 @@ class ActStepsNeedNoCockpit(unittest.TestCase):
     def test_a_finished_plan_is_judged_without_loading_the_dashboard_module(self):
         code = ('import sys; from skillsync_workflow import status; '
                 "done = status.finished_work('## Progress\\n- [x] F1 akt I: spec\\n- [x] F2 code\\n'); "
-                "print(done, 'skillsync_workflow.dashboard' in sys.modules)")
+                "print(done, 'skillsync_workflow.dashboard.core' in sys.modules)")
         result = subprocess.run([sys.executable, '-c', code], cwd=str(CLI.parent), capture_output=True, text=True, timeout=60)
         self.assertEqual((result.returncode, result.stdout.split()), (0, ['True', 'False']), result.stderr)
 
@@ -478,7 +479,7 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
         for number in range(3):
             self.write(f'docs/plans/2026-01-0{number + 2}-p.md', f'# Plan {number}\n\nStatus: draft\n')
             self.write(f'docs/specs/2026-01-0{number + 2}-s.md', f'# Spec {number}\n\nStatus: draft\n')
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0), mock.patch.dict(dashboard._DOC_CACHE, clear=True), \
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 0), mock.patch.dict(dashboard._DOC_CACHE, clear=True), \
                 mock.patch.dict(dashboard._PLAN_CACHE, clear=True), mock.patch.dict(dashboard._SPEC_CACHE, clear=True), self.counted_reads() as spy:
             for call in (1, 2):
                 self.assertEqual(self.show()[0], 0)
@@ -521,7 +522,7 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
     def test_the_kept_row_of_a_document_follows_a_change_of_the_environment(self):
         later = '-'.join(('value', 'set', 'while', 'the', 'server', 'runs'))
         self.write('docs/plans/2026-01-02-y.md', f'# Plan {later}\n\nStatus: draft\n')
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0), mock.patch.dict(dashboard._DOC_CACHE, clear=True):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 0), mock.patch.dict(dashboard._DOC_CACHE, clear=True):
             self.assertEqual(self.show()[0], 0)   # a `show` earlier in the same process leaves no scope behind
             before = dashboard.doc_item(self.root, 'docs/plans/2026-01-02-y.md')
             self.assertIn(later, before['title'])
@@ -547,7 +548,7 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
                                   if (isinstance(node, ast.Name) and node.id == 'secrets_scope')
                                   or (isinstance(node, ast.Attribute) and node.attr == 'secrets_scope'))
         self.assertEqual(aliases, [])
-        self.assertEqual(sorted(opened), [('dashboard.py', '_cmd_show'), ('dashboard.py', '_cmd_tests'), ('status.py', '_cmd_status')])
+        self.assertEqual(sorted(opened), [('dashboard/core.py', '_cmd_show'), ('dashboard/core.py', '_cmd_tests'), ('status.py', '_cmd_status')])
 
 class OnlyTheKernelReadsTheEnvironmentSecrets(unittest.TestCase):
     def test_every_other_module_takes_them_from_masking_secrets(self):

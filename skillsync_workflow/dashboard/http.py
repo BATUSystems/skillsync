@@ -46,29 +46,30 @@ from urllib.parse import parse_qs, urlparse
 
 import yaml
 
-from . import __version__
-from . import dashboard as engine
-from . import dashboard_history
-from . import dashboard_listen
-from . import dashboard_ports as ports
-from . import dashboard_sessions
-from . import dashboard_tests
-from . import dashboard_worktrees
-from . import doc_open
-from . import feedback
-from . import dashboard_token
-from . import i18n
-from . import oserrors
-from .testing import test_events
-from . import stopsignal
-from . import status as status_core
-from .common import (WriteRefused, address_spans, emit, file_lines, is_html_field, read_project, redact,
-                     visible_html_text)
-from .project_context import load_layer_project
-from .layers import LAYER_FILE, LayerError, load_machine_config
-from .layers import config_path as layer_config_path
-from . import prototype_server as proto_engine
-from .prototype_server import LingeringCloseMixin, PrototypeServerError, SessionRoutesMixin
+from .. import __version__
+from . import core as engine
+from .. import dashboard_history
+from .. import dashboard_listen
+from . import ports
+from ..netaddr import lan_addresses  # noqa: F401 (moved in M3; `dashboard_token` and the tests use this name)
+from . import sessions as dashboard_sessions
+from . import tests as dashboard_tests
+from .. import dashboard_worktrees
+from .. import doc_open
+from .. import feedback
+from . import token as dashboard_token
+from .. import i18n
+from .. import oserrors
+from ..testing import test_events
+from .. import stopsignal
+from .. import status as status_core
+from ..common import (WriteRefused, address_spans, emit, file_lines, is_html_field, read_project, redact,
+                      visible_html_text)
+from ..project_context import load_layer_project
+from ..layers import LAYER_FILE, LayerError, load_machine_config
+from ..layers import config_path as layer_config_path
+from .. import prototype_server as proto_engine
+from ..prototype_server import LingeringCloseMixin, PrototypeServerError, SessionRoutesMixin
 
 HEADER_RE = engine.HEADER_RE
 is_allowed_rel = engine.is_allowed_rel
@@ -205,7 +206,6 @@ _HTML_FIELD_GROUP = ("html", "moreHtml", "moreLines")
 
 def _html_source(key: str) -> str:
     return "text" if key in _HTML_FIELD_GROUP else key[:-len("Html")]
-
 
 
 class _Allowlist(HTMLParser):
@@ -1142,8 +1142,8 @@ class Board:
             return cached[1], cached[2]
         source, checkouts = None, []
         try:
-            from . import milestone_source as msrc
-            from . import milestones as ms
+            from .. import milestone_source as msrc
+            from .. import milestones as ms
             try:
                 source = Path(msrc.detect_source(self.root))
             except msrc.Undetectable:
@@ -1183,9 +1183,9 @@ class Board:
         source, checkouts = self._milestone_watch()
         if source is None:
             return []
-        from . import milestone_source as msrc
-        from . import milestone_tracker as mt
-        from . import milestones as ms
+        from .. import milestone_source as msrc
+        from .. import milestone_tracker as mt
+        from .. import milestones as ms
         join = os.path.join
         top = os.fspath(source)
         paths = [join(top, *ms.RELEASES_PATH.split("/")), join(top, *mt.CACHE_PATH.split("/")), join(top, *MANIFEST.split("/"))]
@@ -2327,7 +2327,6 @@ def _mask_addresses(text: str) -> str:
     return "".join(pieces) + text[done:] if pieces else text
 
 
-
 def _shows_html(rendered: str, source: object, clean) -> bool:
     """May a reader without a session get this rendered HTML? Only as it is, and only when `clean` changes nothing: neither the whole source
     it was rendered from (so no address or path in a link target, a title or an id) nor the text the HTML shows. Nothing is ever substituted
@@ -2490,7 +2489,7 @@ def _tab_prototypes(app, board: "Board", writable: bool = True) -> tuple[str, bo
     """`(directory of the prototypes, may its sources be written)` of the working copy of one tab; the rule of `prototype serve`: a restore
     needs a git working copy. A manifest that cannot be read is 404. A tab whose prototypes are not the ones the origin of the prototypes
     shows is 409 `prototypes_not_served`: nobody could have looked at what the action would change (until the page can show them)."""
-    from . import prototype as proto_cli
+    from .. import prototype as proto_cli
     try:
         found = os.path.realpath(proto_cli._settings(board.root, board.manifest())["root"])
     except (proto_cli.PrototypeError, LayerError, OSError, ValueError, yaml.YAMLError) as error:
@@ -2757,7 +2756,6 @@ def plan_status_request(board: "Board", tab_id: str, body: dict, guard, via: dic
     _bump_history()   # a read within the TTL must see the new status and sha (after the audit failure too: the change was made)
     board.check_once()   # the tab's page sees the change (SSE `change`)
     return 200, {"ok": True, **result}
-
 
 
 class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
@@ -4077,21 +4075,6 @@ class Server(ThreadingHTTPServer):
         self.server_port = port
 
 
-def lan_addresses() -> list[str]:
-    """IPv4 addresses of this machine to print (no packet is sent: connect() on UDP only picks a route)."""
-    found: list[str] = []
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-            probe.connect(("192.0.2.1", 9))  # TEST-NET-1, nothing is sent
-            found.append(probe.getsockname()[0])
-    except OSError:
-        pass
-    for ip in sorted(ports.host_addresses()):   # bounded: a resolver that blocks must not delay the start or the stop (SIGTERM)
-        if ":" not in ip and not ip.startswith("127.") and ip not in found:
-            found.append(ip)
-    return found or ["<this-machine-address>"]
-
-
 def port_problem(port: int) -> str | None:
     if port in FORBIDDEN_PORTS or not PORT_MIN <= port <= PORT_MAX:
         return f"Port {port} is outside the allowed range {PORT_MIN}–{PORT_MAX} (forbidden: 4444–4448, 9222, 9333)."
@@ -4292,7 +4275,7 @@ def _tab_prototype_port(path) -> int | None:
     has no prototype to probe."""
     try:
         manifest = read_project(path)[1]
-        from .prototype import resolve_prototype_settings  # lazy: the prototype module is large
+        from ..prototype import resolve_prototype_settings  # lazy: the prototype module is large
         settings = resolve_prototype_settings((manifest or {}).get("prototype"), path)
     except (OSError, ValueError, TypeError, yaml.YAMLError):
         return None
@@ -4306,7 +4289,7 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
     as off). One app for every socket of the server. Its sessions last (`dashboard_sessions`: on disk beside the users file, no expiry, one
     identifier per project); with `--single-origin` they are the in-memory sessions of the engine. A missing users file or prototype directory is no error here (anonymous read works
     without accounts); a refused configuration (no list of proxies for `--trust-proxy`, a damaged or duplicated users file) raises `ValueError`."""
-    from . import prototype as proto_cli   # the command module imports this one lazily; here too, at the moment of use
+    from .. import prototype as proto_cli   # the command module imports this one lazily; here too, at the moment of use
     repo = Path(root).resolve()
     single = bool(getattr(args, "single_origin", False))
     if single:
@@ -4618,7 +4601,7 @@ def _prototype_port(args, manifest, root=".") -> int:
         if isinstance(flag, bool) or not 1024 <= flag <= 65535:
             raise ValueError(f"--prototype-port {flag}: give a port 1024–65535.")
         return flag
-    from .prototype import resolve_prototype_settings  # lazy: the prototype module is large
+    from ..prototype import resolve_prototype_settings  # lazy: the prototype module is large
     settings = resolve_prototype_settings((manifest or {}).get("prototype"), root)
     port_errors = [error for error in settings["errors"] if error.startswith("prototype.port")]
     if port_errors:

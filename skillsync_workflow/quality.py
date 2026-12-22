@@ -1670,8 +1670,8 @@ def doctor(root, manifest, library):
         finding('warning', plan_path, reason)
     # the owner identity (CORE-NOPASS K7): only where its store exists beside the machine config; `identity` is a heavy import
     if os.path.lexists(os.path.join(os.path.dirname(os.path.abspath(machine_path)), 'identity')):
-        from . import dashboard   # `identity` belongs to the dashboard package: no new upward edge
-        for level, path, reason in dashboard.identity_findings(language):
+        from .dashboard import identity   # lazy: the one `compat` edge of the package map, quality -> identity (CORE-2110-M3 Q6)
+        for level, path, reason in identity.identity_findings(language):
             finding(level, path, reason)
     return {'status': 'FAIL' if any(f['level'] == 'error' for f in findings) else 'PASS', 'findings': findings, 'budgets': sizes, 'knowledge': knowledge_report}
 
@@ -1836,8 +1836,8 @@ def readiness(root, manifest, library, files, plan=None, risk=None):
         status_warning = unknown_status_warning(text)
         if status_warning:
             gate_warnings.append(status_warning)
-        from . import dashboard as dashboard_module   # lazy, like prototype above
-        step_gaps = dashboard_module.plan_step_gaps(text)
+        from . import plan_text   # lazy, like prototype above
+        step_gaps = plan_text.plan_step_gaps(text)
         if step_gaps:
             shown = '; '.join(item['fragment'] for item in step_gaps[:3]) + (f'; and {len(step_gaps) - 3} more' if len(step_gaps) > 3 else '')
             gate_warnings.append(f'{len(step_gaps)} step line(s) have no recognised step id: {shown}; {" / ".join(list(dict.fromkeys(item["hint"] for item in step_gaps))[:2])}')

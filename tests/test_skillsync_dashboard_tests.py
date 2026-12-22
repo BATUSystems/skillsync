@@ -15,8 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layers_helpers import guard_real_state, home_env  # noqa: E402
 from package_sources import package_files, relative_name  # noqa: E402
 
-from skillsync_workflow import dashboard as engine  # noqa: E402
-from skillsync_workflow import dashboard_tests as dt  # noqa: E402
+from skillsync_workflow.dashboard import core as engine  # noqa: E402
+from skillsync_workflow.dashboard import tests as dt  # noqa: E402
 from skillsync_workflow.testing import test_events as ev  # noqa: E402
 from skillsync_workflow.common import redact  # noqa: E402
 
@@ -330,7 +330,7 @@ class CacheBudget(Base):
 
 class Watching(Base):
     def test_a_new_event_changes_the_signature_of_the_page(self):
-        from skillsync_workflow import dashboard_http as srv
+        from skillsync_workflow.dashboard import http as srv
         (self.root / '.github').mkdir()
         (self.root / '.github/.skillsync.yaml').write_text('schema: 1\n', encoding='utf-8')
         (self.root / '.skillsync/runs/R1').mkdir(parents=True)
@@ -462,7 +462,7 @@ class Boundary(unittest.TestCase):
 
     def test_only_the_expected_modules_know_the_event_files(self):
         users = {relative_name(p) for p in package_files() if relative_name(p) not in ('testing/test_events.py', '__init__.py') and ('test_events' in p.read_text(encoding='utf-8') or "'tests'" in p.read_text(encoding='utf-8') and 'EVENTS_DIR' in p.read_text(encoding='utf-8'))}
-        self.assertLessEqual(users, {'dashboard.py', 'dashboard_http.py', 'dashboard_tests.py', 'testing/test_gate.py', 'testing/test_run.py'}, users)
+        self.assertLessEqual(users, {'dashboard/core.py', 'dashboard/http.py', 'dashboard/tests.py', 'testing/test_gate.py', 'testing/test_run.py'}, users)
 
     def test_show_keeps_the_boundary_end_to_end(self):
         """`dashboard show` of a real project: the secret of the plan is masked, the one in a test message is not (mask off)."""
@@ -685,7 +685,7 @@ class Cli(Base):
         (self.root / '.skillsync/runs/R1/checkpoints.md').write_text(f'- 10:00 w toku: F1.1 z `kodem` token={secret()}\n', encoding='utf-8')
 
     def test_show_html_adds_the_rendered_fields_of_the_page(self):
-        from skillsync_workflow import dashboard_http as srv
+        from skillsync_workflow.dashboard import http as srv
         self.html_project()
         self.env['DEPLOY_TOKEN'] = secret()
         plain = self.cli('show', self.root, '--json')

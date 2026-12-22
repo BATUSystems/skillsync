@@ -22,6 +22,7 @@ from .delivery_mode import delivery_info
 from . import boundary, oserrors
 from . import i18n
 from . import plan_format
+from .plan_text import STATUS_TEXT_MAX, _STATUS, _STATUS_WINDOW_READ, _status_fields, status_word  # noqa: F401 (moved in M3; the readers of this module use these names)
 from . import protocol_tokens as tokens
 from . import plan_closure
 from .layers import add_layer_argument
@@ -35,17 +36,6 @@ SPEC_STATUSES = ('draft', 'approved', 'implemented', 'superseded')
 MAX_PLANS = 200
 MAX_DOCS = 200
 MAX_PLAN_BYTES = 512 * 1024
-# Tolerates older plan styles: `**Status:** done`, `Status: **done**`, `Status: `done``, `- Status:`, `> Status:`,
-# YAML front matter `status: done`. Group 1 = raw value line (for statusText), group 2 = first word.
-_STATUS = re.compile(r'^(?:[-*>][ \t]+)?(?:\*\*|__)?status(?:\*\*|__)?[ \t]*:[ \t]*(?:(?:\*\*|__)[ \t]*)?'   # one run of spaces, never two side by side
-                     r'(?P<raw>[`*_]*(?P<word>in[ \t_-]+progress\b|[A-Za-z_]+)[^\n]*)', re.MULTILINE | re.IGNORECASE)
-STATUS_TEXT_MAX = 80
-
-
-def status_word(match):
-    """The status word of a `_STATUS` match, lower case, as the plan statuses spell it: `in progress` and `in-progress` are `in_progress`."""
-    return re.sub(r'[ \t-]+', '_', match.group('word').lower())
-_STATUS_WINDOW_READ = 8192   # characters masked before the 4000-character window of `_status_fields` is cut (a secret on the cut is whole in this span)
 _TITLE = re.compile(r'^#\s+(\S(?:.*\S)?|[^\n])', re.MULTILINE)   # linear; a title of spaces only stays one space
 _STEP = re.compile(r'^\s*-\s\[([ xX])\]\s+\S', re.MULTILINE)
 # A checkbox line of the `## Progress` section of an `approved` plan (`finished_work`): every list marker, also in a quote; matched per line.
@@ -114,16 +104,6 @@ def finished_work(text):
 def _message(error, limit):
     """Text of an error for a report: masked as a whole first, then whitespace is collapsed and the text cut."""
     return ' '.join(redact(oserrors.describe(error, paths=True)).split())[:limit]
-
-
-def _status_fields(text, allowed, mask=redact):
-    """Return (status, statusText) from the first status line; a word outside `allowed` gives `unknown`. `mask`: `redact`, or the same
-    masking with the secrets of the environment read once (a caller with many texts)."""
-    window = mask(text[:_STATUS_WINDOW_READ])[:4000]   # masked BEFORE the window is cut and before the markers are stripped (a secret that holds `*` or a backtick)
-    match = _STATUS.search(window)
-    status = status_word(match) if match else 'unknown'
-    status_text = re.sub(r'[`*]', '', match.group('raw')).strip()[:STATUS_TEXT_MAX] if match else None
-    return status if status in allowed else 'unknown', mask(status_text) if status_text else None
 
 
 def unknown_status_warning(text):
@@ -697,8 +677,8 @@ def _settle_review_gaps(root, rows):
     current = None
     if pending:
         try:
-            from . import dashboard
-            chosen = dashboard.choose_plan(dashboard.list_plans(Path(root)))
+            from . import plan_docs
+            chosen = plan_docs.choose_plan(plan_docs.list_plans(Path(root)))
             current = chosen['path'] if chosen else None
         except Exception:   # noqa: BLE001 - an optional remark never breaks `status`
             current = None
@@ -1683,7 +1663,7 @@ def plan_state_for_run(root, run_id):
 
 def _head_sha(root):
     """HEAD of the project repository read from `.git` (no git process); ValueError without a readable HEAD."""
-    from .dashboard import read_git  # lazy: dashboard imports this module
+    from .gitread import read_git   # on use: only `approve` without --sha reads HEAD
     head = read_git(root).get('headFull')
     if not head or not _APPROVAL_SHA.match(head):
         raise ValueError('No --sha and no readable HEAD of a git repository in the project')

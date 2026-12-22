@@ -2,6 +2,7 @@
 
 The injection point is after `resolve_doc` and before the file is opened: a plan that is deleted, replaced by a link, by a FIFO or by another regular file
 exactly there must neither raise nor show anything from outside the project."""
+import contextlib
 import json
 import os
 import shutil
@@ -15,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-from skillsync_workflow import dashboard, doc_open, status  # noqa: E402
+from skillsync_workflow import doc_open, plan_docs, status  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 from skillsync_workflow.testing import test_gate  # noqa: E402
 import test_skillsync_dashboard_server as kit  # noqa: E402
 from layers_helpers import needs_os_symlinks  # noqa: E402
@@ -172,7 +174,7 @@ class TheStatus(Case):
             rows = real(root, resolve)
             self.delete(self.plan)
             return rows
-        with mock.patch.object(dashboard, 'list_plans', listing):
+        with mock.patch.object(dashboard, 'list_plans', listing), mock.patch.object(plan_docs, 'list_plans', listing):
             report = self.status()
         self.assertNotEqual((report['plan'] or {}).get('path'), kit.PLAN)
 
@@ -183,7 +185,11 @@ class TheStatus(Case):
             rows = real(root, resolve)
             change()
             return rows
-        return mock.patch.object(dashboard, 'list_plans', listing)
+        @contextlib.contextmanager
+        def patched():   # M3: `plan_docs` reads its own name
+            with mock.patch.object(dashboard, 'list_plans', listing), mock.patch.object(plan_docs, 'list_plans', listing):
+                yield
+        return patched()
 
     def test_a_requested_plan_that_cannot_be_read_is_an_unknown_plan(self):
         with self.after_the_list(lambda: self.delete(self.plan)):
@@ -262,7 +268,7 @@ class TheStatus(Case):
         def failing(*args):
             raise RuntimeError('boom')
         with mock.patch.object(doc_open, 'open_doc', lambda *args: seen.append(real(*args)) or seen[-1]), \
-                mock.patch.object(dashboard, 'list_specs', failing):
+                mock.patch.object(dashboard, 'list_specs', failing), mock.patch.object(plan_docs, 'list_specs', failing):
             with self.assertRaises(RuntimeError):
                 self.status()
         self.assertTrue(seen and all(doc.closed for doc in seen))
@@ -282,7 +288,7 @@ class TheStatus(Case):
             rows = real(root, resolve)
             self.link(self.plan)
             return rows
-        with mock.patch.object(dashboard, 'list_plans', listing):
+        with mock.patch.object(dashboard, 'list_plans', listing), mock.patch.object(plan_docs, 'list_plans', listing):
             report = self.status()
         self.assertNotIn(CANARY, self.shown(report))
         self.assertNotIn(status.git_blob_sha(self.outside.read_bytes()), self.shown(report))
@@ -346,7 +352,7 @@ class TheCacheKeepsOnlyAStat(Case):
         def specs(root, resolve=None):
             states.append([doc.closed for doc in seen])
             return real_specs(root, resolve)
-        with mock.patch.object(doc_open, 'open_doc', lambda *args: seen.append(real(*args)) or seen[-1]), mock.patch.object(dashboard, 'list_specs', specs):
+        with mock.patch.object(doc_open, 'open_doc', lambda *args: seen.append(real(*args)) or seen[-1]), mock.patch.object(dashboard, 'list_specs', specs), mock.patch.object(plan_docs, 'list_specs', specs):
             self.status()
         self.assertTrue(states and states[0] and all(states[0]), states)
 

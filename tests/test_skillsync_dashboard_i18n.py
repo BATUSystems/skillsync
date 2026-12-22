@@ -14,8 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 from layers_helpers import guard_real_state  # noqa: E402
-from skillsync_workflow import dashboard, i18n, status  # noqa: E402
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
+from skillsync_workflow import i18n, status  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
 from tests.test_skillsync_dashboard_server import HttpCase  # noqa: E402
 
 POLISH = re.compile('[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]')
@@ -444,7 +445,8 @@ class StatusKeywordsAndTexts(ProjectCase):
 
 
 class CatalogUse(unittest.TestCase):
-    SOURCES = ('dashboard.py', 'dashboard_attach.py', 'dashboard_detach.py', 'dashboard_http.py', 'dashboard_ports.py', 'dashboard_token.py', 'language_cli.py', 'status.py')   # kontrakt U-3a: dashboard_ports czyta katalog
+    SOURCES = ('dashboard/core.py', 'dashboard/attach.py', 'dashboard/detach.py', 'dashboard/http.py', 'dashboard/ports.py', 'dashboard/token.py', 'language_cli.py', 'status.py',
+               'plan_text.py', 'waiting.py')   # kontrakt U-3a: dashboard_ports czyta katalog; plan_text i waiting: kod przeniesiony z dashboard w M3
 
     @staticmethod
     def used():

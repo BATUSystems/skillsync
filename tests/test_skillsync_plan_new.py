@@ -23,7 +23,8 @@ from tmp_paths import child, descend  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from skillsync_workflow import dashboard, plan_format, status as status_core  # noqa: E402
+from skillsync_workflow import plan_format, status as status_core  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 
 TEMPLATES = ROOT / 'skillsync_workflow' / 'data'
 LIBRARY = ROOT / 'library'

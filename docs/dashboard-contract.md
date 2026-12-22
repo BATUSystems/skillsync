@@ -299,8 +299,8 @@ wartości `czeka:` wskazuje adresata (role: `acceptor`, `developer`, `expert`, `
 Tokeny w drugim języku, też czytane przez parser (poza checkpointem):
 
 - plan: `Verdict:` (jak `Werdykt:`); sekcje `## Result` (jak `## Wynik`) i `## Summary for humans` (jak `## Streszczenie dla człowieka`); krok `Acceptance` w `## Progress` (jak `Odbiór`); nagłówki `Prototype:` i `Handoff:` (jak `Prototyp:`, `Oddanie:`);
-- status w nagłówku planu lub speca (`statusText`): `czeka na <słowo zgody>` albo `waiting for <słowo zgody>` daje pozycję czekania na zgodę, gdy status to `draft`, `approved` albo `in_progress` i zgoda nie jest jeszcze dana (`dashboard.py`, `STATUS_WAIT_RE`);
-- plan szkicowy (akt I, „GO implement” jeszcze nie): `szkic` albo `sketch` w tekście planu, `czeka na spec` albo `waiting for spec` (podciągi tekstu planu, `dashboard.py` przy `sketch`);
+- status w nagłówku planu lub speca (`statusText`): `czeka na <słowo zgody>` albo `waiting for <słowo zgody>` daje pozycję czekania na zgodę, gdy status to `draft`, `approved` albo `in_progress` i zgoda nie jest jeszcze dana (`waiting.py`, `STATUS_WAIT_RE`);
+- plan szkicowy (akt I, „GO implement” jeszcze nie): `szkic` albo `sketch` w tekście planu, `czeka na spec` albo `waiting for spec` (podciągi tekstu planu, `dashboard/core.py` przy `sketch`);
 - gotowość przebiegu: `Date:` (jak `Data:`); `Readiness:` i `Plan-sha:` bez wariantu angielskiego (nazwy są wspólne);
 - decyzja retro: pozycja `what`, w której występują `TAK`/`YES` i `NIE`/`NO` (albo `P<n>`), dostaje akcję retro w obu językach.
 
@@ -570,7 +570,7 @@ bez dowiązań symbolicznych, `prototype.json` obok, plik do 2 MiB (serwer zapis
 
 ### `agents`
 
-Opcjonalne pole najwyższego poziomu (`show` i `GET /api/status`; obie drogi budują je jedną funkcją, `dashboard_tests.add_to_status`, więc są zgodne). Źródło: dziennik `.skillsync/runs/<run-id>/agents.jsonl`, który zapisują `skillsync agent-run` i `skillsync review-round` (jedna linia = jedno zdarzenie, UTF-8, tylko wartości z list zamkniętych, nic z treści sesji ani raportów). **Brak dziennika = brak pola** (`show` bez dziennika jest bajt w bajt taki jak przed wprowadzeniem pola); stary renderer ignoruje pole.
+Opcjonalne pole najwyższego poziomu (`show` i `GET /api/status`; obie drogi budują je jedną funkcją, `dashboard.tests.add_to_status`, więc są zgodne). Źródło: dziennik `.skillsync/runs/<run-id>/agents.jsonl`, który zapisują `skillsync agent-run` i `skillsync review-round` (jedna linia = jedno zdarzenie, UTF-8, tylko wartości z list zamkniętych, nic z treści sesji ani raportów). **Brak dziennika = brak pola** (`show` bez dziennika jest bajt w bajt taki jak przed wprowadzeniem pola); stary renderer ignoruje pole.
 
 Zdarzenia (`v: 1`): `start` (`agent` `a-<n>`, `role`, `kind`, `profile`, `step`, `round`, `eta`), `eta` (`agent`, `eta`: nowy termin, przesunięcie), `end` (`agent`, `result`, `report`); `t` to czas zdarzenia ISO 8601 ze strefą. `role` ∈ `reviewer`, `verifier`, `implementer`, `test-writer`, `test-runner`, `scribe`, `mechanic`, `explore`; `kind` ∈ `review`, `run`; `profile` (tylko `review`) ∈ `spec`, `plan`, `code`, `final`, `docs`, `prototype`, `retro`, `pre-implement`; `step` to id kroku (`[A-Za-z0-9._-]{1,32}`) albo null; `round` 1–99 albo null; `eta` to `HH:MM` albo null; `result` ∈ `PASS`, `FAIL`, `CHANGES_REQUIRED`, `BLOCKED`, `NOT_RUN`, `DONE`, `CONFIRMED`, `REFUTED`, `UNDETERMINED`, `ABORTED`. Linia uszkodzona albo z wartością spoza listy jest pomijana.
 
@@ -672,9 +672,9 @@ Przycisk „na górę” (haczyk `deps.scroll.toTop`, te same progi i histereza 
 
 Krok planu z testami ma w `progress.phases[].steps[]` opcjonalne `tests` (`{state, attempt, counts}`; pasek przy kroku i link do sekcji) i `test: true` dla kroku oznaczonego `[T]` (tytuł jest podawany bez znacznika). Stary renderer ignoruje oba pola.
 
-**Maska:** odpowiedź strony przechodzi przez jedną funkcję (`dashboard_tests.finalize_status`): wszystko jest maskowane, z wyjątkiem liści będących wynikiem testu (`id`, `name`, `group`, `msg`, nazwa grupy), które są surowe, dopóki w manifeście nie ma `tests.mask: true`. Dotyczy to obu gniazd, także gdy port odczytu jest widoczny w sieci lokalnej (zob. `docs/security.md`). Żądanie bez zalogowanej sesji dostaje przy wyłączonej masce `tests.publicRaw: true` (tylko `/api/status`), a renderer pokazuje wtedy w zakładce „Testy” ostrzeżenie, że wyniki są surowe.
+**Maska:** odpowiedź strony przechodzi przez jedną funkcję (`dashboard.tests.finalize_status`): wszystko jest maskowane, z wyjątkiem liści będących wynikiem testu (`id`, `name`, `group`, `msg`, nazwa grupy), które są surowe, dopóki w manifeście nie ma `tests.mask: true`. Dotyczy to obu gniazd, także gdy port odczytu jest widoczny w sieci lokalnej (zob. `docs/security.md`). Żądanie bez zalogowanej sesji dostaje przy wyłączonej masce `tests.publicRaw: true` (tylko `/api/status`), a renderer pokazuje wtedy w zakładce „Testy” ostrzeżenie, że wyniki są surowe.
 
-**Klucze dla czytelnika bez sesji (lista dozwolonych, fail closed).** Czytelnik bez sesji (także sesja, która musi zmienić hasło, i zawsze gniazdo odczytu) dostaje z `/api/status`, `/api/tabs` i `/api/history` tylko **klucze główne** wymienione niżej: odpowiedzi oraz każdego wiersza ich list zakładek i planów. Każdy inny klucz główny znika bez błędu. Zagnieżdżone klucze poniżej nie są filtrowane po nazwie (działają dla nich reguły treści z akapitów niżej), ale całe drzewo kluczy tych trzech odpowiedzi przypina test `tests/test_skillsync_unified_anonymous_keys.py` z listą w `tests/fixtures/unified-anonymous-keys.json`: nowy klucz na dowolnym poziomie oblewa test i wymaga decyzji, czy może wyjść bez logowania. Zalogowana sesja dostaje wszystko jak dotąd. Listy w kodzie: stałe `PUBLIC_*_KEYS` w `dashboard_http.py`.
+**Klucze dla czytelnika bez sesji (lista dozwolonych, fail closed).** Czytelnik bez sesji (także sesja, która musi zmienić hasło, i zawsze gniazdo odczytu) dostaje z `/api/status`, `/api/tabs` i `/api/history` tylko **klucze główne** wymienione niżej: odpowiedzi oraz każdego wiersza ich list zakładek i planów. Każdy inny klucz główny znika bez błędu. Zagnieżdżone klucze poniżej nie są filtrowane po nazwie (działają dla nich reguły treści z akapitów niżej), ale całe drzewo kluczy tych trzech odpowiedzi przypina test `tests/test_skillsync_unified_anonymous_keys.py` z listą w `tests/fixtures/unified-anonymous-keys.json`: nowy klucz na dowolnym poziomie oblewa test i wymaga decyzji, czy może wyjść bez logowania. Zalogowana sesja dostaje wszystko jak dotąd. Listy w kodzie: stałe `PUBLIC_*_KEYS` w `dashboard/http.py`.
 
 | Odpowiedź albo wiersz | Dozwolone klucze |
 |---|---|
@@ -737,7 +737,7 @@ Renderer pokazuje w akcie III rozwijaną sekcję „Czas pracy i czekania”: su
 
 ### `forecast`
 
-PROGNOZA, nie pomiar: ile jeszcze PRACY do końca kroków planu, jeśli nikt na nic nie będzie czekał. Czysta funkcja `timing` i `progress` (`dashboard_forecast.build_forecast`), bez czytania plików i zegara; jest w `show` i `GET /api/status` (nie w `dashboard metrics`, który nie ma `progress`). Osobne pole od `eta` (deklaracja agenta o końcu jednej operacji), które zostaje bez zmian.
+PROGNOZA, nie pomiar: ile jeszcze PRACY do końca kroków planu, jeśli nikt na nic nie będzie czekał. Czysta funkcja `timing` i `progress` (`dashboard.forecast.build_forecast`), bez czytania plików i zegara; jest w `show` i `GET /api/status` (nie w `dashboard metrics`, który nie ma `progress`). Osobne pole od `eta` (deklaracja agenta o końcu jednej operacji), które zostaje bez zmian.
 
 **Model (tempo przebiegu).** Odstępy między kolejnymi zakończeniami kroków (kroki z oboma znacznikami „w toku” i „zrobione”, w kolejności zakończenia; pierwszy odstęp od pierwszego „w toku”; odstęp dzielą po równo kroki zakończone w tym samym momencie, bo sesja często zgłasza kilka kroków jednym checkpointem), okna czekania wewnątrz odstępu odjęte (noc albo restart sesji BEZ markera `czeka:` wchodzi do próbki jako praca i zawyża tempo); odstęp, którego nie da się policzyć (okno bez końca przed jego końcem), jest pomijany. Wynik: `zostało kroków × kwartyl` (zakres) i `× mediana` (wartość środkowa), kwartyle metodą włączającą. Zakres kwartylowy nie jest gwarancją pokrycia (zob. wynik powtórki niżej). Tempo jest całego przebiegu, więc kroki równoległe są uwzględnione; rozmiaru kroku, zmiany tempa ani czekania na ludzi nie modelujemy. „Zostało kroków” = kroki planu bez `[x]` i bez zgłoszonych jako zrobione.
 
@@ -960,7 +960,7 @@ Fixtures: `tests/fixtures/dashboard/<przypadek>/expected-metrics.json` (przypadk
 ## Zgodność z `skillsync status`
 
 `skillsync status` (`skillsync_workflow/status.py`) jest wąskim, stabilnym raportem planów/przebiegów/zgód (`schema: 1`
-własnego kontraktu) i nie zależy od Kokpitu. Dashboard (`skillsync_workflow/dashboard.py`) używa jego funkcji tam, gdzie
+własnego kontraktu) i nie zależy od Kokpitu. Dashboard (`skillsync_workflow/dashboard/core.py`) używa jego funkcji tam, gdzie
 semantyka jest ta sama:
 
 | Funkcja `status.py` | Użycie w dashboardzie |
@@ -998,8 +998,8 @@ Różnice rozstrzygnięte świadomie:
 
 `skillsync dashboard serve <projekt> [--port N] | [--read-port N] [--approve-port M] [--read-bind A] [--approve-bind A] [--read-host H ...] [--approve-host H ...] [--trust-proxy --proxy-address ADR] [--allow-remote-approvals] [--allow-plain-login] [--local-only] [--secure-cookies] [--public-url URL] [--prototype-url URL]
 [--prototype-port N (domyślnie port strony plus 2)] [--single-origin] [--page-port N] [--host H] [--approve-host H ...] [--read-host H ...] [--no-approvals] [--plan <rel>]
-[--session-url https://…] [--poll SEK] [--verbose] [--layer id=ścieżka ...] [--standalone] [--all-tabs] [--json]` (moduł `skillsync_workflow/dashboard_http.py`, ładowany leniwie; tryb
-dwóch gniazd: `skillsync_workflow/dashboard_ports.py`) działa na pierwszym planie; Ctrl+C albo SIGTERM kończy go raportem
+[--session-url https://…] [--poll SEK] [--verbose] [--layer id=ścieżka ...] [--standalone] [--all-tabs] [--json]` (moduł `skillsync_workflow/dashboard/http.py`, ładowany leniwie; tryb
+dwóch gniazd: `skillsync_workflow/dashboard/ports.py`) działa na pierwszym planie; Ctrl+C albo SIGTERM kończy go raportem
 `{"status": "PASS", "url", "stopped": true}` (kod `0`; w trybie dwóch gniazd `{"status": "PASS", "stopped": true, "ports": {"read": N, "approve": M}}`, bez pól „read”/„approve” dla pustego gniazda).
 Odmowa startu = `BLOCKED` (kod `2`): port spoza 5100–5199 albo zakazany (4444–4448, 9222, 9333), brak manifestu, brak
 `skills/dashboard/assets/index.html` w aktywnych warstwach, `--session-url` inny niż https bez danych logowania, `--plan`
@@ -1039,7 +1039,7 @@ Klucze: `local_only: true|false` (`true`: oba gniazda na `127.0.0.1`; `false`: b
 manifest > config maszyny > domyślne; manifest może tylko ZAWĘŻAĆ (loopback albo `local_only: true`), szerszy adres w nim blokuje `serve`, a uszkodzony config maszyny blokuje `serve` także przy flagach pokrywających oba gniazda. Nieznany klucz: `doctor` ostrzega, `serve` BLOCKED z nazwą klucza. Zła wartość: błąd
 z nazwą klucza, nigdy z wartością. Dla tego ustawienia nie ma zmiennej środowiskowej: tylko config i manifest.
 
-**Port zajęty.** Przed bindem każde gniazdo jest sondowane połączeniem `connect` na loopback (`dashboard_ports.port_taken`)
+**Port zajęty.** Przed bindem każde gniazdo jest sondowane połączeniem `connect` na loopback (`dashboard.ports.port_taken`)
 na każdym systemie: gdy coś już przyjmuje połączenia na tym porcie, start kończy się `BLOCKED` (exit 2) z numerem portu,
 flagami do zmiany (`--read-port` / `--approve-port`) i właścicielem portu: projekt z plików stanu albo „inny proces”. Sonda
 jest potrzebna, bo na macOS/BSD (`SO_REUSEADDR`) i na Windows węższy adres może związać się obok cudzego `*:P`, a sam bind

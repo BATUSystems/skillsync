@@ -39,7 +39,7 @@ lessons:
   - path: walidator-planu-czyta-tym-co-strona-statusu.md
     title: "Walidator formatu planu musi czytać plan parserami Kokpitu: nagłówek po `## Progress` i `## Progress notes` ukrywają kroki"
     tags: [skillsync, plan, parser, dashboard, progress, validator, format]
-    paths: ['skillsync_workflow/plan_format.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/checkpoint_log.py', 'skillsync_workflow/plan_phases.py', 'library/skills/feature/references/plan-details.md', 'tests/test_skillsync_plan_format.py']
+    paths: ['skillsync_workflow/plan_format.py', 'skillsync_workflow/dashboard/core.py', 'skillsync_workflow/checkpoint_log.py', 'skillsync_workflow/plan_phases.py', 'library/skills/feature/references/plan-details.md', 'tests/test_skillsync_plan_format.py']
   - path: dowod-zamkniecia-w-gicie-nie-w-magazynie-lokalnym.md
     title: "Dowód potrzebny w innym checkoucie musi leżeć w gicie: magazyn .skillsync jest lokalny, a przykład linii w bloku kodu nie może udawać dowodu"
     tags: [skillsync, closure, plan, runs, git, multi-machine, parser, worktree]
@@ -127,7 +127,7 @@ lessons:
   - path: serwer-w-procesie-testow-oddaje-handlery-sygnalow.md
     title: Serwer w procesie testów oddaje handlery sygnałów
     tags: [skillsync, python, signals, tests, dashboard]
-    paths: ['skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_stop_signals.py', 'tests/test_skillsync_console_close.py']
+    paths: ['skillsync_workflow/dashboard/http.py', 'tests/test_skillsync_stop_signals.py', 'tests/test_skillsync_console_close.py']
   - path: duplicated-skill-expansion.md
     title: Rozwijanie skilli ma dwie implementacje
     tags: [skillsync, skills, expansion, tests]
@@ -167,7 +167,7 @@ lessons:
   - path: getpass-czyta-dev-tty-mimo-stdin.md
     title: "getpass czyta /dev/tty także przy stdin z rury: wymóg hasła z terminala trzeba sprawdzić przez stdin.isatty()"
     tags: [skillsync, python, getpass, tty, security, prototype, cli]
-    paths: ['skillsync_workflow/identity.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'tests/test_skillsync_prototype_accept.py']
+    paths: ['skillsync_workflow/dashboard/identity.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'tests/test_skillsync_prototype_accept.py']
   - path: btn-inline-flex-przeslania-hidden.md
     title: "Klasa .btn z display:inline-flex przesłania atrybut hidden: ukryty przycisk zostaje widoczny"
     tags: [prototype, css, browser, hidden, engine, buttons]
@@ -315,7 +315,7 @@ lessons:
   - path: stan-globalny-kluczowany-id-przecieka-miedzy-instancjami.md
     title: "Stan globalny procesu kluczowany id() przecieka na nową instancję pod tym samym adresem"
     tags: [skillsync, tests, unittest, isolation, dashboard, flaky]
-    paths: ['skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_dashboard_consent_session.py']
+    paths: ['skillsync_workflow/dashboard/http.py', 'tests/test_skillsync_dashboard_consent_session.py']
   - path: stan-globalny-miedzy-modulami-testow-rejestr-przy-imporcie.md
     title: "Stan globalny między modułami testów w jednym procesie: atrapa rejestrowana przy imporcie jest zielona punktowo, a czerwona w pełnym biegu"
     tags: [skillsync, tests, unittest, registry, isolation, test-adapters]
@@ -447,11 +447,11 @@ lessons:
   - path: referrer-policy-no-referrer-zeruje-origin-formularza.md
     title: "`no-referrer` na stronie z formularzem daje `Origin: null`; testy po HTTP z ręcznie wpisanym Origin tego nie zobaczą"
     tags: [skillsync, security, browser, testing, origin, referrer-policy, forms, handoff]
-    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_prototype_handoff.py', 'tests/test_skillsync_unified_e2e_handoff_page.py', 'tests/e2e/unified/**']
+    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard/http.py', 'tests/test_skillsync_prototype_handoff.py', 'tests/test_skillsync_unified_e2e_handoff_page.py', 'tests/e2e/unified/**']
   - path: linux-dwa-listen-so-reuseaddr-oba-odmowa.md
     title: "Linux: dwa gniazda z SO_REUSEADDR przechodzą bind(), a równoczesne listen() potrafi odmówić obu"
     tags: [skillsync, python, sockets, linux, concurrency, dashboard, prototype, tests, flaky]
-    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_listen_retry.py', 'tests/test_skillsync_dashboard_detach.py']
+    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard/http.py', 'tests/test_skillsync_listen_retry.py', 'tests/test_skillsync_dashboard_detach.py']
   - path: wyjatki-http-client-poza-oserror.md
     title: "Wyjątki `http.client` nie są `OSError` i mogą nieść treść odpowiedzi: zamknij je w sterowniku jednym wyjątkiem ze stałym komunikatem"
     tags: [skillsync, python, http, security, secrets, tracker, errors]
@@ -471,15 +471,19 @@ lessons:
   - path: sprawdzona-sciezka-nie-jest-sprawdzonym-odczytem.md
     title: "Sprawdzona ścieżka nie jest sprawdzonym odczytem: „sprawdź ścieżką, potem otwórz po ścieżce” to okno wyścigu, odczyt idzie z uchwytu otwartego bez podążania za linkiem"
     tags: [skillsync, dashboard, security, filesystem, race, symlink]
-    paths: ['skillsync_workflow/doc_open.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/testing/test_gate.py', 'tests/test_skillsync_doc_open.py', 'tests/test_skillsync_dashboard_safe_read.py', 'tests/test_skillsync_dashboard_safe_read_docs.py', 'tests/test_skillsync_dashboard_safe_read_http.py']
+    paths: ['skillsync_workflow/doc_open.py', 'skillsync_workflow/dashboard/core.py', 'skillsync_workflow/dashboard/http.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/testing/test_gate.py', 'tests/test_skillsync_doc_open.py', 'tests/test_skillsync_dashboard_safe_read.py', 'tests/test_skillsync_dashboard_safe_read_docs.py', 'tests/test_skillsync_dashboard_safe_read_http.py']
   - path: time-ns-w-nazwie-pliku-na-windows.md
     title: "time_ns() i PID w nazwie pliku nie dają unikalności: zegar Windows stoi przez kilka wywołań"
     tags: [skillsync, python, windows, time, files, o_excl]
-    paths: ['skillsync_workflow/dashboard_detach.py', 'tests/test_skillsync_dashboard_detach.py']
+    paths: ['skillsync_workflow/dashboard/detach.py', 'tests/test_skillsync_dashboard_detach.py']
   - path: przeniesienie-modulu-do-podpakietu-alias-i-slepe-narzedzia.md
     title: "Przenosiny modułu do podpakietu: płaski glob ślepnie, narzędzia statyczne nie widzą aliasu, a alias ładuje cel w find_spec"
     tags: [skillsync, python, imports, packages, refactor, tests, threads]
     paths: ['skillsync_workflow/__init__.py', 'skillsync_workflow/testing/**', 'scripts/packages.yaml', 'scripts/import_graph.py', 'scripts/merge_modules.py', 'tests/package_sources.py', 'tests/test_skillsync_testing_aliases.py']
+  - path: modul-staje-sie-pakietem-bez-aliasu-i-testy-czytajace-zrodla.md
+    title: "Moduł, którego nazwa staje się pakietem: bez aliasu, z `__getattr__`, nazwą lokalną i z testami czytającymi źródła po ścieżce"
+    tags: [skillsync, python, imports, packages, refactor, tests, mock, ci]
+    paths: ['skillsync_workflow/__init__.py', 'skillsync_workflow/dashboard/__init__.py', 'scripts/merge_modules.py', 'scripts/import_graph.py', 'tests/test_skillsync_testing_aliases.py', 'tests/test_skillsync_import_graph.py', '.github/workflows/ci.yml']
   - path: pomocniki-wspolne-dla-pakietow-schodza-do-jadra.md
     title: "Pomocnik wspólny dla pakietów schodzi do jądra; warstwa poleceń zależna od configu maszyny zostaje w pakiecie, który config zna; mock.patch na starej nazwie nie dotyka kodu z jądra"
     tags: [skillsync, python, imports, packages, refactor, tests, mock, links]
@@ -491,7 +495,7 @@ lessons:
   - path: rola-sesji-zalezy-od-originu.md
     title: "Zawężenie ról sesji nie może psuć kontroli, które pytają o konto (audyt, limity, zmiana hasła)"
     tags: [skillsync, security, sessions, approver, roles, prototype-server]
-    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_http.py']
+    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard/http.py']
   - path: sito-przed-regexem-musi-byc-warunkiem-koniecznym.md
     title: "Sito przed regexem musi być warunkiem koniecznym wzorca: casefold zamiast lower, bez liter wrażliwych na wielkość w słowie sita, a test różnicowy z zamrożonym starym kodem"
     tags: [skillsync, secrets, masking, regex, performance, unicode, tests]
@@ -531,4 +535,4 @@ lessons:
   - path: nazwa-localhost-i-ipv6-zaleza-od-przegladarki.md
     title: "Nazwa *.localhost: każda przeglądarka rozwiązuje ją po swojemu, a Chrome idzie najpierw na [::1]"
     tags: [skillsync, dashboard, identity, localhost, ipv6, browser, safari, cookies]
-    paths: ['skillsync_workflow/identity.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/prototype_server.py']
+    paths: ['skillsync_workflow/dashboard/identity.py', 'skillsync_workflow/dashboard/http.py', 'skillsync_workflow/prototype_server.py']

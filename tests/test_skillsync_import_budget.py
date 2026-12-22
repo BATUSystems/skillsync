@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import skillsync_workflow  # noqa: E402
 from package_sources import module_name, package_files  # noqa: E402
 
-HEAVY = ("skillsync_workflow.prototype_server", "skillsync_workflow.dashboard", "skillsync_workflow.dashboard_tests",
+HEAVY = ("skillsync_workflow.prototype_server", "skillsync_workflow.dashboard.core", "skillsync_workflow.dashboard.tests",
          "skillsync_workflow.testing.test_run", "skillsync_workflow.testing.test_events", "skillsync_workflow.quality",
          "skillsync_workflow.prototype", "skillsync_workflow.runs", "http.server", "http.client")
 
@@ -78,8 +78,8 @@ class ImportBudgetTests(unittest.TestCase):
 
     def test_validate_does_not_import_the_prototype_engine_or_http(self):
         self.assert_not_loaded(["route", "--help"], ("skillsync_workflow.prototype_server", "skillsync_workflow.prototype",
-                                                      "skillsync_workflow.dashboard", "skillsync_workflow.testing.test_run", "http.server", "http.client"))
-        self.assert_not_loaded(["test-run", "--help"], ("skillsync_workflow.prototype_server", "skillsync_workflow.dashboard",
+                                                      "skillsync_workflow.dashboard.core", "skillsync_workflow.testing.test_run", "http.server", "http.client"))
+        self.assert_not_loaded(["test-run", "--help"], ("skillsync_workflow.prototype_server", "skillsync_workflow.dashboard.core",
                                                          "skillsync_workflow.prototype", "http.server"))
 
     def test_full_tree_still_registers_everything(self):
