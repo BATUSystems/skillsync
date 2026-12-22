@@ -153,6 +153,19 @@ def _vstest_summary(output):
     return None
 
 
+_CARGO_RESULT = re.compile(r'(?m)^test result: (?:\x1b\[[0-9;]*m)?(?:ok|FAILED)(?:\x1b\[[0-9;]*m)?\. (\d+) passed; (\d+) failed; (\d+) ignored')
+
+
+def _cargo_totals(output):
+    """`(passed, failed, ignored)` summed over every `test result: ok|FAILED. N passed; M failed; K ignored;` line of the output (cargo prints one per test
+    binary and one for the doc-tests), or None without such a line. The shape of the output decides, not the name of the tool: `--format lines`, `cargo make test`
+    and wrappers print the same lines. A line must start at the beginning of a line; a colour sequence around `ok`/`FAILED` is allowed."""
+    found = _CARGO_RESULT.findall(output)
+    if not found:
+        return None
+    return tuple(sum(int(row[i]) for row in found) for i in range(3))
+
+
 def _test_counts(output, tool=None):
     run = skipped = None
     found = re.search(r'Ran (\d+) tests?', output)
@@ -185,6 +198,9 @@ def _test_counts(output, tool=None):
     karma = karma_line.read_output(output)
     if karma:
         run, skipped = karma['executed'], karma['skipped']
+    cargo = _cargo_totals(output)
+    if cargo:   # the sum of every binary (the first `N passed` of the output is one binary only); `ran` counts what ran without the ignored ones, the failed ones included
+        run, skipped = cargo[0] + cargo[1], cargo[2]
     return run, skipped
 
 

@@ -28,7 +28,7 @@ from pathlib import Path
 from ..checkpoint_log import ids_in_progress, parse_checkpoints
 from ..common import read_project
 from ..fsutil import isabs
-from ..quality import _test_counts, _vstest_summary, evidence_reason, karma_unexecuted_reason, run_validation
+from ..quality import _cargo_totals, _test_counts, _vstest_summary, evidence_reason, karma_unexecuted_reason, run_validation
 from ..runs import _slug
 from . import test_events as events
 from . import test_gate
@@ -53,7 +53,9 @@ def _failure_count(output, tool=None):
     found = re.search(r'(\d+) failed', output)
     total = max(total, int(found.group(1))) if found else total
     karma = karma_line.read_output(output)
-    return max(total, karma['failed']) if karma else total
+    total = max(total, karma['failed']) if karma else total
+    cargo = _cargo_totals(output)
+    return max(total, cargo[1]) if cargo else total
 
 
 _UNITTEST_FAILED = re.compile(r'(?m)^FAILED \(([^)\n]*)\)')
@@ -68,8 +70,8 @@ def _hidden_failures(output, source='regex'):
     """Failed tests that a clean exit code hides: the exact summaries of unittest (`FAILED (failures=2, errors=1)`) and pytest (`3 failed, 5 passed in 2s`,
     also inside the `=====` banner), not any `N failed` of a log line (`3 failed attempts`, `0 failed`, `failed=0`). With the counters read from the output itself
     (`source` is `regex`: no adapter and no report) also the anchored summary lines of Playwright (`  1 failed`, `  2 interrupted`), Vitest (the `Tests` line, never
-    `Test Files`) and Jest (`Tests: 1 failed, ...`), read with the patterns of the adapters; for `junit` and `adapter` those lines are the business of the report
-    or of the adapter. 0 when the output names none."""
+    `Test Files`), Jest (`Tests: 1 failed, ...`) and cargo (the sum of `F failed` over every `test result:` line, one per test binary), read with the patterns of
+    the adapters and of `quality._cargo_totals`; for `junit` and `adapter` those lines are the business of the report or of the adapter. 0 when the output names none."""
     output = events._ANSI.sub('', output)   # a coloured summary (`--color=yes`) starts with an escape, not with the text
     total = 0
     for found in _UNITTEST_FAILED.finditer(output):
@@ -91,6 +93,9 @@ def _hidden_failures(output, source='regex'):
             jest_line = _JEST_TESTS.match(line)
             if jest_line:
                 total = max(total, int(jest_line.group(1)))
+        cargo = _cargo_totals(output)
+        if cargo:   # `cargo test || true`: a binary with `test result: FAILED. P passed; F failed` behind exit code 0
+            total = max(total, cargo[1])
     return total
 
 
