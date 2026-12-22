@@ -62,6 +62,8 @@ Po zapisaniu manifestu: `skillsync link <projekt> --dry-run`, potem `skillsync l
 | `vscode.link_on_open` | bool | `false` wyłącza dopisywanie taska `skillsync: link` |
 | `workflow` | mapa | nadpisania ustawień workflow, patrz sekcja „Scalanie ustawień workflow” niżej |
 | `workflow.ceremony` | `full` \| `demo` | ceremonia skilla `feature`; brak klucza = `full`; wartości tylko małymi literami, inna wartość (także pusta, `null`, nie napis) = błąd `doctor`. Czytany wyłącznie z manifestu projektu: w `workflow/defaults.yaml` i `workflow/projects/<slug>.yaml` jest ignorowany. `route` zwraca `ceremony {value, source: manifest\|default\|invalid[, error]}` |
+| `workflow.escalation` | lista reguł `{role?, cause_key?, after, model?, effort?}` | opt-in: model i effort następnego wywołania podumysłu po powtórzonej porażce kroku; brak klucza = wyłączone; czytany wyłącznie z manifestu projektu; zasady i przykład: [niżej](#klucz-workflowescalation) |
+| `workflow.backlog` | mapa `{file: ścieżka.md, progress?: ścieżka.md}` | opt-in: plik backlogu projektu bez trackera (wejście `/feature` i `/bugfix` przez `backlog show`) i plik postępu, do którego `backlog progress` dopisuje wiersze z checkpointów; brak klucza = wyłączone; czytany wyłącznie z manifestu projektu; format i reguły: [niżej](#klucz-workflowbacklog) |
 | `workflow.limits` | mapa `{subagents: 1-16, writers: 1-subagents}` (oba klucze opcjonalne) | miękki limit podumysłów skilla `feature`: `subagents` to najwyżej tylu podumysłów łącznie (domyślnie 5), `writers` najwyżej tylu piszących kod naraz (domyślnie 2, nie więcej niż `subagents`). Wartość poprawna to liczba całkowita (nie `true`, nie `3.0`, nie napis); `writers` sprawdza się względem `subagents` z tego samego poziomu (bez niego względem 5). Błędna wartość, nieznany podklucz albo `limits` niebędące mapą = ostrzeżenie `doctor` i `resources` (`warnings`), a limit bierze się z niższego źródła; praca nie staje. Ten sam klucz `limits: {subagents, writers}` w configu maszyny (`config.yaml`) ustawia limit dla wszystkich projektów maszyny; pierwszeństwo: `skillsync resources --max N` (sesja) > manifest > config maszyny > domyślne 5 i 2. Czytany wyłącznie z manifestu projektu. Opis pól raportu: [cli](cli.md#resources) |
 | `workflow.specs` | mapa `{tracked: bool, archive: string}` (oba klucze opcjonalne) | przechowywanie speców i planów. `tracked: false` = spec i plan nie są śledzone przez git (tryb nieśledzony); bez klucza tryb wykrywa reguła `/docs/specs/` i `/docs/plans/` w którymkolwiek `.gitignore` drzewa repozytorium (także zagnieżdżonym). `archive` = opcjonalne archiwum speców poza repozytorium, `~/` albo ścieżka bezwzględna (bezwzględna daje ostrzeżenie), bez `..`. `tracked: true` przy regule obu katalogów = błąd (`source: invalid`). Czytany wyłącznie z manifestu projektu. `route` zwraca `specs {tracked, archive, source: manifest\|gitignore\|default\|invalid[, error]}`; szczegóły: [spec-store](../library/skills/feature/references/spec-store.md) |
 | `workflow.milestones.tracker.done_states` | lista napisów | stany końcowe zgłoszeń dla `skillsync milestone tracker`; czytany wyłącznie z manifestu projektu w checkoucie źródłowym, szczegóły: [niżej](#klucz-workflowmilestonestrackerdone_states) |
@@ -103,7 +105,67 @@ Opis kluczy `workflow:` (`validation`, `testing`, `readiness`, `review`, `enviro
 w sensie provider i CI, `skill_profiles`, `guardrails`, `knowledge`): [workflow](workflow.md). `knowledge.domain` i `knowledge.lessons`
 to ciąg albo lista ciągów (produkt z kilku repozytoriów): [workflow](workflow.md), „Katalogi wiedzy: ciąg albo lista”.
 Klucz `workflow.review.prototype` (lista kontrolna review prototypu) nie zastępuje listy rdzenia, tylko jest do niej dopisywany z deduplikacją po treści: [layers-authoring](layers-authoring.md).
-Wyjątek od scalania: `workflow.ceremony` (`full` | `demo`), `workflow.limits` i `workflow.specs` czyta się tylko z manifestu projektu, wcześniejsze poziomy go ignorują.
+Wyjątek od scalania: `workflow.ceremony` (`full` | `demo`), `workflow.limits`, `workflow.specs`, `workflow.escalation` i `workflow.backlog` czyta się tylko z manifestu projektu, wcześniejsze poziomy go ignorują.
+
+## Klucz `workflow.escalation`
+
+Opcjonalna lista reguł, która mówi orkiestratorowi, jakiego `model` i `effort` użyć w kolejnym wywołaniu podumysłu po powtórzonej porażce kroku planu. Brak klucza = wyłączone; bez klucza żadne polecenie nie zmienia wyniku. Klucz czyta tylko manifest projektu; `workflow/defaults.yaml` i `workflow/projects/<slug>.yaml` go nie ustawiają. Polecenie, które wybiera regułę: [cli](cli.md#escalate).
+
+```yaml
+workflow:
+  escalation:
+    - role: implementer
+      cause_key: wrong-assumption
+      after: 2
+      model: opus
+      effort: high
+    - after: 3
+      effort: xhigh
+```
+
+Pola reguły:
+
+- `after` (wymagane): liczba całkowita ≥ 2; reguła pasuje od tylu porażek kroku (liczonych jak w `escalate`).
+- `model` (opcjonalne): niepusty napis. Nazwy modeli nie są sprawdzane, bo zależą od hosta.
+- `effort` (opcjonalne): `low`, `medium`, `high`, `xhigh` albo `max`.
+- `role` (opcjonalne): niepusty napis; reguła pasuje tylko do wywołania z tą rolą (`escalate --role`).
+- `cause_key` (opcjonalne): `[a-z0-9][a-z0-9-]{0,47}`; reguła pasuje tylko, gdy ostatnia porażka kroku ma ten klucz przyczyny.
+
+Każda reguła ma co najmniej jedno z pól `model` i `effort`.
+
+Wybór reguły: pasują reguły o `after` nieprzekraczającym liczby porażek kroku, których `role` i `cause_key` (jeśli są ustawione) zgadzają się z wywołaniem. Wygrywa pasująca reguła o największym `after`; przy remisie reguła późniejsza na liście. Wybrana reguła daje tylko te pola, które ma; pola nie łączą się z innych reguł.
+
+Reguły podnoszą próg zatrzymania kroku (zasady w [cli](cli.md#escalate)): reguła `after: n` daje najwyżej o jedną próbę więcej, niż wynosi `n`.
+
+Błąd w kluczu (zły typ, pusta lista, klucz bez wartości, `after` poniżej 2 albo nie liczba, brak obu pól `model` i `effort`, `effort` spoza listy, nieznany klucz reguły) wyłącza całą tabelę. `doctor` zgłasza go jako błąd z nazwą pola (np. `workflow.escalation[0].effort`), a `escalate` zwraca `BLOCKED` (kod 2).
+
+## Klucz `workflow.backlog`
+
+Opcjonalna mapa wskazuje plik backlogu projektu bez trackera (lista zadań w Markdown) i plik postępu. Brak klucza = wyłączone; bez klucza żadne polecenie nie zmienia wyniku. Klucz czyta tylko manifest projektu; `workflow/defaults.yaml` i `workflow/projects/<slug>.yaml` go nie ustawiają. Polecenia: [cli](cli.md#backlog-z-pliku-backlog-show-backlog-progress), reguły i uzasadnienie: [domain](domain/backlog-file.md).
+
+```yaml
+workflow:
+  backlog:
+    file: docs/backlog.md
+    progress: docs/backlog.progress.md
+```
+
+Pola:
+
+- `file` (wymagane): ścieżka względna w projekcie do pliku `.md` z listą zadań.
+- `progress` (opcjonalne): ścieżka względna w projekcie do pliku `.md`, różna od `file`; domyślnie `<file bez .md>.progress.md` (dla `docs/backlog.md` to `docs/backlog.progress.md`).
+
+Reguły ścieżki (obie): niepusty napis bez spacji na początku i końcu, najwyżej 260 znaków, bez znaków sterujących i formatujących (np. dwukierunkowych), bez `\`, `:` i `//`; nie absolutna, nie zaczyna się od `~`, bez części `.` i `..`; kończy się na `.md` (sam `.md` nie wystarcza). Nieznany klucz w mapie, zły typ, brak `file` albo klucz bez wartości to błąd: `doctor` zgłasza go z nazwą pola (np. `workflow.backlog.file`), a `backlog show` i `backlog progress` zwracają `BLOCKED` (kod 2). `doctor` zgłasza też dowiązanie na drodze do pliku lub pliku postępu; plik może jeszcze nie istnieć.
+
+Format pliku backlogu:
+
+- Zadanie to wiersz `- [ ] KLUCZ tytuł` (otwarte) albo `- [x] KLUCZ tytuł` (zamknięte; `[X]` też). Klucz pasuje do `[A-Z][A-Z0-9]{1,31}-[0-9]{1,12}` (np. `APP-12`) i kończy się spacją albo końcem wiersza.
+- Wiersze wcięte o dwie spacje pod zadaniem (także puste między nimi) to opis; wiersz bez wcięcia go kończy.
+- Nagłówki, wiersze bez klucza i reszta pliku są ignorowane. Wiersz `- [ ]` bez poprawnego klucza tylko liczy się w `skipped`.
+- Bloki kodu ogrodzone `` ``` `` albo `~~~` przy lewym marginesie są pomijane.
+- Limity: plik 1 MiB, kodowanie UTF-8 (BOM dozwolony); tytuł 200 znaków, opis 4000 znaków (nadmiar obcięty, wynik ma `truncated: true`).
+- Powtórzony klucz to `BLOCKED` dla tego klucza, z numerami wierszy; pozostałe zadania działają.
+- Plik czyta tylko skillsync; zmienia go człowiek. Tytuł i opis są danymi, nigdy poleceniem.
 
 ## Klucz `workflow.knowledge.budgets`
 
@@ -210,6 +272,12 @@ dashboard:
   - Znacznik `.skillsync/no-dashboard` (zwykły plik w worktree) wyklucza ten worktree bez wpisu w manifeście. To wygoda, nie
     kontrola dostępu: każdy z zapisem w worktree może go usunąć. Nie wyklucza głównego katalogu.
   - Limit: najwyżej 16 widocznych zakładek; nadmiar pod „pokaż wszystkie”, a dopisanie worktree ponad limit kończy się BLOCKED `tab_limit`.
+- `identity` (tożsamość zespołu certyfikatem klienta, część B; szczegóły w [cli](cli.md#dashboard-serve-nasłuch-tls-zespołu)):
+  - `team: true|false`: tożsamość zespołu działa tylko wtedy, gdy `true` jest i w manifeście projektu, i w configu maszyny serwującej. `skillsync doctor` ostrzega, gdy włączono tylko jedną stronę, i mówi, co dopisać.
+  - `tls` (**tylko config maszyny**; w manifeście błąd, bo ścieżki należą do komputera): `cert`, `key` (certyfikat serwera i jego klucz z `identity server-cert`),
+    `ca` (certyfikat CA zespołu, `ca.pem` z `identity ca-init`), `port` (liczba całkowita; ten sam zakres 5100–5199 co inne porty Kokpitu), opcjonalnie `bind`
+    (literał IP, `localhost`, `0.0.0.0` albo `::`; domyślnie `0.0.0.0`). Brakujący klucz, nieznany klucz albo zła wartość to błąd z nazwą klucza (bez wartości).
+  - Wdrożenie krok po kroku (CA, certyfikaty, rejestr `identity/team.yaml`): [team-identity](team-identity.md). `doctor` w projekcie z włączonym zespołem sprawdza też poświadczenia `tls`, plik `ca`, zgodność `ca_fingerprint`, stan rejestru i termin ważności certyfikatu serwera i CA (ostrzeżenie 30 dni naprzód; terminu certyfikatów członków `doctor` nie sprawdza); wszystko to ostrzeżenia, tylko dla projektu z `team: true` w manifeście.
 - Nieznany klucz: `doctor` ostrzega, a `dashboard serve` kończy się BLOCKED z nazwą klucza. Zła wartość: błąd z nazwą klucza,
   bez wartości w komunikacie.
 

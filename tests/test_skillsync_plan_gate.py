@@ -22,7 +22,7 @@ from plan_gate_fixture import FORMAT_TAIL, valid_plan  # noqa: E402
 from test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 from tmp_paths import descend  # noqa: E402
 
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
 from skillsync_workflow import plan_format, quality  # noqa: E402
 from skillsync_workflow import status as status_core  # noqa: E402
 from test_skillsync_dashboard_server import HttpCase, PLAN  # noqa: E402

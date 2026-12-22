@@ -152,7 +152,7 @@ def _root_digest(root):
     """The name `dashboard serve` gives the state files of a served directory."""
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    from skillsync_workflow import dashboard_token
+    from skillsync_workflow.dashboard import token as dashboard_token
     return dashboard_token._digest(root)
 
 

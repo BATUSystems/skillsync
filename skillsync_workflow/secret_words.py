@@ -215,7 +215,7 @@ TOKEN_SHAPES = (
     (('ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'), re.compile(_LEFT + r'gh[pousr]_[A-Za-z0-9_-]{8,}')),
     (('github_pat_',), re.compile(_LEFT + r'github_pat_[A-Za-z0-9_-]{8,}')),
     (('glpat-',), re.compile(_LEFT + r'glpat-[A-Za-z0-9_-]{8,}')),
-    (('xoxa-', 'xoxb-', 'xoxp-', 'xoxr-', 'xoxs-'), re.compile(_LEFT + r'xox[abprs]-[A-Za-z0-9-]{8,}')),
+    (('xoxa-', 'xoxb-', 'xoxp-', 'xoxr-', 'xoxs-'), re.compile(_LEFT + r'xox[abprs]-[A-Za-z0-9_-]{8,}')),
     (('sk-ant-', 'sk-proj-', 'sk-svcacct-'), re.compile(_LEFT + r'sk-(?:ant|proj|svcacct)-[A-Za-z0-9_-]{8,}')),
     (('sk-',), re.compile(_LEFT + r'sk-[A-Za-z0-9]{20,}')),
     (('k_live_', 'k_test_'), re.compile(_LEFT + r'[spr]k_(?:live|test)_[A-Za-z0-9]{8,}')),
@@ -225,6 +225,25 @@ TOKEN_SHAPES = (
     (('eyJ',), re.compile(r'(?:(?<![A-Za-z0-9_-])|' + _ESCAPES + r')eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{5,}')),
     (('hooks.slack.com/services/',), re.compile(r'hooks\.slack\.com/services/[A-Z0-9]+/[A-Z0-9]+/[A-Za-z0-9]+')),
 )
+
+
+# What the scan of the outgoing feedback (`feedback.py`) always found without a left boundary and with its own minimum lengths (20 / 15): a prefix inside a longer run
+# (`xghp_...`) is still a finding there. `has_token_shape(text, loose=True)` adds these to the shapes above, so the scan loses no hit it had.
+LOOSE_SHAPES = (
+    (('ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'), re.compile(r'gh[pousr]_[A-Za-z0-9]{20,}')),
+    (('github_pat_',), re.compile(r'github_pat_[A-Za-z0-9_]{20,}')),
+    (('glpat-',), re.compile(r'glpat-[A-Za-z0-9_-]{15,}')),
+)
+
+# The prefixes of tokens that the scan of the retro records takes whole (`retro.py`: a run of word characters behind the prefix, whatever its length).
+TOKEN_PREFIX_PATTERN = r'sk-(?:ant|proj|svcacct)-|gh[pousr]_|github_pat_|glpat-|xox[abprs]-'
+
+
+def has_token_shape(text, loose=False):
+    """True when `text` holds a token of a shape of `TOKEN_SHAPES` (a sieve of literals first); `loose` also takes the shapes of `LOOSE_SHAPES`.
+    The scans of `feedback`, `prototype` and the mask of `common.redact` read one list of shapes."""
+    shapes = TOKEN_SHAPES + LOOSE_SHAPES if loose else TOKEN_SHAPES
+    return any(any(literal in text for literal in literals) and pattern.search(text) is not None for literals, pattern in shapes)
 
 
 _CSI = re.compile(r'(?:\x1b|\\(?:x1[bB]|u001[bB]|033|e))\[[0-9;:<=>?]*[ -/]*[@-~]')   # a terminal control sequence, also as it stands in serialized text

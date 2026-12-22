@@ -6,12 +6,20 @@ import sys
 __version__ = "2.10.0"
 
 
-# Modules that lay next to this file and moved to a subpackage: old name -> subpackage. The old names of `testing` (moved in 2.6.0) work in all
-# of 2.6.x and 2.7.x (removal in 2.8.0 at the earliest), those of `security` (moved in 2.8.0) in all of 2.8.x, 2.9.x and 2.10.x (removal in 2.11.0 at
-# the earliest); each gives the SAME module object as the new name. A name in `_MOVED_PACKAGES` is a prefix: it covers every module below it,
-# also one added later. `tests/test_skillsync_testing_aliases.py` pins the table and keeps the code of the repository off the old names.
-_MOVED_TO = {"test_run": "testing", "test_gate": "testing", "test_events": "testing", "test_reports": "testing", "test_adapters": "testing",
-             "attribution": "security", "leakguard": "security", "winacl": "security"}
+# Modules that lay next to this file and moved to a subpackage: old name -> new name below this package. The old names of `testing` (moved in
+# 2.6.0) work in all of 2.6.x and 2.7.x (removal in 2.8.0 at the earliest), those of `security` (moved in 2.8.0) in all of 2.8.x, 2.9.x and 2.10.x
+# (removal in 2.11.0 at the earliest), those of the Cockpit (moved in 2.11.0 to `dashboard`, where they lost the `dashboard_` prefix) in all of
+# 2.11.x and 2.12.x (removal in 2.13.0 at the earliest); each gives the SAME module object as the new name. The former module `dashboard` has
+# no old name: `skillsync_workflow.dashboard` is the package now, its code is `dashboard.core`. A name in `_MOVED_PACKAGES` is a prefix: it
+# covers every module below it, also one added later. `tests/test_skillsync_testing_aliases.py` pins the table and keeps the code of the
+# repository off the old names.
+_MOVED_TO = {"test_run": "testing.test_run", "test_gate": "testing.test_gate", "test_events": "testing.test_events",
+             "test_reports": "testing.test_reports", "test_adapters": "testing.test_adapters",
+             "attribution": "security.attribution", "leakguard": "security.leakguard", "winacl": "security.winacl",
+             "dashboard_agents": "dashboard.agents", "dashboard_attach": "dashboard.attach", "dashboard_detach": "dashboard.detach",
+             "dashboard_estimates": "dashboard.estimates", "dashboard_forecast": "dashboard.forecast", "dashboard_http": "dashboard.http",
+             "dashboard_ports": "dashboard.ports", "dashboard_sessions": "dashboard.sessions", "dashboard_tests": "dashboard.tests",
+             "dashboard_token": "dashboard.token", "identity": "dashboard.identity", "servers": "dashboard.servers"}
 _MOVED_PACKAGES = ("test_adapters",)
 
 
@@ -27,7 +35,7 @@ class _OldNames:
         top = rest.partition(".")[0]
         if package != __name__ or top not in _MOVED_TO or (rest != top and top not in _MOVED_PACKAGES):
             return None
-        return f"{__name__}.{_MOVED_TO[top]}.{rest}"
+        return f"{__name__}.{_MOVED_TO[top]}{rest[len(top):]}"
 
     def find_spec(self, fullname, path=None, target=None):
         """The target loads here, before the empty module of the old name appears in `sys.modules`: a thread that imports while the
@@ -62,12 +70,14 @@ COMMAND_MODULES = (
     ("testing.test_run", ("test-run",)),
     ("selection", ("smart-test",)),
     ("runs", ("checkpoint", "resume", "metrics", "benchmark")),
+    ("escalation", ("escalate",)),
     ("agent_runs", ("agent-run",)),
     ("review_rounds", ("review-round",)),
     ("resources", ("resources",)),
-    ("servers", ("servers",)),
+    ("dashboard.servers", ("servers",)),
     ("plan_fresh", ("plan-fresh",)),
     ("milestone_cli", ("milestone",)),
+    ("backlog_cli", ("backlog",)),
     ("environment", ("env",)),
     ("e2e", ("e2e",)),
     ("delivery", ("tracker", "ci")),
@@ -85,7 +95,7 @@ COMMAND_MODULES = (
     ("layers", ("layers",)),
     ("language_cli", ("language",)),
     ("setup_wizard", ("setup",)),
-    ("dashboard", ("dashboard",)),
+    ("dashboard.core", ("dashboard",)),
     ("completion", ("completion",)),
     ("feedback", ("feedback",)),
 )

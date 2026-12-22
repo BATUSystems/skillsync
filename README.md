@@ -238,6 +238,7 @@ Documentation (`docs/`) is in Polish; the skills and the interface of the Cockpi
 | build clickable HTML prototypes | [prototypes](docs/prototypes.md) |
 | create my own organization or personal layer | [layers-authoring](docs/layers-authoring.md), [example](docs/examples/personal-layer/) |
 | understand isolation and `leakcheck` | [security](docs/security.md) |
+| let a team in the Cockpit with client certificates | [team-identity](docs/team-identity.md) |
 | run tests and see their results | [test-adapters](docs/test-adapters.md) |
 | read the JSON contract of the Cockpit | [dashboard-contract](docs/dashboard-contract.md) |
 | upgrade between versions | [upgrading](docs/upgrading.md) |

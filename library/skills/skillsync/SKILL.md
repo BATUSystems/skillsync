@@ -356,7 +356,9 @@ Klikalne prototypy HTML w repo projektu (`<root>/<slug>/`, domyślnie `docs/prot
 
 - Manifest, sekcja `delivery:` (opcjonalna): `mode` (`pr` | `direct`; brak = `pr`, `doctor` ostrzega) i `base` (gałąź bazowa; `direct` bez `base` daje ostrzeżenie). To inna sekcja niż `workflow.delivery` (provider, CI). Nie zmienia artefaktów `link`.
 - `skillsync route <projekt> --json` zwraca `delivery {mode, base, source}`; `source`: `manifest`, `default` albo `invalid` (wtedy `error`, a agent pyta zamiast zakładać `pr`). Zachowanie agenta w obu trybach: instrukcje rdzenia (`CP`, `CPD`, `READY`).
-- Ceremonia `feature`: klucz manifestu `workflow.ceremony` (`full` | `demo`, małe litery; brak = `full`; czytany tylko z manifestu projektu, `workflow/defaults.yaml` i `workflow/projects/<slug>.yaml` go ignorują; zła wartość = błąd `doctor`). `route --json` zwraca `ceremony {value, source: manifest|default|invalid[, error]}`; przy `invalid` agent pyta.
+- Ceremonia `feature`: klucz manifestu `workflow.ceremony` (`full` | `demo`; brak = `full`; tylko z manifestu projektu; zła wartość = błąd `doctor`). `route --json` zwraca `ceremony {value, source: manifest|default|invalid[, error]}`; przy `invalid` agent pyta.
+- `escalate`: model/effort/stop ponowienia (`workflow.escalation`).
+- `backlog show|progress`: zadanie z pliku bez trackera i dopis postępu (`workflow.backlog`).
 - Spec i plan poza gitem: klucz manifestu `workflow.specs` (`tracked: bool`, `archive: ~/…` albo bezwzględna ścieżka bez `..`; czytany tylko z manifestu projektu). `route --json` zwraca `specs {tracked, archive, source: manifest|gitignore|default|invalid[, error]}`; bez klucza tryb wykrywa reguła `/docs/specs/` i `/docs/plans/` w `.gitignore` korzenia repozytorium. `tracked: false` = agent nie commituje speca i planu i robi migawkę; przy `invalid` agent pyta. Pole `specs` w `route` to co innego niż lista `specs` w `status`. Procedura: `library/skills/feature/references/spec-store.md`.
 
 ## Troubleshooting

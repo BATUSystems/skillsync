@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from .. import doc_open, oserrors
+from ..doctext import read_inside
 from ..plan_phases import parse_test_steps
 from ..protocol_tokens import RUN_LINE
 from . import test_events as events
@@ -364,10 +365,13 @@ def _newer_not_passing(root, run_id, step, item, current):
 
 def _run_record(root, run_id):
     try:
+        # through `doc_open` (CORE-2110-PLAN-READ-C): a record that is a link, or that was swapped for one after a check, is no record; a record outside
+        # the project must never waive or pass a step
         path = Path(root) / '.skillsync' / 'runs' / f'{run_id}.json'
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > 4 * 1024 * 1024:
+        data = read_inside(root, path, 4 * 1024 * 1024 + 1)
+        if len(data) > 4 * 1024 * 1024:
             return {}
-        record = json.loads(path.read_text(encoding='utf-8'))
+        record = json.loads(data.decode('utf-8'))
         return record if isinstance(record, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -514,11 +518,16 @@ def doctor_findings(root):
             pass
     angular = root / 'angular.json'
     if angular.is_file() and not angular.is_symlink():
-        try:
-            text = angular.read_text(encoding='utf-8', errors='replace')[:2_000_000]
-            package = (root / 'package.json').read_text(encoding='utf-8', errors='replace')[:2_000_000] if (root / 'package.json').is_file() else ''
+        try:   # `read_inside`: no link on the way (a link, or one put in place after the check, is read as no file)
+            text = read_inside(root, angular, 2_000_000).decode('utf-8', errors='replace')
         except OSError:
             return found
+        package = ''   # a `package.json` that cannot be read (a link, deleted or swapped after the check) is no `package.json`; the finding is still judged
+        if (root / 'package.json').is_file() and not (root / 'package.json').is_symlink():
+            try:
+                package = read_inside(root, root / 'package.json', 2_000_000).decode('utf-8', errors='replace')
+            except OSError:
+                pass
         if not re.search(r'"reporters"|junit', text, re.IGNORECASE) and not re.search(r'karma-junit-reporter|jest-junit', package):
             found.append(('angular.json', 'Angular project without a JUnit/JSON reporter for `ng test` (tests-reporter-missing): the Cockpit shows only the counters of the '
                           'tests; add a reporter (Vitest: `"reporters": ["default", "junit"]` and `--output-file`, Karma: `karma-junit-reporter`) and pass it to '

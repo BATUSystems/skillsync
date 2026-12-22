@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
 from skillsync_workflow import dashboard_worktrees as dw  # noqa: E402
 from skillsync_workflow import prototype_server as proto_server  # noqa: E402
 from tests import test_skillsync_dashboard_attach as att  # noqa: E402
@@ -90,7 +90,7 @@ class Served(obs.Stack):
     def cli_function(action, path) -> int:
         import contextlib
         import io
-        from skillsync_workflow import dashboard_attach as command
+        from skillsync_workflow.dashboard import attach as command
         function = command.attach_command if action == "attach" else command.detach_command
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             return function(SimpleNamespace(path=str(path), json=True, dashboard_action=action))

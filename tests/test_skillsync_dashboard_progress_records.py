@@ -19,7 +19,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 from layers_helpers import guard_real_state, home_env, needs_fifo, needs_os_symlinks  # noqa: E402
 from tmp_paths import child  # noqa: E402
-from skillsync_workflow import dashboard, dashboard_http, runs  # noqa: E402
+from skillsync_workflow import doctext, plan_docs, runs  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard, http as dashboard_http
 
 CLI = ROOT / 'skillsync'
 SHAPES = ROOT / 'tests' / 'fixtures' / 'dashboard_progress'
@@ -429,7 +430,7 @@ class FileAndActivity(Project):
                 raise PermissionError(13, 'denied')
             return real(path, *args)
 
-        with mock.patch.object(dashboard, 'read_masked', refuse):
+        with mock.patch.object(dashboard, 'read_masked', refuse), mock.patch.object(doctext, 'read_masked', refuse), mock.patch.object(plan_docs, 'read_masked', refuse):
             self.assert_no_file()
 
     def test_show_and_the_server_give_the_same_run_and_progress(self):
@@ -495,7 +496,7 @@ class PlanChoice(Project):
             return real_os_open(file, *args, **kwargs)
 
         with mock.patch.object(io, 'open', spy_open), mock.patch.object(builtins, 'open', spy_open), mock.patch.object(os, 'open', spy_os_open), \
-                mock.patch.object(os, 'listdir', spy_listdir), mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0):   # files just written
+                mock.patch.object(os, 'listdir', spy_listdir), mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 0):   # files just written
             dashboard.list_plans(self.root)
             # control: the spy sees the reading of a record file
             self.assertEqual(sorted(Path(name).name for name in opened if name.endswith('.json')), ['run-a.json', 'run-b.json'])

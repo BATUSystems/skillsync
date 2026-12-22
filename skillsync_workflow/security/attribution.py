@@ -20,7 +20,7 @@ class AttributionError(ValueError):
 
 
 def load(path=None):
-    """The parsed and validated data file: `{'enforce': [...], 'patterns': [{id, class, tool, regex, flags, compiled}]}`."""
+    """The parsed and validated data file: `{'enforce': [...], 'patterns': [{id, class, tool, regex, flags, compiled, prefilter}]}` (`prefilter`: the literals of the sieve as written, or None; leakguard validates them)."""
     path = Path(path or DATA)
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
@@ -49,7 +49,7 @@ def load(path=None):
             raise AttributionError(f'Attribution patterns {path}: invalid regex in {entry["id"]}: {exc}') from None
         seen.add(entry['id'])
         patterns.append({'id': entry['id'], 'class': entry['class'], 'tool': entry.get('tool', ''), 'regex': entry['regex'],
-                         'flags': list(flags), 'compiled': compiled})
+                         'flags': list(flags), 'compiled': compiled, 'prefilter': entry.get('prefilter')})
     return {'enforce': list(enforce), 'patterns': patterns}
 
 
@@ -73,4 +73,5 @@ def scan_text(text, path=None):
 def leakguard_entries(path=None):
     """The enforced patterns in the `patterns.yaml` entry form of leakguard (category `attribution`, every surface and path class)."""
     return [{'id': rule['id'], 'category': 'attribution', 'regex': rule['regex'], 'flags': rule['flags'],
-             'applies_to': ['content', 'commit']} for rule in enforced(path)]
+             'applies_to': ['content', 'commit'], **({'prefilter': rule['prefilter']} if rule.get('prefilter') is not None else {})}
+            for rule in enforced(path)]

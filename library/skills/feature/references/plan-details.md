@@ -235,7 +235,7 @@ PR: #123 (link: https://example.com/pr/123)
   zaznaczenie kroku ani linia w planie niczego nie gaszą. `closure` i `acceptance` nie występują naraz: najpierw zamknięcie (`in_progress` albo `approved` z ukończoną pracą, wszystkie `[x]`),
   potem `acceptance` (`done`). Uwagi z odbioru wracają jako nowe kroki planu, nie jako zgoda.
 - Fazy to nagłówki poziomu 3 lub niższego; nagłówek poziomu 2 zamyka sekcję `Progress`.
-- Linia `PR: #<n> (link: <url>)` zaczyna wiersz (nie jest punktem listy ani cytatem) i stoi pod `## Progress`; opcjonalna `Ticket: <KEY> (link: <url>)` ma klucz Jira, np. `ABC-123`.
+- Linia `PR: #<n> (link: <url>)` zaczyna wiersz (nie jest punktem listy ani cytatem) i stoi pod `## Progress`; opcjonalna `Ticket: <KEY> (link: <url>)` ma klucz Jira, np. `ABC-123`; plan z pliku backlogu ma zamiast niej `Backlog: <KEY> (file: <ścieżka>)` ([ticket-intake](ticket-intake.md)).
 - Plan `draft` musi mieć `## Progress` najpóźniej do chwili „GO implement” (reguła F4); starsze plany `approved` i dalsze bez `Progress` są poprawne i nie wymagają migracji; opcjonalny przebieg do PR-a opisuje [pr-run](../../pr-run/SKILL.md).
 
 ## Wynik: wzór

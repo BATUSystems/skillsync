@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Translation of `instructions/BATUSystems-Skillsync.md`: `py_compile` covers `skillsync_workflow/dashboard/*.py` (CORE-2110-M3).
 - Translations of `skills/feature/references/retro-quality.md` (proposals for a file above its size budget do not grow it net,
   `target_bytes`) and `skills/skillsync/SKILL.md` (size limits, `budgets` in `layer.yaml`). Layer authors: `skillsync layers check --json`,
   field `budgets`.

@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from skillsync_workflow import dashboard  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard  # noqa: E402
 
 START = '2026-11-11T10:00:00+01:00'      # 09:00 UTC
 PHASES = [{'name': 'F0: Fundament', 'label': 'F0', 'steps': [{'id': 'F0.1', 'done': True}, {'id': 'F0.2', 'done': True}]},

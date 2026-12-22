@@ -5,6 +5,9 @@
   "limits.notMap": "{label}: {prefix} musi być mapą z kluczami {keys}",
   "limits.outOfRange": "{label}: {prefix}.{name} {value} poza zakresem 1-{max}",
   "limits.unknownKey": "{label}: {prefix}.{name}: nieznany klucz (dozwolone: {keys})",
+  "escalation.note": "eskalacja: {step} próba {attempt} ({cause})",
+  "escalation.noKey": "bez klucza",
+  "escalation.noChange": "bez zmiany",
   "plan.format.f1Missing": "Nagłówek planu (przed pierwszym „## ”, w pierwszych {limit} znakach) nie ma linii statusu. Dopisz w nim „Status: draft” (dozwolone słowa: {statuses}).",
   "plan.format.f1Spelling": "Status zapisany z odstępem albo myślnikiem. Napisz „Status: in_progress”.",
   "plan.format.f1Word": "Słowo statusu planu jest spoza listy. Użyj jednego ze słów: {statuses}; dopisek podaj w nawiasie po słowie.",
@@ -234,7 +237,7 @@
   "srv.stage.reviewN": "Review ×{n}",
   "srv.status.noPre": "brak pre-implement: spec ma sekcje {sections}, a w .skillsync/runs/{run}/ nie ma pre-implement*.md z linią „Werdykt: READY|NEEDS_CHANGES|BLOCKED”",
   "srv.status.noPreNoRun": "brak pre-implement: spec ma sekcje {sections}, a plan nie ma poprawnej linii „Przebieg:” (nie wiadomo, gdzie szukać raportu)",
-  "srv.status.preVerdict": "pre-implement: werdykt {verdict} ({report}); rozwiąż uwagi przed „GO implement”",
+  "srv.status.preVerdict": "pre-implement: werdykt {verdict} ({report}); rozwiąż uwagi przed „GO implement”; ponowna bramka i nowy raport z linią „Zastępuje: nazwa-starego-raportu” zdejmują to ostrzeżenie",
   "srv.tip.codeReviews": "raporty code-review*/final-review* w katalogu przebiegu",
   "srv.tip.noPlan": "brak planu",
   "srv.tip.noSpec": "brak speca",
@@ -1294,5 +1297,11 @@
   "ui.session.ownerNever": "nigdy",
   "ui.session.ownerResume": "Zaloguj jako właściciel",
   "ui.session.ownerResumeFailed": "Nie udało się zalogować jako właściciel. Spróbuj ponownie albo zaloguj się hasłem.",
-  "ui.session.ownerSafari": "Safari nie otwiera skillsync.localhost: w nim logujesz się hasłem."
+  "ui.session.ownerSafari": "Safari nie otwiera skillsync.localhost: w nim logujesz się hasłem.",
+  "ui.session.certChip": "certyfikat",
+  "ui.session.certLoggedOut": "Sesja zakończona. Przeglądarka nadal może przedstawić certyfikat zespołu, więc ponowne wejście na stronę albo przycisk obok zaloguje Cię od nowa; aby temu zapobiec, wyczyść wybór certyfikatu w przeglądarce.",
+  "ui.session.certNote": "To połączenie z certyfikatem zespołu: na nim wyłączone są link, ramka, przekazanie sesji i akcje na prototypach. Zgody (GO, CP, READY) daje tylko sesja z certyfikatu z rolą approver.",
+  "ui.session.certOff": "Na tym połączeniu prototypy są wyłączone: link, ramka, przekazanie sesji i akcje na prototypach.",
+  "ui.session.certSignIn": "Zaloguj certyfikatem",
+  "ui.session.certSignInFailed": "Nie udało się zalogować certyfikatem. Odśwież stronę i spróbuj ponownie."
 }
