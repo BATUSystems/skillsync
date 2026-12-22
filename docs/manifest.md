@@ -264,7 +264,7 @@ dashboard:
     `dashboard serve`; niedołączone są pod „pokaż wszystkie” (`unattached`). `auto`: wybór zakładek jak w 2.2.x i starszych, zakładkę dostaje
     worktree ze śladem pracy skillsync, a znacznik `dashboard-attach` nie ma znaczenia (pasek przy jednej zakładce z ukrytymi
     worktree jest nowy w obu trybach). Inna wartość to błąd jak przy każdej złej wartości w
-    `dashboard:`. Rdzeń 2.2.x i starszy nie zna tego klucza: `doctor` zgłasza błąd, a `serve` startuje z ostrzeżeniem i samą zakładką bieżącego katalogu (działający serwer odmawia zapisów zgód w zakładkach
+    `dashboard:`. Rdzeń 2.2.x i starszy nie zna tego klucza i odmawia `serve` (działający serwer odmawia zapisów zgód w zakładkach
     worktree; główny katalog zapisuje dalej), więc dodaj go dopiero, gdy wszystkie maszyny projektu mają 2.3.0.
   - Czytane wyłącznie z manifestu GŁÓWNEGO katalogu serwera (nie z manifestu worktree); w configu maszyny
     `dashboard.worktrees` jest odrzucane jawnym komunikatem ([configuration](configuration.md#pozostałe-klucze)). Gdy głównego
@@ -278,9 +278,8 @@ dashboard:
     `ca` (certyfikat CA zespołu, `ca.pem` z `identity ca-init`), `port` (liczba całkowita; ten sam zakres 5100–5199 co inne porty Kokpitu), opcjonalnie `bind`
     (literał IP, `localhost`, `0.0.0.0` albo `::`; domyślnie `0.0.0.0`). Brakujący klucz, nieznany klucz albo zła wartość to błąd z nazwą klucza (bez wartości).
   - Wdrożenie krok po kroku (CA, certyfikaty, rejestr `identity/team.yaml`): [team-identity](team-identity.md). `doctor` w projekcie z włączonym zespołem sprawdza też poświadczenia `tls`, plik `ca`, zgodność `ca_fingerprint`, stan rejestru i termin ważności certyfikatu serwera i CA (ostrzeżenie 30 dni naprzód; terminu certyfikatów członków `doctor` nie sprawdza); wszystko to ostrzeżenia, tylko dla projektu z `team: true` w manifeście.
-- Nieznany klucz: w manifeście `doctor` ostrzega (`dashboard.<klucz>: unknown key (known: …)`); w configu maszyny `doctor` nieznanego klucza `dashboard` nie zgłasza.
-  `dashboard serve` **nie kończy się BLOCKED**: w obu przypadkach startuje z ostrzeżeniem w logu (`dashboard.worktrees unreadable (…)`) i z zakładką samego bieżącego katalogu,
-  bez zakładek worktree. Zła wartość znanego klucza w manifeście: `doctor` zgłasza błąd z nazwą klucza (bez wartości w komunikacie), a `serve` startuje tak samo.
+- Nieznany klucz: `doctor` ostrzega, a `dashboard serve` kończy się BLOCKED z nazwą klucza. Zła wartość: błąd z nazwą klucza,
+  bez wartości w komunikacie.
 
 ## Sekcja `prototype`
 
