@@ -162,6 +162,19 @@ class IssueTests(ServerCertCase):
         subject = openssl('x509', '-in', report['certificate'], '-noout', '-subject', '-nameopt', 'RFC2253').stdout
         self.assertNotIn(ADDRESS, subject.decode() if isinstance(subject, bytes) else subject)
 
+    def subject_of(self, report):
+        out = openssl('x509', '-in', report['certificate'], '-noout', '-subject', '-nameopt', 'RFC2253').stdout
+        return (out.decode() if isinstance(out, bytes) else out).strip()
+
+    def test_the_common_name_is_the_first_dns_name(self):
+        self.assertIn('CN=a.team.test', self.subject_of(self.ready(hosts=('a.team.test',), ips=())))
+
+    def test_the_common_name_is_a_fixed_label_for_an_address_and_for_a_name_too_long(self):
+        self.assertIn('CN=skillsync-server', self.subject_of(self.ready(hosts=(), ips=(ADDRESS,))))
+
+    def test_a_dns_name_over_the_common_name_limit_gets_the_fixed_label(self):
+        self.assertIn('CN=skillsync-server', self.subject_of(self.ready(hosts=('a' * 60 + '.team.test',), ips=())))
+
     def test_localhost_and_loopback_are_accepted_when_the_ca_permits_them(self):
         self.make_ca(permitted_dns=['localhost'], permitted_ip=['127.0.0.0/8'])
         report = self.issue(hosts=('localhost',), ips=('127.0.0.1',))

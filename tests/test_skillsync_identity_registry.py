@@ -144,7 +144,8 @@ class ApprovedRegistryTest(RegistryCase):
                 target.write_bytes(content)
                 result = self.read()
                 self.assertEqual((result['state'], result['reason']), ('dirty', 'differs-from-commit'), name)
-                self.assertNotIn('members', result)   # nobody is let in by a dirty tree
+                self.assertEqual(result['members'], [], name)   # nobody is let in by a dirty tree
+                self.assertIsNone(registry.find_member(result, ALA), name)
         for name, content in {'CRLF': base.replace(b'\n', b'\r\n'), 'mixed line endings': base.replace(b'\n', b'\r\n', 2)}.items():
             with self.subTest(name):   # control: the same text with other line endings is the committed registry
                 target.write_bytes(content)
@@ -152,10 +153,25 @@ class ApprovedRegistryTest(RegistryCase):
                 self.assertEqual(result['state'], 'approved', name)
                 self.assertEqual([member['name'] for member in result['members']], ['Ala Kowalska'])   # the members of the commit
 
+    def test_a_commit_with_crlf_against_a_tree_with_lf_is_the_same_registry(self):
+        # the other direction (`core.autocrlf=input`, `eol=lf`): the blob keeps CRLF, the tree holds LF
+        self.init()
+        text = document(('Ala Kowalska', ALA))
+        target = self.layer / 'identity' / 'team.yaml'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(text.replace('\n', '\r\n').encode('utf-8'))
+        self.git('-c', 'core.autocrlf=false', 'add', '-A')
+        self.git('-c', 'core.autocrlf=false', 'commit', '-q', '-m', 'registry')
+        (self.layer / 'identity' / 'team.yaml').write_bytes(text.encode('utf-8'))
+        self.assertEqual(self.read()['state'], 'approved')
+
     def test_the_members_come_from_the_commit_not_from_the_tree_even_with_crlf(self):
         self.committed(document(('Ala Kowalska', ALA)))
         (self.layer / 'identity' / 'team.yaml').write_bytes(document(('Ala Kowalska', ALA)).replace('\n', '\r\n').encode('utf-8'))
-        result = self.read()
+        with mock.patch.object(registry, 'parse_registry', wraps=registry.parse_registry) as parse:
+            result = self.read()
+        parse.assert_called_once()
+        self.assertNotIn(b'\r', parse.call_args[0][0])   # the parser got the committed (LF) bytes, not the tree
         self.assertEqual(result['state'], 'approved')
         self.assertIsNotNone(registry.find_member(result, ALA))
         self.assertIsNone(registry.find_member(result, STRANGER))
