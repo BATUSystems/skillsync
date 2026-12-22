@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from skillsync_workflow import backlog, backlog_cli  # noqa: E402
 from tests.test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
+from tests.tmp_paths import child  # noqa: E402
 
 FILE = 'docs/backlog.md'
 PROGRESS = 'docs/backlog.progress.md'
@@ -505,7 +506,7 @@ class RefusalTests(Fixture):
                 self.save()
                 self.blocked()
                 self.progress('--dry-run', code=2)
-                self.assertFalse((self.root / value.split('/')[0]).exists())
+                self.assertFalse(child(self.root, value.split('/')[0]).exists())
 
     def test_parent_is_a_regular_file(self):
         self.write('notes', 'a file, not a directory\n')
