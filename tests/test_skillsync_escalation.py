@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from skillsync_workflow.escalation import (  # noqa: E402
     EFFORTS, escalation_info, escalation_rules, validate_escalation)
 from skillsync_workflow import escalation, runs  # noqa: E402
-from tests.test_skillsync_workflow import WorkflowFixture  # noqa: E402
+import subprocess  # noqa: E402
+from tests.test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 
 
 def manifest_with(value):
@@ -179,6 +180,32 @@ class ChooseRuleTests(unittest.TestCase):
 
     def test_stop_threshold_is_three(self):
         self.assertEqual(escalation.STOP_AFTER, 3)
+
+    def test_stop_ceiling_is_one_past_the_largest_matching_after(self):
+        """Decision of 22.12 11:54: stop at max(3, 1 + the largest `after` of the matching rules)."""
+        cases = [([], 3), ([rule(2, effort='high')], 3), ([rule(2, effort='high'), rule(3, effort='xhigh')], 4),
+                 ([rule(5, effort='max')], 6)]
+        for rules, ceiling in cases:
+            with self.subTest(rules=rules):
+                self.assertEqual(escalation.stop_after(rules), ceiling)
+                self.assertFalse(escalation.is_stop(rules, ceiling - 1, False))
+                self.assertTrue(escalation.is_stop(rules, ceiling, False))
+                self.assertTrue(escalation.is_stop(rules, ceiling + 3, False))
+                self.assertFalse(escalation.is_stop(rules, ceiling, True))   # a step closed PASS never stops
+
+    def test_after_five_runs_three_and_four_without_a_rule_five_with_it_and_stops_at_six(self):
+        rules = [rule(5, effort='max')]
+        for failures, index, stop in ((3, None, False), (4, None, False), (5, 0, False), (6, 0, True)):
+            with self.subTest(failures=failures):
+                self.assertEqual(escalation.choose_rule(rules, failures)[0], index)
+                self.assertEqual(escalation.is_stop(rules, failures, False), stop)
+
+    def test_only_rules_that_match_role_and_cause_key_lift_the_ceiling(self):
+        rules = [rule(5, role='implementer', effort='max'), rule(4, cause_key='k-one', effort='high')]
+        self.assertEqual(escalation.stop_after(rules), 3)
+        self.assertEqual(escalation.stop_after(rules, role='implementer'), 6)
+        self.assertEqual(escalation.stop_after(rules, cause_key='k-one'), 5)
+        self.assertEqual(escalation.stop_after(rules, role='reviewer', cause_key='other'), 3)
 
     def test_no_rules_or_below_every_threshold(self):
         self.assertEqual(escalation.choose_rule([], 5), (None, None))
@@ -362,6 +389,31 @@ class EscalateCommandTests(EscalateFixture):
         self.record('S2', 'PASS')
         self.assertFalse(self.escalate('S2')['stop'])
 
+    def test_without_the_key_a_missing_run_or_step_is_off_with_exit_0(self):
+        for run, step in (('2026-01-01-missing', 'S1'), (RUN, 'S9')):
+            with self.subTest(run=run, step=step):
+                if run == RUN:
+                    self.fails('S1', 1)
+                before = self.snapshot() if (self.root / '.skillsync').exists() else None
+                data = self.report('escalate', '--run', run, '--step', step, '--note')
+                self.assertEqual((data['status'], data['enabled'], data['records'], data['failures'], data['stop'], data['noted']),
+                                 ('NOT_RUN', False, 0, 0, False, False))
+                if before is not None:
+                    self.assertEqual(self.snapshot(), before)
+        self.assertFalse((self.root / '.skillsync/runs/2026-01-01-missing').exists())
+
+    def test_a_pass_in_the_middle_does_not_close_the_step(self):
+        """K3 and the decision of 22.12 11:54: only the last record PASS closes the step; new failures after it stop again."""
+        self.fails('S1', 2)
+        self.record('S1', 'PASS')
+        data = self.escalate('S1')
+        self.assertEqual((data['failures'], data['stop']), (3, False))
+        self.fails('S1', 1)
+        data = self.escalate('S1')
+        self.assertEqual((data['failures'], data['stop']), (4, True))
+        self.enable([{'after': 2, 'effort': 'high'}])
+        self.assertTrue(self.escalate('S1')['stop'])
+
     def test_thresholds_two_and_three(self):
         self.enable()
         self.fails('S1', 1)
@@ -421,10 +473,16 @@ class EscalateCommandTests(EscalateFixture):
         data = self.escalate('S1')
         self.assertEqual((data['failures'], data['rule'], data['stop']), (3, 1, False))
         self.fails('S1', 1)
-        data = self.escalate('S1')       # żadna reguła nie sięga 4 prób
+        data = self.escalate('S1')       # reguła after 3 opłaca próbę 4; przy 4 porażkach stop
         self.assertEqual((data['failures'], data['stop']), (4, True))
         self.enable([{'after': 5, 'effort': 'max'}])
-        self.assertFalse(self.escalate('S1')['stop'])
+        data = self.escalate('S1')       # sufit 6: przy 4 porażkach jeszcze bez reguły i bez stop
+        self.assertEqual((data['failures'], data['rule'], data['stop']), (4, None, False))
+        self.fails('S1', 1)
+        self.assertEqual((self.escalate('S1')['rule'], self.escalate('S1')['stop']), (0, False))
+        self.fails('S1', 1)
+        data = self.escalate('S1')
+        self.assertEqual((data['failures'], data['rule'], data['stop']), (6, 0, True))
 
     def test_a_rule_for_another_role_does_not_lift_the_stop(self):
         self.enable([{'role': 'implementer', 'after': 3, 'effort': 'high'}])
@@ -457,6 +515,50 @@ class EscalateCommandTests(EscalateFixture):
             self.assertEqual((data['status'], data['enabled'], data['noted']), ('BLOCKED', False, False))
             self.assertIn('No records of run 2026-01-01-missing', data['reason'])
         self.assertFalse((self.root / '.skillsync/runs/2026-01-01-missing').exists())
+
+    def test_a_missing_step_or_a_bad_id_is_blocked_with_the_option_name(self):
+        self.enable()
+        self.fails('S1', 1)
+        before = self.snapshot()
+        for args, reason in ((('--run', RUN, '--step', 'S9'), f'No records of step S9 in run {RUN}'),
+                             (('--run', RUN, '--step', '../S1'), '--step'),
+                             (('--run', '../runs', '--step', 'S1'), '--run')):
+            with self.subTest(args=args):
+                data = self.report('escalate', *args, '--note', code=2)
+                self.assertEqual((data['status'], data['enabled'], data['noted']), ('BLOCKED', False, False))
+                self.assertIn(reason, data['reason'])
+                self.assertNotIn('--run-id', data['reason'])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_every_string_of_the_answer_is_redacted(self):
+        token = 'gh' + 'p_' + 'Ab1' * 12   # built at run time: no literal token in the source
+        self.enable()
+        self.fails('S1', 2)
+        for args, code in ((('--step', 'S1', '--role', token), 0), (('--step', 'S9', '--role', token), 2)):
+            with self.subTest(code=code):
+                result = self.cli('escalate', '--run', RUN, *args)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertNotIn(token, result.stdout + result.stderr)
+                self.assertIn('[REDACTED]', json.loads(result.stdout)['role'])
+
+    def plain(self, *args):
+        """The command without --json (the fixture's `cli` always adds it)."""
+        return subprocess.run([sys.executable, str(CLI), 'escalate', str(self.root), '--run', RUN, *map(str, args)],
+                              capture_output=True, text=True, timeout=20, cwd=self.root)
+
+    def test_text_output_without_json(self):
+        self.fails('S1', 2)
+        result = self.plain('--step', 'S1')
+        self.assertEqual((result.returncode, result.stdout.splitlines()), (0, ['NOT_RUN: S1 failures=2 stop=no (workflow.escalation is off)']))
+        self.enable([{'after': 2, 'effort': 'high'}])
+        result = self.plain('--step', 'S1')
+        self.assertEqual((result.returncode, result.stdout.splitlines()), (0, ['PASS: S1 failures=2 stop=no', 'rule=0 model=- effort=high']))
+        before = self.snapshot()
+        result = self.plain('--step', 'S9', '--note')
+        self.assertEqual((result.returncode, result.stdout), (2, ''))
+        self.assertIn(f'skillsync: No records of step S9 in run {RUN}', result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertEqual(self.snapshot(), before)
 
     def test_without_note_the_run_files_stay_byte_identical(self):
         self.enable()
@@ -494,7 +596,7 @@ class EscalateCommandTests(EscalateFixture):
         self.assertEqual(self.log_lines()[-1][len('- HH:MM '):], 'eskalacja: S1 próba 4 (bez klucza) -> model=opus')
         self.fails('S1', 1)
         self.escalate('S1', '--note')
-        self.assertEqual(self.log_lines()[-1][len('- HH:MM '):], 'eskalacja: S1 próba 5 (bez klucza) -> model=opus; stop')
+        self.assertEqual(self.log_lines()[-1][len('- HH:MM '):], 'eskalacja: S1 próba 5 (bez klucza) -> stop')   # sufit 4: reguła after 3
         self.fails('S2', 1)
         self.escalate('S2', '--note')
         self.assertEqual(self.log_lines()[-1][len('- HH:MM '):], 'eskalacja: S2 próba 2 (bez klucza) -> bez zmiany')
@@ -504,10 +606,11 @@ class EscalateCommandTests(EscalateFixture):
         self.fails('S1', 3, 'k-one')
         self.escalate('S1', '--note')
         self.assertRegex(self.log_lines()[-1], NOTE_LINE)
-        self.assertTrue(self.log_lines()[-1].endswith('eskalacja: S1 próba 4 (k-one) -> effort=low; stop'))
+        self.assertTrue(self.log_lines()[-1].endswith('eskalacja: S1 próba 4 (k-one) -> stop'))   # bez `;`: Kokpit dzieli linię po `;`
         self.enable([{'role': 'x', 'after': 2, 'effort': 'low'}])
         self.escalate('S1', '--note')
-        self.assertTrue(self.log_lines()[-1].endswith('eskalacja: S1 próba 4 (k-one) -> bez zmiany; stop'))
+        self.assertTrue(self.log_lines()[-1].endswith('eskalacja: S1 próba 4 (k-one) -> stop'))
+        self.assertNotIn(';', self.log_lines()[-1])
 
     def test_every_call_with_note_adds_one_more_line(self):
         self.enable()

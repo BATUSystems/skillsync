@@ -1,4 +1,8 @@
-"""Validation and reading of the optional manifest key `workflow.escalation` (CORE-2110-ESCALATE, step E1).
+"""The optional manifest key `workflow.escalation` and the `escalate` command (CORE-2110-ESCALATE).
+
+Validation and reading of the key (`validate_escalation`, `escalation_rules`, `escalation_info`), the choice of a rule
+(`choose_rule`), the stop after `STOP_AFTER` failures (`is_stop`) and the command `skillsync escalate` (`cmd_escalate`,
+`register`), which counts the failed attempts of a step in the records of a run (`runs.step_failures`).
 
 The key is a list of rules that tell an orchestrator which `model` and `effort` to use for the next
 sub-agent call of a step that already failed. Like `workflow.ceremony` it is read only from the project
@@ -12,6 +16,7 @@ Rule keys: `role` (optional, non-empty string), `cause_key` (optional, `[a-z0-9]
 """
 import json
 import re
+import sys
 
 KEY = 'workflow.escalation'
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
@@ -125,18 +130,25 @@ def choose_rule(rules, failures, role=None, cause_key=None):
     return best if best else (None, None)
 
 
-def is_stop(rules, failures, passed, role=None, cause_key=None):
-    """True when the step has `STOP_AFTER` failures, no PASS and (with a table) no matching rule reaches `failures` or more."""
-    if passed or failures < STOP_AFTER:
-        return False
-    return not any(rule['after'] >= failures
-                   and (rule.get('role') is None or rule['role'] == role)
-                   and (rule.get('cause_key') is None or rule['cause_key'] == cause_key)
-                   for rule in rules)
+def stop_after(rules, role=None, cause_key=None):
+    """The number of failures at which a step stops: `max(STOP_AFTER, 1 + the largest after)` of the rules that match `role` and
+    `cause_key` (decision of 22.12 11:54). A rule `after: n` pays for attempt n+1, so it lifts the ceiling to n+1 and no further:
+    the ceiling stays finite. Without a matching rule (or with `after: 2` only) the step stops at `STOP_AFTER` failures."""
+    afters = [rule['after'] for rule in rules
+              if (rule.get('role') is None or rule['role'] == role)
+              and (rule.get('cause_key') is None or rule['cause_key'] == cause_key)]
+    return max([STOP_AFTER] + [after + 1 for after in afters])
+
+
+def is_stop(rules, failures, closed_pass, role=None, cause_key=None):
+    """True when the step is not closed with PASS (its last record) and has `stop_after(...)` failures or more."""
+    return not closed_pass and failures >= stop_after(rules, role, cause_key)
 
 
 def _note_line(step, failures, cause_key, rule, stop):
-    if rule is None:
+    if stop:   # no `;`: the status page splits a line into segments at `;`
+        action = 'stop'
+    elif rule is None:
         action = 'bez zmiany'
     else:
         parts = []
@@ -146,38 +158,45 @@ def _note_line(step, failures, cause_key, rule, stop):
             parts.append(f"effort={rule['effort']}")
         action = ' '.join(parts)
     text = f"eskalacja: {step} pr\u00f3ba {failures + 1} ({cause_key or 'bez klucza'}) -> {action}"
-    return text + ('; stop' if stop else '')
+    return text
 
 
 def cmd_escalate(args):
     from . import runs   # lazy: `runs` is a heavy import and the other light commands must not load it
     from .common import read_project
     root, manifest = read_project(args.path, getattr(args, 'manifest', None))
+    info = escalation_info(manifest)
     try:
         step = runs._slug(args.step, '--step')
-        records = runs.read_run_records(root, args.run)
-        if not records:
-            raise ValueError(f'No records of run {args.run}')
+        run_id = runs._slug(args.run, '--run')
+        if info.get('error'):
+            raise ValueError(info['error'])
+        records = runs.read_run_records(root, run_id)
+        counts = runs.step_failures(records, step)
+        if info['enabled'] and not records:   # without the key the command is off: NOT_RUN and exit 0, whatever the records
+            raise ValueError(f'No records of run {run_id}')
+        if info['enabled'] and not counts['records']:
+            raise ValueError(f'No records of step {step} in run {run_id}')
+        note_path = runs._note_path(root, run_id) if args.note and info['enabled'] else None
     except ValueError as error:
         return _blocked(args, {'step': args.step, 'role': args.role}, str(error))
-    info = escalation_info(manifest)
     result = {'status': 'NOT_RUN', 'enabled': False, 'step': step, 'role': args.role}
-    if info.get('error'):
-        return _blocked(args, result, info['error'])
-    counts = runs.step_failures(records, step)
-    if not counts['records']:
-        return _blocked(args, result, f'No records of step {step} in run {args.run}')
     rules = info['rules']
     index, rule = choose_rule(rules, counts['failures'], args.role, counts['cause_key']) if rules else (None, None)
-    stop = is_stop(rules, counts['failures'], counts['passed'], args.role, counts['cause_key'])
+    stop = is_stop(rules, counts['failures'], counts['last_status'] == 'PASS', args.role, counts['cause_key'])   # K3: a step closed PASS
     result.update(enabled=info['enabled'], status='PASS' if info['enabled'] else 'NOT_RUN',
                   records=counts['records'], failures=counts['failures'], cause_key=counts['cause_key'],
                   model=rule['model'] if rule else None, effort=rule['effort'] if rule else None,
                   rule=index, stop=stop, noted=False)
-    if args.note and info['enabled']:
+    if note_path is not None:
         from . import plan_fresh
         note = runs._note_text(_note_line(step, counts['failures'], counts['cause_key'], rule, stop))
-        result['noted'] = plan_fresh.append_note(runs._note_path(root, args.run), note, step, counts['last_status'])[0]
+        try:
+            result['noted'], warnings = plan_fresh.append_note(note_path, note, step, counts['last_status'])
+        except ValueError as error:
+            return _blocked(args, result, str(error))
+        for warning in warnings:   # like `checkpoint --note`: the line may be written and still worth a warning
+            print(f'skillsync: warning: {runs._redact(warning)}', file=sys.stderr)
     _print(args, result)
     return 0
 
@@ -185,19 +204,27 @@ def cmd_escalate(args):
 def _blocked(args, result, reason):
     """BLOCKED (exit 2): a missing run or step, a bad argument or a bad key; with --json as JSON, otherwise the text the other commands print."""
     if not args.json:
-        raise ValueError(reason)
-    from .quality import _redact
-    _print(args, {**result, 'status': 'BLOCKED', 'enabled': False, 'noted': False, 'reason': _redact(reason)})
+        raise ValueError(reason)   # `main` prints `skillsync: <reason>` (redacted) and exits with 2
+    _print(args, {**result, 'status': 'BLOCKED', 'enabled': False, 'noted': False, 'reason': reason})
     return 2
 
 
-def _print(args, result):
+def _clean(value):
+    """Every string of the result redacted, like `runs._emit`: `--step`, `--role` and the reason are free text of the caller."""
     from .quality import _redact
+    if isinstance(value, str):
+        return _redact(value)
+    if isinstance(value, dict):
+        return {key: _clean(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_clean(item) for item in value]
+    return value
+
+
+def _print(args, result):
+    result = _clean(result)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
-        return
-    if result['status'] == 'BLOCKED':
-        print(f"BLOCKED: {_redact(result['reason'])}")
         return
     first = f"{result['status']}: {result['step']} failures={result['failures']} stop={'yes' if result['stop'] else 'no'}"
     if not result['enabled']:
