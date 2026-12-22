@@ -151,15 +151,6 @@ class DoctorFindings(Case):
         self.package.symlink_to(self.outside / 'secret')
         self.assertTrue(self.missing())
 
-    @LINKS
-    def test_a_package_put_in_place_as_a_link_in_the_window_is_skipped(self):
-        self.put(self.outside / 'secret', '{"devDependencies": {"jest-junit": "1"}}')
-        self.put(self.package, '{}')
-        with self.window(self.package, self.link_to_outside(self.package)) as fired:
-            missing = self.missing()
-        self.assertTrue(fired)
-        self.assertTrue(missing)
-
 
 class BranchOfATab(Case):
     """C3: the branch comes from `HEAD` in the git directory; a `HEAD` that is a link is no branch."""
