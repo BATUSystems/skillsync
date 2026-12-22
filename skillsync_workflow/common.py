@@ -617,11 +617,52 @@ def _configured_redact_env():
     return names
 
 
+def _windows_environment():
+    """`[(name, value)]` of the environment block of this process as Windows keeps it, with the names in the case they were given (`githubPat`):
+    `os.environ` upper-cases every name there, so the camelCase of a name (`name_parts`) is gone. The entries that start with `=` (`=C:=C:\\path`, the
+    current directories of the drives) are not variables. `ctypes` is imported here, in the one branch that needs it. Raises `OSError` when the block cannot be read."""
+    import ctypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.GetEnvironmentStringsW.restype = ctypes.c_void_p
+    kernel.FreeEnvironmentStringsW.argtypes = [ctypes.c_void_p]
+    block = kernel.GetEnvironmentStringsW()
+    if not block:
+        raise OSError('the environment block cannot be read')
+    items, address = [], block
+    try:
+        while True:
+            entry = ctypes.wstring_at(address)
+            if not entry:
+                break
+            address += (len(entry) + 1) * ctypes.sizeof(ctypes.c_wchar)
+            if entry.startswith('='):
+                continue
+            name, _, value = entry.partition('=')
+            items.append((name, value))
+    finally:
+        kernel.FreeEnvironmentStringsW(block)
+    return items
+
+
+def _environment_items():
+    """`[(name, value)]` of the environment for the masking. On Windows the names come from the block of the process (original case), and every
+    variable that only `os.environ` has is added (it is never fewer variables than before); a block that cannot be read leaves `os.environ` alone."""
+    items = list(os.environ.items())
+    if sys.platform == 'win32':
+        try:
+            native = _windows_environment()
+        except Exception:   # not readable: the names of `os.environ` (upper case) are what there is
+            return items
+        seen = {name.casefold() for name, _ in native}
+        return native + [(name, value) for name, value in items if name.casefold() not in seen]
+    return items
+
+
 def _environment_secrets():
     """The secrets of the environment (8+ characters, a name that says so or a name of `redact.env` of the machine config), with the variants for Windows line ends; read from `os.environ` at every call of this function."""
     found = []
     configured = _configured_redact_env()
-    for name, secret in os.environ.items():
+    for name, secret in _environment_items():
         if len(secret) < SECRET_MIN_LENGTH:
             continue
         if name.casefold() in configured or (environment_name(name) and name.upper() != 'PWD'   # the working directory
