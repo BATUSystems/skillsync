@@ -66,6 +66,11 @@ class TheNamesAreTheirCase(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == 'win32', 'windows-only: the environment block of the process')
 class TheRealBlock(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {'SKILLSYNC_CONFIG': os.devnull + '.absent'})   # not the config of this machine
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def child(self, code, **variables):
         env = {key: value for key, value in os.environ.items()}
         env.update(variables)

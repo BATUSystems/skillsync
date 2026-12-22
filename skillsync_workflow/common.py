@@ -594,10 +594,10 @@ _REDACT_ENV_CACHE = (None, frozenset())   # ((path, mtime_ns, size) of the last 
 
 
 def _configured_redact_env():
-    global _REDACT_ENV_CACHE
     """The case-folded names of `redact.env` from the machine config, read again only when the file changed (path, mtime and size). Fail-safe: a
     config that is missing, unreadable, forbidden to the tests (`SKILLSYNC_FORBID_REAL_CONFIG`) or wrongly typed never raises here: the string names
     that can be read are used (masking more), the built-in rules stay."""
+    global _REDACT_ENV_CACHE
     try:
         path = machine_config.config_path()
         info = os.stat(path)
