@@ -39,7 +39,7 @@ class Case(unittest.TestCase):
 
     def put(self, path, text):
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding='utf-8')
+        path.write_bytes(text.encode('utf-8'))   # bytes: no newline translation (the sha of a plan must be the same on Windows)
         return path
 
     @contextlib.contextmanager
