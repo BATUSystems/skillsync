@@ -116,8 +116,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **`test-run`: several `unittest` modules in one command are counted whole.** Modules run one after another in one command (a loop of `python -m unittest <module>`, the logs glued)
   print one block each (`Ran N tests` and one `OK (...)` or `FAILED (...)` line), and the counters read the first block only, so a run of 1203 tests was recorded as 22
   and a run of 418 as 2 (status and exit code were right; the counters had `source: regex`). The counters now sum every `Ran N tests` line and every `skipped=N` of a closing
-  `OK (...)` / `FAILED (...)` line, both read from the start of a line, so a `-v` line that names `skipped=` in its text does not count; the failures of the blocks are summed too
-  (`FAILED (failures=…, errors=…)`, also the failures that a clean exit code hides, and the pytest summaries). A run of one block reads as before. The defect is older
+  `OK (...)` / `FAILED (...)` line, both read from the start of a line (a coloured closing line of Python 3.13 and a Windows console are read too), so a `-v` line that names `skipped=` in its text does not count; the failures of the blocks are summed too
+  (`FAILED (failures=…, errors=…, unexpected successes=…)`, `expected failures` do not count, also the failures that a clean exit code hides, and the pytest summaries). A run of one block reads as before. The defect is older
   than 2.11.0 (2.10.0 reads the same way).
 
 

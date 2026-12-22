@@ -28,7 +28,7 @@ from pathlib import Path
 from ..checkpoint_log import ids_in_progress, parse_checkpoints
 from ..common import read_project
 from ..fsutil import isabs
-from ..quality import _cargo_totals, _test_counts, _vstest_summary, evidence_reason, karma_unexecuted_reason, run_validation
+from ..quality import _ANSI_SEQ, _cargo_totals, _test_counts, _vstest_summary, evidence_reason, karma_unexecuted_reason, run_validation
 from ..runs import _slug
 from . import test_events as events
 from . import test_gate
@@ -47,9 +47,9 @@ def _failure_count(output, tool=None):
     block = _vstest_summary(output) if tool == 'vstest' else None
     if block:
         total = block['failed']
-    unittest_blocks = _UNITTEST_FAILED.findall(output)   # one `FAILED (...)` line per module run: several modules in one command are summed
+    unittest_blocks = _UNITTEST_FAILED.findall(_ANSI_SEQ.sub('', output))   # one `FAILED (...)` line per module run: several modules in one command are summed
     if unittest_blocks:
-        total = sum(int(n) for block in unittest_blocks for kind, n in re.findall(r'(failures|errors)=(\d+)', block))
+        total = sum(int(n) for block in unittest_blocks for _kind, n in _UNITTEST_KIND.findall(block))
     found = re.search(r'(\d+) failed', output)
     total = max(total, int(found.group(1))) if found else total
     karma = karma_line.read_output(output)
@@ -59,6 +59,7 @@ def _failure_count(output, tool=None):
 
 
 _UNITTEST_FAILED = re.compile(r'(?m)^FAILED \(([^)\n]*)\)')
+_UNITTEST_KIND = re.compile(r'(?<!expected )\b(failures|errors|unexpected successes)=(\d+)')   # `expected failures=N` is not a failure; an unexpected success is (Python 3.12+)
 _PYTEST_SUMMARY = re.compile(r'(?m)^(?:=+ )?(?:\d+ (?!failed)\w+(?: \w+)?, )*(\d+) failed\b[^\n]* in [\d.:]+s')
 
 
@@ -73,10 +74,9 @@ def _hidden_failures(output, source='regex'):
     `Test Files`), Jest (`Tests: 1 failed, ...`) and cargo (the sum of `F failed` over every `test result:` line, one per test binary), read with the patterns of
     the adapters and of `quality._cargo_totals`; for `junit` and `adapter` those lines are the business of the report or of the adapter. 0 when the output names none."""
     output = events._ANSI.sub('', output)   # a coloured summary (`--color=yes`) starts with an escape, not with the text
-    total = 0
-    total = sum(int(n) for found in _UNITTEST_FAILED.finditer(output) for kind, n in re.findall(r'(failures|errors)=(\d+)', found.group(1)))   # one line per module run: summed
+    unittest_total = sum(int(n) for found in _UNITTEST_FAILED.finditer(output) for _kind, n in _UNITTEST_KIND.findall(found.group(1)))   # one line per module run: summed
     pytest_total = sum(int(found.group(1)) for found in _PYTEST_SUMMARY.finditer(output))
-    total = max(total, pytest_total)
+    total = max(unittest_total, pytest_total)   # one tool's runs add up; two tools in one output report the same run as often as another one, so the larger one counts (the status is BLOCKED either way)
     if source == 'regex':
         for line in output.splitlines():   # splitlines drops a trailing `\r` of a Windows console
             if len(line) > _MAX_SUMMARY_LINE:
