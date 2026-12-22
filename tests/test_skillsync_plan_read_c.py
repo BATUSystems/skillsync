@@ -126,6 +126,28 @@ class RunRecord(Case):
         self.assertEqual(result, ({}, set()))
 
 
+class RunRecordParity(Case):
+    """What `_run_record` accepted before the reader changed: a record of at most 4 MiB, UTF-8, a JSON object; anything else is `{}`."""
+
+    def read(self, data):
+        path = self.root / '.skillsync' / 'runs' / 'r1.json'
+        path.parent.mkdir(parents=True)
+        path.write_bytes(data)
+        return test_gate._run_record(self.root, 'r1')
+
+    def test_control_an_object_is_read(self):
+        self.assertEqual(self.read(b'{"a": 1}'), {'a': 1})
+
+    def test_a_record_over_the_limit_is_empty(self):
+        self.assertEqual(self.read(b'{"a": "' + b'x' * (4 * 1024 * 1024) + b'"}'), {})
+
+    def test_a_record_that_is_not_utf8_or_not_an_object_is_empty(self):
+        self.assertEqual(self.read(b'{"a": "\xff"}'), {})
+
+    def test_a_record_that_is_not_an_object_is_empty(self):
+        self.assertEqual(self.read(b'[1, 2]'), {})
+
+
 class DoctorFindings(Case):
     """C2: `angular.json` and `package.json` decide only the finding `tests-reporter-missing`; a file outside the project must not silence it."""
 
@@ -218,6 +240,17 @@ class StampOfTheHistory(Case):
     def head_stamp(self):
         return history._git_stamp(self.root, [])[1][0]   # the stat of `HEAD` of the git directory the stamp settled on
 
+    def test_a_relative_gitdir_with_dots_names_the_git_directory(self):
+        gd = self.root / 'meta' / 'wt1'
+        self.put(gd / 'HEAD', 'ref: refs/heads/x\n')
+        self.put(gd / 'commondir', '..')
+        self.put(self.root / 'meta' / 'packed-refs', '')
+        sub = self.root / 'sub'
+        self.put(sub / '.git', 'gitdir: ../meta/wt1\n')
+        stamp = history._git_stamp(sub, [])[1]
+        self.assertIsNotNone(stamp[0])   # HEAD of the git directory
+        self.assertIsNotNone(stamp[3])   # packed-refs of the common directory (`commondir` is `..`)
+
     def test_control_a_regular_git_file_names_the_git_directory(self):
         self.put(self.dot_git, f'gitdir: {self.gd}\n')
         self.assertIsNotNone(self.head_stamp())
@@ -294,6 +327,7 @@ class ChangeOfAPlanStatus(Case):
         self.assertEqual(caught.exception.code, 'planGone')
 
 
+@unittest.skipUnless(shutil.which('git'), 'git is not installed')
 class WorktreeGitdir(Case):
     """C6: the checkouts the milestone watcher stats come from `worktrees/<id>/gitdir` of the common directory; a `gitdir` that is a link names none."""
 

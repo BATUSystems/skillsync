@@ -191,7 +191,7 @@ def _git_stamp(root: Path, paths) -> tuple:
     common = git
     try:
         if git.is_file():   # a worktree: `gitdir: <path>`, its common directory in `commondir`
-            git = Path(git.parent, decode_text(read_inside(git.parent, git, 4096)).partition(':')[2].strip())   # no link on the way (`doc_open`)
+            git = Path(os.path.normpath(Path(git.parent, decode_text(read_inside(git.parent, git, 4096)).partition(':')[2].strip())))   # no link on the way (`doc_open`); `..` of a relative `gitdir:` is folded (`doc_open` refuses it)
             common = Path(git, decode_text(read_inside(git, git / 'commondir', 4096)).strip())
     except (OSError, ValueError):
         pass
