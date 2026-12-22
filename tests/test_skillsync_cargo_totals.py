@@ -90,6 +90,28 @@ class Runs(Base):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(state.counts['total'], 5, state.end)
 
+    # C2b: a failed binary behind exit code 0 (`cargo test || true`, a wrapper) is not a PASS on any path that reads the summaries
+    HIDDEN = (('auto', ()), ('lines', ('--format', 'lines')), ('cargo-test quiet', ('--format', 'cargo-test')))
+
+    def nth_run(self, n, text, *extra):   # one step, attempts 1, 2, 3 of the paths in order
+        done = self.run_cli('--step', 'F1.1', *extra, '--', sys.executable, '-c', script(text, 0))
+        return done, self.attempt(n=n)
+
+    def test_a_failed_summary_behind_exit_0_blocks_on_every_summary_path(self):
+        for n, (label, extra) in enumerate(self.HIDDEN, 1):
+            with self.subTest(path=label):
+                done, state = self.nth_run(n, output((0,), (3, 2, 0), (4,)), *extra)
+                self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+                self.assertEqual((state.end['status'], state.counts['failed'], state.counts['passed']), ('BLOCKED', 2, 7), state.end)
+                self.assertIn('the exit code is 0 but the output reports 2 failed tests', state.end['reason'])
+
+    def test_a_clean_workspace_behind_exit_0_still_passes(self):
+        for n, (label, extra) in enumerate(self.HIDDEN, 1):
+            with self.subTest(path=label):
+                done, state = self.nth_run(n, output((0,), (5,), (20,)), *extra)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertEqual((state.end['status'], state.counts['total'], state.counts['failed']), ('PASS', 25, 0), state.end)
+
 
 if __name__ == '__main__':
     unittest.main()
