@@ -425,7 +425,8 @@ class StatusKeywordsAndTexts(ProjectCase):
         english = status.pre_implement_state(self.root, SPEC_REL, plan, 'draft', lang='en')
         self.assertEqual(english['verdict'], 'NEEDS_CHANGES')
         self.assertEqual(english['warning'], 'pre-implement: verdict NEEDS_CHANGES (.skillsync/runs/r1/pre-implement.md); '
-                                             'resolve the findings before "GO implement"')
+                                             'resolve the findings before "GO implement"; a new gate and a new report with the line '
+                                             '"Supersedes: name-of-the-old-report" clear this warning')
         # K19/R6: the default language of the JSON fields is English (no machine language involved)
         self.assertEqual(status.pre_implement_state(self.root, SPEC_REL, plan, 'draft')['warning'], english['warning'])
         polish = status.pre_implement_state(self.root, SPEC_REL, plan, 'draft', lang='pl')

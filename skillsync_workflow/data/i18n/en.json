@@ -229,7 +229,7 @@
   "srv.stage.reviewN": "Review ×{n}",
   "srv.status.noPre": "no pre-implement: the spec has sections {sections}, and .skillsync/runs/{run}/ has no pre-implement*.md with a \"Verdict: READY|NEEDS_CHANGES|BLOCKED\" line",
   "srv.status.noPreNoRun": "no pre-implement: the spec has sections {sections}, and the plan has no valid \"Run:\" line (it is not known where to look for the report)",
-  "srv.status.preVerdict": "pre-implement: verdict {verdict} ({report}); resolve the findings before \"GO implement\"",
+  "srv.status.preVerdict": "pre-implement: verdict {verdict} ({report}); resolve the findings before \"GO implement\"; a new gate and a new report with the line \"Supersedes: name-of-the-old-report\" clear this warning",
   "srv.tip.codeReviews": "code-review*/final-review* reports in the run directory",
   "srv.tip.noPlan": "no plan",
   "srv.tip.noSpec": "no spec",

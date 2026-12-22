@@ -234,7 +234,7 @@
   "srv.stage.reviewN": "Review ×{n}",
   "srv.status.noPre": "brak pre-implement: spec ma sekcje {sections}, a w .skillsync/runs/{run}/ nie ma pre-implement*.md z linią „Werdykt: READY|NEEDS_CHANGES|BLOCKED”",
   "srv.status.noPreNoRun": "brak pre-implement: spec ma sekcje {sections}, a plan nie ma poprawnej linii „Przebieg:” (nie wiadomo, gdzie szukać raportu)",
-  "srv.status.preVerdict": "pre-implement: werdykt {verdict} ({report}); rozwiąż uwagi przed „GO implement”",
+  "srv.status.preVerdict": "pre-implement: werdykt {verdict} ({report}); rozwiąż uwagi przed „GO implement”; ponowna bramka i nowy raport z linią „Zastępuje: nazwa-starego-raportu” zdejmują to ostrzeżenie",
   "srv.tip.codeReviews": "raporty code-review*/final-review* w katalogu przebiegu",
   "srv.tip.noPlan": "brak planu",
   "srv.tip.noSpec": "brak speca",
