@@ -22,7 +22,7 @@ import time
 import unicodedata
 import yaml
 
-from . import oserrors
+from . import machine_config, oserrors
 from .machine_config import LayerError, add_layer_argument
 from .secret_words import FLAG_WORD as SECRET_FLAG_WORD, VALUE_PATTERN, WORKDIR_NAMES, environment_name, is_path, mask_token_shapes, secret_key_name, short_pairs  # noqa: F401 (re-exported)
 
@@ -570,12 +570,62 @@ _AUTHORIZATION = re.compile(r'(?i)(authorization\s*[:=]\s*(?:(?:bearer|basic|dig
 _BEARER = re.compile(r'(?i)(\bbearer\s+)[^\s\x22\x27,;]+')
 
 
+_REDACT_ENV_MESSAGE = 'Machine config: redact.env must be a list of non-empty environment variable names'
+
+
+def redact_env_names(config):
+    """The names of the key `redact.env` of the machine config (a list of names of environment variables whose values `redact` masks whatever the
+    name), as a set of case-folded names; empty when the key is not there. A wrong type is a `ValueError` with a fixed message (the same one for
+    every error, it never quotes the config). `redact` itself never raises on a bad config: see `_configured_redact_env`."""
+    section = config.get('redact') if isinstance(config, dict) else None
+    if section is None:
+        return frozenset()
+    names = section.get('env') if isinstance(section, dict) else False
+    if names is None:
+        return frozenset()
+    if not isinstance(names, list) or not all(isinstance(name, str) and name.strip() and '=' not in name and '\0' not in name for name in names):
+        raise ValueError(_REDACT_ENV_MESSAGE)
+    return frozenset(name.strip().casefold() for name in names)
+
+
+_REDACT_ENV_CACHE = [None, frozenset()]   # [(path, mtime_ns, size) of the last read, the names]
+
+
+def _configured_redact_env():
+    """The case-folded names of `redact.env` from the machine config, read again only when the file changed (path, mtime and size). Fail-safe: a
+    config that is missing, unreadable, forbidden to the tests (`SKILLSYNC_FORBID_REAL_CONFIG`) or wrongly typed never raises here: the string names
+    that can be read are used (masking more), the built-in rules stay."""
+    try:
+        path = machine_config.config_path()
+        info = os.stat(path)
+    except (OSError, RuntimeError):
+        return frozenset()
+    key = (str(path), info.st_mtime_ns, info.st_size)
+    if _REDACT_ENV_CACHE[0] == key:
+        return _REDACT_ENV_CACHE[1]
+    names = frozenset()
+    try:
+        config = read_machine_config_yaml(path)
+        try:
+            names = redact_env_names(config)
+        except ValueError:
+            listed = config['redact']['env'] if isinstance(config.get('redact'), dict) and isinstance(config['redact'].get('env'), list) else []
+            names = frozenset(name.strip().casefold() for name in listed if isinstance(name, str) and name.strip())
+    except Exception:   # an unreadable or invalid config: no names, the built-in rules stay
+        names = frozenset()
+    _REDACT_ENV_CACHE[:] = [key, names]
+    return names
+
+
 def _environment_secrets():
-    """The secrets of the environment (8+ characters, a name that says so), with the variants for Windows line ends; read from `os.environ` at every call of this function."""
+    """The secrets of the environment (8+ characters, a name that says so or a name of `redact.env` of the machine config), with the variants for Windows line ends; read from `os.environ` at every call of this function."""
     found = []
+    configured = _configured_redact_env()
     for name, secret in os.environ.items():
-        if (len(secret) >= SECRET_MIN_LENGTH and environment_name(name) and name.upper() != 'PWD'   # the working directory
-                and not (name.upper() in WORKDIR_NAMES and is_path(secret))):
+        if len(secret) < SECRET_MIN_LENGTH:
+            continue
+        if name.casefold() in configured or (environment_name(name) and name.upper() != 'PWD'   # the working directory
+                                             and not (name.upper() in WORKDIR_NAMES and is_path(secret))):
             found.append(secret)
             if '\n' in secret:   # a multi-line secret (a PEM key) in a file with Windows line ends
                 found.append(secret.replace('\n', '\r\n'))

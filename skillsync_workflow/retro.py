@@ -19,7 +19,7 @@ import unicodedata
 
 import yaml
 
-from .common import (add_project_arguments, discover_excludes, emit, is_excluded, load_yaml, read_yaml, redact,
+from .common import (add_project_arguments, discover_excludes, emit, is_excluded, load_yaml, read_yaml, redact_env_names, redact,
                      require_layerset)
 from .project_context import load_layer_project
 from . import layers as _layers
@@ -928,6 +928,7 @@ def _retro_all(args):
     try:
         config = _machine_config()
         discover_excludes(config)
+        redact_env_names(config)   # a wrong `redact.env` is reported here (`redact` itself never raises on it)
     except ValueError as error:
         return _emit({"status": "BLOCKED", "reason": str(error)}, args.json)
     from . import retro_scan  # wspólny czytnik sygnałów; import leniwy (retro_scan importuje ten moduł)
