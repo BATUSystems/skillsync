@@ -32,6 +32,31 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.10.0 → 2.11.0
+
+Wydanie MINOR (sekcja **Breaking** to „None.”). Sekcja opisuje na razie paczkę M3; pozostałe paczki 2.11.0 dopisują się tutaj.
+
+- **Moduły Kokpitu w pakiecie `skillsync_workflow/dashboard/` (M3).** CLI, JSON, formaty, kody wyjścia i zachowanie są bez zmian.
+  `skillsync_workflow/dashboard.py` to teraz `skillsync_workflow/dashboard/core.py`, a `dashboard_agents`, `dashboard_attach`, `dashboard_detach`,
+  `dashboard_estimates`, `dashboard_forecast`, `dashboard_http`, `dashboard_ports`, `dashboard_sessions`, `dashboard_tests`, `dashboard_token`,
+  `identity` i `servers` leżą w `skillsync_workflow/dashboard/` bez przedrostka. Stare nazwy importu tych dwunastu modułów działają w 2.11.x
+  i 2.12.x i dają ten sam obiekt co nowe; usunięte zostaną najwcześniej w 2.13.0. Dawny moduł `skillsync_workflow.dashboard` aliasu nie ma,
+  bo ta nazwa jest teraz pakietem: odwołanie do jego atrybutu (np. `dashboard.build_status`) daje `AttributeError` ze wskazaniem nowej nazwy.
+  Własny kod w Pythonie przepnij, np.:
+
+  ```python
+  from skillsync_workflow.dashboard import core as dashboard
+  from skillsync_workflow.dashboard import http
+  ```
+
+1. **Zatrzymaj procesy na starym kodzie przed instalacją:** usługę watch (`skillsync-ctl stop`, Linux) i serwery (`skillsync servers stop --all`).
+   Proces na starym kodzie, który już po instalacji ładuje moduł przy pierwszym użyciu, dostałby pakiet `dashboard` zamiast dawnego modułu.
+2. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.11.0`, potem warstwy (`skillsync layers update core --ref v2.11.0`).
+3. Projekty: przeniesienie modułów nie zmienia wygenerowanych plików, haków ani manifestu, więc samo nie wymaga `skillsync link`.
+4. Uruchom ponownie zatrzymane procesy: `skillsync-ctl start` (Linux), `skillsync dashboard serve` i `skillsync prototype serve`, jeśli ich używasz.
+
+Cofnięcie: tag `v2.10.0` (`uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.10.0`); M3 nie zmienia formatów danych.
+
 ## Przejście 2.9.1 → 2.10.0
 
 Wydanie MINOR (sekcja **Breaking** to „None.”). Siedem paczek: LIBPRUNE, FIX-2A00, FLAKE-FILELOGIN, NOPASS A, KOKPIT-CLI, DEBT-2900

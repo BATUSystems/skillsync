@@ -32,7 +32,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   alias, because the name is now the package: an attribute of it (e.g. `dashboard.build_status`) raises `AttributeError` naming
   `skillsync_workflow.dashboard.core`. Reading plans, checkpoints, documents and git moved out of the Cockpit into `doctext`, `gitread`, `netaddr`
   (kernel), `plan_text`, `plan_docs` and `waiting`, so `status`, `plan-fresh`, `review-round` and `prototype` no longer import the status page.
-  Behaviour, CLI, JSON, formats and exit codes are unchanged. Stop `skillsync-ctl` and the servers before updating and start them again afterwards.
+  Behaviour, CLI, JSON, formats and exit codes are unchanged. Stop `skillsync-ctl` and the servers before updating and start them again afterwards
+  (see [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.10.0 → 2.11.0").
 - For developers: the packages `dashboard` and `prototypes` have a strict boundary in `scripts/packages.yaml`; the only `compat` entry is
   `quality` → `dashboard.identity` (`doctor` reads the owner identity on use). `_MOVED_TO` in `skillsync_workflow/__init__.py` maps an old name
   to the full new one, and `scripts/merge_modules.py` counts a change of the former `dashboard.py` as a change of `dashboard.core` (`BECAME_PACKAGE`).
