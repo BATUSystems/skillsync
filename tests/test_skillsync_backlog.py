@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from skillsync_workflow import backlog  # noqa: E402
 from tests.layers_helpers import needs_os_symlinks  # noqa: E402
 from tests.test_skillsync_workflow import WorkflowFixture  # noqa: E402
+from tests.tmp_paths import descend  # noqa: E402
 from skillsync_workflow.backlog import (  # noqa: E402
     BacklogError, backlog_info, backlog_paths, clean_text, find_item, link_problems, parse_backlog, read_backlog, validate_backlog)
 
@@ -246,7 +247,7 @@ class ReaderTests(unittest.TestCase):
         (self.root / 'docs').mkdir(parents=True)
 
     def write(self, rel, data):
-        path = self.root / rel
+        path = descend(self.root, rel)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data if isinstance(data, bytes) else data.encode('utf-8'))
         return path
