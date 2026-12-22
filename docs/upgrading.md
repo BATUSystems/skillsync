@@ -497,7 +497,7 @@ Wydanie jeszcze niewydane: MINOR z nowym skillem `milestone`, komendami `skillsy
 - Aktywność: czas modyfikacji znacznika `.skillsync/dashboard-attach` liczy się jako aktywność worktree, a powtórzone `attach` odświeża tylko ten czas. Stary worktree nieaktywny dłużej niż `dashboard.worktrees.inactive_days` (domyślnie 7 dni) wraca więc na pasek po ponownym `attach`; bez niego trafia pod „pokaż wszystkie” z powodem `inactive`. Cudzy znacznik z prawem zapisu dostaje oba czasy (dostępu i modyfikacji) na teraz; bez prawa zapisu komenda kończy się `BLOCKED marker_failed`.
 - Pasek zakładek jest rysowany także przy jednej zakładce, gdy są worktree pod „pokaż wszystkie”, projekt ma milestone'y (pozycja „Milestone'y”), wybrana zakładka zniknęła albo `?tab=` wskazuje nieznaną zakładkę; w obu trybach.
 - Powrót do wyboru zakładek jak w 2.2.x i starszych: `dashboard.worktrees.mode: auto` w manifeście **głównego** katalogu; znaczniki `.skillsync/dashboard-attach` można usunąć bez skutków.
-- Rdzeń 2.2.x i starszy nie zna klucza `mode`: `serve` kończy się `BLOCKED`, a działający serwer odmawia zapisów zgód w zakładkach worktree (główny katalog zapisuje dalej). Dodaj klucz dopiero, gdy wszystkie maszyny projektu mają 2.3.0.
+- Rdzeń 2.2.x i starszy nie zna klucza `mode`: `doctor` zgłasza błąd, `serve` startuje z ostrzeżeniem i samą zakładką bieżącego katalogu, a działający serwer odmawia zapisów zgód w zakładkach worktree (główny katalog zapisuje dalej). Dodaj klucz dopiero, gdy wszystkie maszyny projektu mają 2.3.0.
 
 ### Milestone'y (bez kroków obowiązkowych)
 
