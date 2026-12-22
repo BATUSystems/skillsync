@@ -492,6 +492,10 @@ lessons:
     title: "Moduł, którego nazwa staje się pakietem: bez aliasu, z `__getattr__`, nazwą lokalną i z testami czytającymi źródła po ścieżce"
     tags: [skillsync, python, imports, packages, refactor, tests, mock, ci]
     paths: ['skillsync_workflow/__init__.py', 'skillsync_workflow/dashboard/__init__.py', 'scripts/merge_modules.py', 'scripts/import_graph.py', 'tests/test_skillsync_testing_aliases.py', 'tests/test_skillsync_import_graph.py', '.github/workflows/ci.yml']
+  - path: nowy-modul-jadra-wpis-w-packages-yaml-i-testy-pakietow.md
+    title: "Nowy moduł skillsync_workflow: wpis w scripts/packages.yaml w tym samym kroku, a w testach punktowych package_knowledge i import_graph"
+    tags: [skillsync, python, packages, imports, tests, smart-test, process]
+    paths: ['skillsync_workflow/*.py', 'scripts/packages.yaml', 'scripts/import_graph.py', 'tests/test_skillsync_package_knowledge.py', 'tests/test_skillsync_import_graph.py']
   - path: pomocniki-wspolne-dla-pakietow-schodza-do-jadra.md
     title: "Pomocnik wspólny dla pakietów schodzi do jądra; warstwa poleceń zależna od configu maszyny zostaje w pakiecie, który config zna; mock.patch na starej nazwie nie dotyka kodu z jądra"
     tags: [skillsync, python, imports, packages, refactor, tests, mock, links]
