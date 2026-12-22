@@ -49,7 +49,7 @@ Zmiany, po których operator musi coś zrobić, są na górze listy i oznaczone 
 - **Maska sekretów `common.redact` (MASK-5).** Tokeny znanych kształtów (`ghp_`, `github_pat_`, `glpat-`, `xox…-`, `sk-ant-`, Stripe, `AKIA`, JWT i inne) i cały blok klucza prywatnego są maskowane
   bez nazwy zmiennej przed nimi; znaki ukrywające klucz (Cf, U+034F i podobne) są pomijane przy czytaniu. Nowy, opcjonalny klucz `redact.env` configu maszyny wymienia zmienne, których wartości (8+ znaków)
   są zawsze maskowane; zła wartość zatrzymuje `link`, `instructions`, `pull`, `push` i `watch` bez ścieżki oraz `retro --all` komunikatem i kodem 2 (sama `redact` nie rzuca). Skan `feedback` i `prototype question`
-  czyta tę samą listę kształtów, więc `feedback send` odrzuca też krótsze tokeny i takie z `_` lub `-` w środku niż dotąd; goły `sk-` po którym idzie `-` lub `_` (np. kod języka) nie jest już kształtem. Bez klucza `redact.env` nic więcej się nie zmienia.
+  czyta tę samą listę kształtów, więc `feedback send` odrzuca też krótsze tokeny i takie z `_` lub `-` w środku niż dotąd; goły `sk-` po którym idzie `-` lub `_` (np. kod języka) nie jest już kształtem. Bez klucza `redact.env` nic więcej się nie zmienia. Rdzeń 2.10.0 nie zna klucza i ignoruje go bez ostrzeżenia (`doctor`, `link` i `dashboard serve` bez różnicy), więc maska tych zmiennych nie działa na maszynie ze starszym rdzeniem; dopisz go po aktualizacji maszyny.
 - **Odczyty plików bez podążania za dowiązaniem (PLAN-READ C).** Sześć kolejnych odczytów (zapis przebiegu w bramce testów, `angular.json` i `package.json` w `doctor`, gałąź z `.git/HEAD` i `gitdir` worktree w Kokpicie,
   stempel listy historii, plan czytany przez `archive`, `abandon` i `unarchive`) czyta przez `doc_open`: dowiązanie podstawione po sprawdzeniu ścieżki nie wprowadzi pliku spoza projektu. Zapis przebiegu spoza projektu nie może już
   zwolnić ani zaliczyć kroku `[T]`; brakujący plik jest czytany jak nieobecny. Brak zmian w schematach i polach; nie obejmuje plików warstw skilli, czytników milestone'ów ani list nazw katalogów bramki testów.
@@ -72,9 +72,10 @@ Zmiany, po których operator musi coś zrobić, są na górze listy i oznaczone 
 - **Tożsamość zespołu certyfikatem klienta (NOPASS B).** Nowe i opcjonalne; bez nowych kluczy nic się nie zmienia. Polecenia `skillsync identity ca-init`,
   `init`, `sign`, `export`, `server-cert` i `team list|check` (wymagają `openssl`), rejestr `identity/team.yaml` w warstwie organizacji i nasłuch TLS
   Kokpitu. Nowe klucze: `dashboard.identity.team` (manifest i config maszyny; działa tylko, gdy `true` jest w obu) oraz `dashboard.identity.tls`
-  (`cert`, `key`, `ca`, `port`, opcjonalnie `bind`; tylko config maszyny, w manifeście błąd). Rdzeń starszy niż 2.11.0 nie zna klucza `identity` w sekcji
-  `dashboard`: `doctor` ostrzega o nieznanym kluczu, a `dashboard serve` kończy się BLOCKED z jego nazwą (jak dla każdego nieznanego klucza), więc dopisz
-  go dopiero, gdy wszystkie maszyny projektu mają 2.11.0. Nic się nie zmienia w istniejących formatach ani w kodach wyjścia. Opis i wdrożenie:
+  (`cert`, `key`, `ca`, `port`, opcjonalnie `bind`; tylko config maszyny, w manifeście błąd). Rdzeń 2.10.0 nie zna klucza `identity` w sekcji
+  `dashboard`. W manifeście `doctor` ostrzega „dashboard.identity: unknown key”, w configu maszyny nie ostrzega wcale, a `dashboard serve` w obu przypadkach **startuje**
+  (nie kończy się BLOCKED) z ostrzeżeniem w logu „dashboard.worktrees unreadable” i pokazuje tylko zakładkę bieżącego katalogu, bez zakładek worktree; `link` nie reaguje. Dopisz
+  więc klucz dopiero, gdy wszystkie maszyny projektu mają 2.11.0. Nic się nie zmienia w istniejących formatach ani w kodach wyjścia. Opis i wdrożenie:
   [team-identity](team-identity.md).
 
 - **Moduły Kokpitu w pakiecie `skillsync_workflow/dashboard/` (M3).** CLI, JSON, formaty, kody wyjścia i zachowanie są bez zmian.
@@ -97,7 +98,7 @@ Zmiany, po których operator musi coś zrobić, są na górze listy i oznaczone 
 3. Projekty: przeniesienie modułów nie zmienia wygenerowanych plików, haków ani manifestu, ale nowe pola wzorców zakazu atrybucji tak (kopia skryptu haka), więc uruchom `skillsync link` w każdym projekcie (bez ścieżki: we wszystkich) i sprawdź `skillsync doctor`.
 4. Uruchom ponownie zatrzymane procesy: `skillsync-ctl start` (Linux), `skillsync dashboard serve` i `skillsync prototype serve`, jeśli ich używasz.
 
-Cofnięcie: tag `v2.10.0` (`uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.10.0`); M3 i tożsamość zespołu nie zmieniają formatów danych (przed cofnięciem usuń z configu maszyny i manifestu klucze, których 2.10.0 nie zna: `dashboard.identity.team` i `tls`, `workflow.escalation`, `workflow.backlog` oraz `redact.env`).
+Cofnięcie: tag `v2.10.0` (`uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.10.0`); M3 i tożsamość zespołu nie zmieniają formatów danych. Klucze nowe w 2.11.0 nie blokują 2.10.0 (sprawdzone): `workflow.escalation`, `workflow.backlog` i `redact.env` są ignorowane bez ostrzeżenia, a `dashboard.identity` daje ostrzeżenie `doctor` (tylko w manifeście) i ostrzeżenie w logu `dashboard serve`, który wtedy pokazuje tylko zakładkę bieżącego katalogu. Usuń z manifestu i configu maszyny `dashboard.identity` (`team`, `tls`) przed cofnięciem, jeśli zależy Ci na zakładkach worktree i czystym `doctor`; pozostałe klucze możesz zostawić.
 
 ## Przejście 2.9.1 → 2.10.0
 
