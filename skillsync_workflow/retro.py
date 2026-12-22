@@ -23,6 +23,7 @@ from .common import (add_project_arguments, discover_excludes, emit, is_excluded
                      require_layerset)
 from .project_context import load_layer_project
 from . import layers as _layers
+from .secret_words import TOKEN_PREFIX_PATTERN
 from .pathfmt import posix
 from .protocol_tokens import bare_alternation
 from .runs import (OWNERS, PROPOSAL_OWNERS, RETRO_QUALITY_SINCE, retrospective, _classify_run, _extra_fields, _hash_file, _inside, _is_problem, _owner_dir, _read,
@@ -39,8 +40,8 @@ CRITERIA = ("evidence", "repeats", "denied", "inherited", "plan_coverage")
 _STATUS_LINE = re.compile(r"^[^\S\n]*(?:\*\*)?" + bare_alternation("verdict", "Status") + r"(?:\*\*)?:[^\n]*", re.MULTILINE)
 _SIGNAL = re.compile(r"^\s*(\*\*)?" + bare_alternation("verdict", "Status", capture=True) + r"(\*\*)?:(\*\*)?\s*(\*\*)?"
                      r"(PASS|FAIL|BLOCKED|NOT_RUN|CHANGES_REQUIRED|DONE)\b")
-_TOKEN = re.compile(r"(?<![A-Za-z0-9])(?:sk-ant-|sk-proj-|ghp_|gho_|github_pat_|glpat-|xox[abprs]-)[A-Za-z0-9_-]+"
-                    r"|AKIA[0-9A-Z]{16}")
+_TOKEN = re.compile(r"(?<![A-Za-z0-9])(?:" + TOKEN_PREFIX_PATTERN + r")[A-Za-z0-9_-]+"
+                    r"|(?:AKIA|ASIA)[0-9A-Z]{16}")   # the prefixes are the shared list of `secret_words`; the minimum length stays 1 (identifiers of the records)
 _LONG = re.compile(r"[A-Za-z0-9]{32,}")
 
 NOT_DETECTED = ("The class derives only from records; events not saved as a checkpoint, unsaved failures "
