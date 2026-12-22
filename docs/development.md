@@ -36,8 +36,8 @@ Instalacja deweloperska: `uv tool install -e .`. Jeśli `~/.local/bin/skillsync`
 
 ## Moduł natywny (`rust/`)
 
-`rust/` to osobny pakiet `skillsync-native` z modułem `skillsync_native` (PyO3, abi3 od Pythona 3.11). Moduł ma jedną funkcję,
-`sieve(text, spec)` (sito linii skanera wycieków, opis niżej), i stałą `ABI_VERSION`. Pakiet `skillsync` nie zależy od modułu,
+`rust/` to osobny pakiet `skillsync-native` z modułem `skillsync_native` (PyO3, abi3 od Pythona 3.11). Moduł ma klasę `Sieve` (zestaw literałów),
+funkcję `sieve(text, spec)` (sito linii skanera wycieków, opis niżej) i stałą `ABI_VERSION`. Pakiet `skillsync` nie zależy od modułu,
 nie zabiera go do sdist ani koła i nie instaluje go; do pracy nad generatorem i do testów Rust nie jest potrzebny, a bez modułu
 skaner daje ten sam wynik, tylko wolniej.
 
@@ -57,7 +57,7 @@ w wersji z `rust/pyproject.toml`, tu w osobnym venv. Blok dla bash (Linux, macOS
 cd rust
 rustup toolchain install                       # wersja z rust-toolchain.toml
 cargo fmt --check && cargo clippy --locked -- -D warnings
-PYO3_PYTHON=python3 cargo test --locked             # testy jednostkowe Rust (nie biegną w CI)
+PYO3_PYTHON=python3 cargo test --locked             # testy jednostkowe Rust (nie biegną w CI; sprawdzone na Linuksie)
 python3 -m venv /tmp/maturin && /tmp/maturin/bin/pip install maturin==1.16.0
 /tmp/maturin/bin/maturin build --release --locked -i python3 --out dist
 python3 -m venv /tmp/native && /tmp/native/bin/pip install dist/*.whl
@@ -98,13 +98,14 @@ sita (`tests/test_skillsync_native_sieve.py`, `tests/test_skillsync_linesieve*.p
 `tests/test_skillsync_leakcheck_text.py`); tagi `v*` uruchamiają go zawsze, bo GitHub nie
 liczy filtrów ścieżek dla tagów. Joby:
 
-- `wheel (<system>)`: format i lint (`cargo fmt --check`, `cargo clippy -D warnings`), koło (`maturin build`),
-  instalacja w czystym venv i `import skillsync_native`; koło jest artefaktem `rust-wheel-<system>`. Testy jednostkowe Rust
+- `wheel (<system>)`: sprawdzenie przypiętego toolchaina, format i lint (`cargo fmt --check`, `cargo clippy -D warnings`), koło
+  (`maturin build`), instalacja w czystym venv i `import skillsync_native` tego samego koła na Pythonie 3.11 i 3.13; koło jest
+  artefaktem `rust-wheel-<system>` (7 dni). Testy jednostkowe Rust
   (`cargo test`) w CI nie biegną: uruchamia się je lokalnie (blok wyżej), zachowanie sita sprawdzają testy Pythona z kołem;
 - `differential (<system>, Python <wersja>)`: to samo koło obok produktu, testy sita z `SKILLSYNC_NATIVE=1` (`test_skillsync_native_sieve`,
   `test_skillsync_linesieve`, `test_skillsync_linesieve_native`), trzy systemy i Python 3.11 oraz 3.13; **zero pominiętych testów**
   jest warunkiem zaliczenia (kontrola w osobnej linii kroku, a `tests/test_skillsync_native_scaffold.py` pilnuje, żeby nie zniknęła);
-  wcześniej w tym jobie zestawy strażnika (`test_skillsync_leakguard_differential`, `test_skillsync_leakguard`, `_cli`, `_reader`, `_smoke`,
+  najpierw, w osobnym kroku tego jobu, zestawy strażnika (`test_skillsync_leakguard_differential`, `test_skillsync_leakguard`, `_cli`, `_reader`, `_smoke`,
   `test_skillsync_leakcheck_text`) biegną z kołem (`1`) i bez niego (`0`): oba przebiegi zielone i te same pominięte testy (pominięcia są
   tam systemowe: brak zsh, brak dowiązań), inaczej job pada; timeout jobu 40 min;
 - `checksums (<system>)`: sumy SHA256 kół (z LF, jeden plik na system, artefakt `rust-wheel-sha256-<system>`), do dołączenia do wydania
