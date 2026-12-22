@@ -4290,6 +4290,14 @@
    {
     "id": "test_skillsync_identity_team.NameConstraintsAtVerification.test_an_expired_certificate_is_rejected",
     "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_server_cert.CredentialsTests.test_an_expired_certificate_is_refused",
+    "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_server_cert.CredentialsTests.test_a_certificate_not_yet_valid_is_refused",
+    "category": "no-x509-validity-dates"
    }
   ],
   "macos-latest/copy": [
@@ -4743,6 +4751,14 @@
    },
    {
     "id": "test_skillsync_identity_team.NameConstraintsAtVerification.test_an_expired_certificate_is_rejected",
+    "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_server_cert.CredentialsTests.test_an_expired_certificate_is_refused",
+    "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_server_cert.CredentialsTests.test_a_certificate_not_yet_valid_is_refused",
     "category": "no-x509-validity-dates"
    }
   ],
@@ -5238,6 +5254,14 @@
    {
     "id": "test_skillsync_identity_team.NameConstraintsAtVerification.test_an_expired_certificate_is_rejected",
     "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_server_cert.CredentialsTests.test_an_expired_certificate_is_refused",
+    "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_server_cert.CredentialsTests.test_a_certificate_not_yet_valid_is_refused",
+    "category": "no-x509-validity-dates"
    }
   ],
   "macos-uv/copy": [
@@ -5731,6 +5755,14 @@
    },
    {
     "id": "test_skillsync_identity_team.NameConstraintsAtVerification.test_an_expired_certificate_is_rejected",
+    "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_server_cert.CredentialsTests.test_an_expired_certificate_is_refused",
+    "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_server_cert.CredentialsTests.test_a_certificate_not_yet_valid_is_refused",
     "category": "no-x509-validity-dates"
    }
   ]

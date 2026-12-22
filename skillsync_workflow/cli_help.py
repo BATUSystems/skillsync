@@ -61,6 +61,7 @@ EXIT_CLASS: dict[tuple[str, ...], str] = {
     ("identity", "init"): "standard",
     ("identity", "sign"): "standard",
     ("identity", "export"): "standard",
+    ("identity", "server-cert"): "standard",
     ("identity", "team", "list"): "standard",
     ("identity", "team", "check"): "standard",
     # checks and context

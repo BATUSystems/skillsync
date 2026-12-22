@@ -4986,6 +4986,11 @@ def cmd_identity_export(args) -> int:
     return team.cmd_export(args)
 
 
+def cmd_identity_server_cert(args) -> int:
+    from skillsync_workflow.dashboard import team
+    return team.cmd_server_cert(args)
+
+
 def cmd_identity_team(args) -> int:
     from skillsync_workflow.dashboard import registry
     return registry.cmd_team(args)
@@ -5246,6 +5251,23 @@ def main() -> None:
     identity_export_parser.add_argument("--dir", default=None, help="Directory of the member key (default: the identity directory)")
     identity_export_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
     identity_export_parser.set_defaults(func=cmd_identity_export)
+    identity_server_parser = identity_subparsers.add_parser(
+        "server-cert", help="Issue the TLS certificate of the Kokpit server with the team CA (terminal only)",
+        description="The owner of the team CA issues a certificate for the Kokpit server: a new EC P-256 key (mode 600, not encrypted, "
+                    "so the server starts without a person), server authentication only, not a CA, the given names and addresses in "
+                    "the subject alternative name, valid 365 days by default (825 at most). The result is checked under the CA "
+                    "(including its name constraints) before anything is written; a name outside them is refused and nothing is "
+                    "written. Writes server.pem (certificate, then the CA certificate) and server.key to the output directory "
+                    "(default: server beside the identity store); existing files are never overwritten. Needs a terminal (the CA key "
+                    "password) and the openssl command.")
+    identity_server_parser.add_argument("--host", action="append", default=[], metavar="NAME",
+                                        help="DNS name of the server (repeatable; `*.` allowed only as the first label)")
+    identity_server_parser.add_argument("--ip", action="append", default=[], metavar="ADDRESS", help="IP address of the server (repeatable)")
+    identity_server_parser.add_argument("--days", type=int, default=365, help="Validity in days (default 365, at most 825)")
+    identity_server_parser.add_argument("--ca-dir", default=None, help="Directory of the CA (default: team-ca beside the identity store)")
+    identity_server_parser.add_argument("--out-dir", default=None, help="Directory for server.pem and server.key (default: server beside the identity store)")
+    identity_server_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_server_parser.set_defaults(func=cmd_identity_server_cert)
     identity_team_parser = identity_subparsers.add_parser(
         "team", help="List the team registry of the organisation layer or check a certificate against it (read-only)",
         description="The registry of the team is identity/team.yaml in the organisation layer. It counts only as committed in the layer "

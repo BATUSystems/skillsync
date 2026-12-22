@@ -1,4 +1,4 @@
-"""The team certificates of `skillsync identity ca-init|init|sign|export` (NOPASS part B1).
+"""The team certificates of `skillsync identity ca-init|init|sign|export|server-cert` (NOPASS parts B1 and B3a).
 
 A team keeps its own certificate authority (CA): an EC P-256 key encrypted with a password, a self-signed certificate with CRITICAL name
 constraints (permitted DNS names, IP ranges and e-mail domains; a type left out stays unconstrained), `pathlen:0`. A member makes a key and
@@ -39,6 +39,10 @@ CA_KEY = 'ca.key'
 CA_CERT = 'ca.pem'
 MEMBER_KEY = 'member.key'
 MEMBER_CSR = 'member.csr'
+SERVER_DIRECTORY = 'server'
+SERVER_CERT = 'server.pem'
+SERVER_KEY = 'server.key'
+SERVER_NAMES_MAX = 20
 SECRET_VARIABLE = 'SKILLSYNC_TEAM_SECRET'   # the name of the variable that carries a password to the child process
 OPENSSL_TIMEOUT = 30.0
 CA_DAYS = 3650
@@ -543,6 +547,173 @@ def export_report(cert=None, out=None, directory=None, ca_cert=None, stdin=None,
     return _guard(work, lambda: shown)
 
 
+# -- server-cert (B3a) --
+
+_SERVER_LABEL_RE = re.compile(_LABEL)
+
+
+def _server_names(hosts, ips):
+    """The validated DNS names and addresses of a server certificate, as (SAN entries, short list); at least one name is needed. A DNS name
+    is letters, digits, dots and hyphens; a wildcard `*.` is accepted only as the first label (and needs a domain after it)."""
+    entries = []
+    for value in hosts or ():
+        text = (value or '').strip().lower()
+        wildcard = text.startswith('*.')
+        body = text[2:] if wildcard else text
+        labels = body.split('.')
+        try:
+            ipaddress.ip_address(body)
+            numeric = True
+        except ValueError:
+            numeric = False
+        if (not body or len(text) > 253 or numeric or not all(_SERVER_LABEL_RE.fullmatch(label) for label in labels)
+                or (wildcard and len(labels) < 2)):
+            raise TeamError('bad-host', 'the name %r is not a valid DNS name (letters, digits, dots and hyphens; `*.` only as the first '
+                                        'label; use --ip for an address)' % value)
+        entries.append('DNS:' + text)
+    for value in ips or ():
+        try:
+            address = ipaddress.ip_address((value or '').strip())
+        except ValueError:
+            raise TeamError('bad-ip', 'the address %r is not an IP address' % value) from None
+        if address.is_unspecified or address.is_multicast:
+            raise TeamError('bad-ip', 'the address %s cannot be the address of a server' % address)
+        entries.append('IP:' + str(address))
+    entries = list(dict.fromkeys(entries))
+    if not entries:
+        raise TeamError('no-names', 'a server certificate needs at least one name: give --host or --ip')
+    if len(entries) > SERVER_NAMES_MAX:
+        raise TeamError('bad-host', 'at most %d names are accepted' % SERVER_NAMES_MAX)
+    return entries
+
+
+def _cert_date(certificate_path, field):
+    out = _ok(['x509', '-noout', '-startdate' if field == 'notBefore' else '-enddate', '-in', os.fspath(certificate_path)], 'reading a date').decode('ascii', 'replace')
+    match = re.search(r'not(?:Before|After)=\s*(\w{3})\s+(\d{1,2})\s+(\d\d):(\d\d):(\d\d)\s+(\d{4})', out)
+    if not match or match.group(1) not in _MONTHS:
+        return None
+    try:
+        return datetime(int(match.group(6)), _MONTHS.index(match.group(1)) + 1, int(match.group(2)), int(match.group(3)),
+                        int(match.group(4)), int(match.group(5)), tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def server_cert_report(hosts=(), ips=(), days=CERT_DAYS, ca_dir=None, out_dir=None, stdin=None, getpass=None):
+    """The CA signs a certificate for the Kokpit server: a new EC P-256 key (not encrypted: the server starts without a person), server
+    authentication only, `CA:FALSE`, the given names in the subject alternative name, a random serial. The result is checked with
+    `openssl verify -purpose sslserver` under the CA (so also against its name constraints) BEFORE anything is written; a refusal writes
+    nothing. Existing files are never overwritten."""
+    shown = None
+
+    def work():
+        nonlocal shown
+        _need_terminal(stdin, 'issuing a server certificate')
+        _need_openssl()
+        names = _server_names(hosts, ips)
+        if not isinstance(days, int) or not 1 <= days <= CERT_MAX_DAYS:
+            raise TeamError('bad-days', 'the validity must be 1 to %d days' % CERT_MAX_DAYS)
+        ca_shown = Path(os.path.abspath(ca_dir)) if ca_dir else identity.default_directory() / CA_DIRECTORY
+        shown = ca_shown
+        if not os.path.lexists(ca_shown):
+            raise TeamError('missing-ca', 'there is no team CA in %s: run `skillsync identity ca-init` first' % ca_shown.as_posix())
+        folder = _ensure_private_directory(ca_shown)
+        key_path, ca_path = folder / CA_KEY, folder / CA_CERT
+        _check_private_file(key_path, 'the CA key')
+        if b'BEGIN ENCRYPTED PRIVATE KEY' not in _read_regular(key_path, MAX_PEM_BYTES, 'the CA key'):
+            raise TeamError('unsafe-file', 'the CA key is not encrypted: refusing to use it')
+        ca_pem = _read_regular(ca_path, MAX_PEM_BYTES, 'the CA certificate')
+        certificate_fingerprint(ca_pem)
+        target = Path(os.path.abspath(out_dir)) if out_dir else identity.default_directory() / SERVER_DIRECTORY
+        shown = target
+        cert_target, key_target = target / SERVER_CERT, target / SERVER_KEY
+        for path in (cert_target, key_target):
+            if os.path.lexists(path):
+                raise TeamError('exists', 'a server certificate or key already exists in %s; it is never overwritten (move it away first)'
+                                % target.as_posix())
+        password = (getpass or getpass_module.getpass)(i18n.t(identity._text_language(), 'identity.team.prompt.caPasswordOnce'))
+        if not isinstance(password, str) or not password:
+            raise TeamError('wrong-password', 'the CA key password was not given')
+        if _run(['pkey', '-in', os.fspath(key_path), '-noout', '-passin', 'env:' + SECRET_VARIABLE], secret=password).returncode != 0:
+            raise TeamError('wrong-password', 'the CA key cannot be opened: wrong password')
+        first = names[0].split(':', 1)[1]
+        common = first if len(first) <= NAME_MAX else 'skillsync-server'
+        with tempfile.TemporaryDirectory(prefix='skillsync-team-') as work_dir:
+            work_path = Path(work_dir)
+            raw_key = _ok(['genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256'], 'generating the server key')
+            server_key = work_path / 'server.key'
+            server_key.write_bytes(raw_key)
+            config = work_path / 'csr.cnf'
+            config.write_text('[req]\ndistinguished_name = dn\nprompt = no\nutf8 = yes\n[dn]\nCN = %s\n' % common, encoding='utf-8')
+            request = _ok(['req', '-new', '-utf8', '-key', os.fspath(server_key), '-config', os.fspath(config)], 'creating the request')
+            csr = work_path / 'server.csr'
+            csr.write_bytes(request)
+            extension_file, issued = work_path / 'server.ext', work_path / 'server.pem'
+            extension_file.write_text('basicConstraints = CA:FALSE\nkeyUsage = critical, digitalSignature\nextendedKeyUsage = serverAuth\n'
+                                      'subjectKeyIdentifier = hash\nauthorityKeyIdentifier = keyid\nsubjectAltName = %s\n' % ','.join(names),
+                                      encoding='ascii')
+            certificate = _ok(['x509', '-req', '-in', os.fspath(csr), '-CA', os.fspath(ca_path), '-CAkey', os.fspath(key_path),
+                               '-passin', 'env:' + SECRET_VARIABLE, '-set_serial', '0x%x' % (secrets.randbits(127) | 1), '-days', str(days),
+                               '-extfile', os.fspath(extension_file)], 'signing the server certificate', secret=password)
+            issued.write_bytes(certificate)
+            if _run(['verify', '-CAfile', os.fspath(ca_path), '-purpose', 'sslserver', os.fspath(issued)]).returncode != 0:
+                raise TeamError('outside-constraints', 'the certificate would not be accepted under this CA (a name or an address is outside '
+                                                       'its name constraints?); nothing was written')
+            not_before, not_after = _cert_date(issued, 'notBefore'), _cert_date(issued, 'notAfter')
+        bundle = certificate.rstrip(b'\n') + b'\n' + ca_pem.strip() + b'\n'
+        folder_out = _ensure_private_directory(target)
+        written = []
+        try:
+            _create_file(key_target, raw_key, 'a server key already exists in %s; it is never overwritten' % folder_out.as_posix())
+            written.append(key_target)
+            _create_file(cert_target, bundle, 'a server certificate already exists in %s; it is never overwritten' % folder_out.as_posix())
+        except BaseException:
+            for path in written:
+                _remove(path)
+            raise
+        return {'schema': SCHEMA, 'status': 'PASS', 'action': 'server-cert', 'directory': folder_out.as_posix(),
+                'certificate': cert_target.as_posix(), 'key': key_target.as_posix(), 'fingerprint': certificate_fingerprint(certificate),
+                'san': names, 'days': days, 'notBefore': identity._iso(not_before) if not_before else None,
+                'notAfter': identity._iso(not_after) if not_after else None}
+
+    return _guard(work, lambda: shown)
+
+
+def server_credentials_ok(cert_path, key_path):
+    """(ok, reason) for the certificate and key of a TLS listener: the key is a private file (mode 600 or the Windows list narrowed) and not
+    encrypted, the certificate is a regular file, a leaf (not a CA) with server authentication, valid now, and the key belongs to it.
+    The reason names the problem, never a key or a password."""
+    try:
+        _need_openssl()
+        _check_private_file(key_path, 'the server key')
+        key_bytes = _read_regular(key_path, MAX_PEM_BYTES, 'the server key')
+        if b'ENCRYPTED' in key_bytes:
+            return False, 'the server key is encrypted: the server cannot start without a person'
+        cert_bytes = _read_regular(cert_path, MAX_PEM_BYTES, 'the server certificate')
+        certificate_fingerprint(cert_bytes)
+        text = _ok(['x509', '-noout', '-text', '-in', os.fspath(cert_path)], 'reading the server certificate').decode('utf-8', 'replace')
+        usage = re.search(r'X509v3 Extended Key Usage:[^\n]*\n([^\n]*)', text)
+        if not usage or 'TLS Web Server Authentication' not in usage.group(1):
+            return False, 'the certificate is not for server authentication (no serverAuth in its extended key usage)'
+        if 'CA:TRUE' in text:
+            return False, 'the certificate is a CA certificate, not a server certificate'
+        now = datetime.now(timezone.utc).timestamp()
+        not_before, not_after = _cert_date(cert_path, 'notBefore'), _cert_date(cert_path, 'notAfter')
+        if not_after is None or not_before is None:
+            return False, 'the validity dates of the certificate cannot be read'
+        if not_after <= now:
+            return False, 'the server certificate has expired'
+        if not_before > now:
+            return False, 'the server certificate is not valid yet'
+        mine = _ok(['pkey', '-in', os.fspath(key_path), '-pubout'], 'reading the server key')
+        theirs = _ok(['x509', '-in', os.fspath(cert_path), '-noout', '-pubkey'], 'reading the server certificate')
+        if _public_key_fingerprint(mine) != _public_key_fingerprint(theirs):
+            return False, 'the server key does not belong to the certificate'
+    except TeamError as error:
+        return False, error.message
+    return True, 'ok'
+
+
 # -- the CLI --
 
 def render(report, lang):
@@ -562,6 +733,12 @@ def render(report, lang):
         return [i18n.t(lang, 'identity.team.sign.done', name=report['name'], file=report['certificate']),
                 i18n.t(lang, 'identity.team.sign.fingerprint', fingerprint=report['fingerprint']),
                 i18n.t(lang, 'identity.team.sign.until', notAfter=report['notAfter'] or '?')]
+    if action == 'server-cert':
+        return [i18n.t(lang, 'identity.team.server.done', file=report['certificate'], keyFile=report['key']),
+                i18n.t(lang, 'identity.team.server.fingerprint', fingerprint=report['fingerprint']),
+                i18n.t(lang, 'identity.team.server.names', list=', '.join(report['san'])),
+                i18n.t(lang, 'identity.team.server.valid', notBefore=report['notBefore'] or '?', notAfter=report['notAfter'] or '?'),
+                i18n.t(lang, 'identity.team.server.config')]
     return [i18n.t(lang, 'identity.team.export.done', file=report['file']), i18n.t(lang, 'identity.team.export.import')]
 
 
@@ -589,3 +766,7 @@ def cmd_sign(args):
 
 def cmd_export(args):
     return _emit(export_report(args.cert, args.out, directory=args.dir, ca_cert=args.ca_cert), args.json)
+
+
+def cmd_server_cert(args):
+    return _emit(server_cert_report(args.host, args.ip, days=args.days, ca_dir=args.ca_dir, out_dir=args.out_dir), args.json)
