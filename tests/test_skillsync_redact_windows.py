@@ -98,8 +98,21 @@ class TheRealBlock(unittest.TestCase):
         self.assertEqual([name for name in names if not name or name.startswith('=')], [])
 
     def test_the_block_holds_what_os_environ_holds(self):
+        # A variable with an empty value is not compared: on Windows `os.putenv(name, '')` removes it from the block while `os.environ` keeps it,
+        # and `mock.patch.dict` restores `os.environ` by clear + update, so after any such patch an empty variable of the start block (CI sets
+        # `GITHUB_ACTION_REF` and `PLAN_MODULES` empty) is in `os.environ` only. An empty value is never a secret (`redact` masks 8+ characters).
         block_names = {name.casefold() for name, _ in common._windows_environment()}
-        self.assertEqual(sorted({name.casefold() for name in os.environ} - block_names), [])
+        self.assertEqual(sorted({name.casefold() for name, value in os.environ.items() if value} - block_names), [])
+
+    def test_an_empty_variable_leaves_the_block_after_a_restore_and_is_not_compared(self):
+        """The case of CI (PR #124): an empty variable in the start block, `os.environ` restored by `mock.patch.dict`, the comparison of the test above."""
+        out = self.child('import os; from unittest import mock; from skillsync_workflow import common; '
+                         'names = lambda: {n.casefold() for n, _ in common._windows_environment()}; '
+                         'start = "emptyvar" in names(); p = mock.patch.dict(os.environ, {"X_TMP": "1"}); p.start(); p.stop(); '
+                         'after = "emptyvar" in names(); '
+                         'left = sorted({n.casefold() for n, v in os.environ.items() if v} - names()); '
+                         'print(start, after, "EMPTYVAR" in os.environ, left)', EMPTYVAR='')
+        self.assertEqual(out, 'True False True []')
 
 
 if __name__ == '__main__':
