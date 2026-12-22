@@ -55,6 +55,10 @@ Model roli wynika z frontmattera; trudny krok eskaluj parametrem `model` (np. `o
 w pojedynczym wywołaniu `Agent`, nie całą ekipę. Podobnie `effort` (`low|medium|high|xhigh|max`):
 parametr wywołania nadpisuje frontmatter tylko dla tego wywołania; eskalacja trudnego kroku
 to `model` i/lub `effort` w pojedynczym wywołaniu, nie zmiana definicji roli.
+Gdy manifest ma klucz `workflow.escalation` (domyślnie go nie ma), przed ponownym zleceniem kroku po porażce uruchom
+`skillsync escalate <projekt> --run <run-id> --step <krok> --role <rola> --json --note`. Przy `enabled: true` przekaż zwrócone
+`model` i `effort` (pole `null` pomiń) w tym jednym wywołaniu `Agent`. `stop: true` zatrzymuje krok zamiast kolejnej próby
+i ma pierwszeństwo przed regułą: sufit 3 porażek z SKILL.md, a reguła `after: n` podnosi go najwyżej do n+1.
 `omitClaudeMd: true` (Claude Code ≥ 2.1.271; starsze wersje cicho ignorują klucz) oznacza, że
 rola nie widzi CLAUDE.md — zlecenie musi zawierać komplet poleceń, ścieżek i reguł. Model sesji głównej wybiera użytkownik.
 Przy braku roli (np. sesja sprzed `skillsync link`) zgłoś to i poproś o restart sesji

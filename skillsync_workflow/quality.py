@@ -31,6 +31,7 @@ from . import layers as _layers
 from . import filestate
 from . import skill_frontmatter
 from .ceremony import ceremony_info, validate_ceremony
+from .escalation import validate_escalation
 from .specs import specs_findings, specs_info
 from . import tools_route
 from . import claude_manifest
@@ -1370,6 +1371,11 @@ def doctor(root, manifest, library):
     ceremony_errors, _ = validate_ceremony(manifest)
     for message in ceremony_errors:
         finding('error', '.github/.skillsync.yaml', message)
+    escalation_errors, escalation_warnings = validate_escalation(manifest)   # `workflow.escalation` (CORE-2110-ESCALATE): a present key must be a non-empty list of valid rules
+    for message in escalation_errors:
+        finding('error', '.github/.skillsync.yaml', message)
+    for message in escalation_warnings:
+        finding('warning', '.github/.skillsync.yaml', message)
     from .limits import doctor_warnings   # soft limit of the sub-agents (CORE-2400-SMALL): the same texts as `skillsync resources`
     for message in doctor_warnings(manifest):
         finding('warning', '.github/.skillsync.yaml', message)

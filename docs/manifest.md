@@ -62,6 +62,7 @@ Po zapisaniu manifestu: `skillsync link <projekt> --dry-run`, potem `skillsync l
 | `vscode.link_on_open` | bool | `false` wyłącza dopisywanie taska `skillsync: link` |
 | `workflow` | mapa | nadpisania ustawień workflow, patrz sekcja „Scalanie ustawień workflow” niżej |
 | `workflow.ceremony` | `full` \| `demo` | ceremonia skilla `feature`; brak klucza = `full`; wartości tylko małymi literami, inna wartość (także pusta, `null`, nie napis) = błąd `doctor`. Czytany wyłącznie z manifestu projektu: w `workflow/defaults.yaml` i `workflow/projects/<slug>.yaml` jest ignorowany. `route` zwraca `ceremony {value, source: manifest\|default\|invalid[, error]}` |
+| `workflow.escalation` | lista reguł `{role?, cause_key?, after, model?, effort?}` | opt-in: model i effort następnego wywołania podumysłu po powtórzonej porażce kroku; brak klucza = wyłączone; czytany wyłącznie z manifestu projektu; zasady i przykład: [niżej](#klucz-workflowescalation) |
 | `workflow.limits` | mapa `{subagents: 1-16, writers: 1-subagents}` (oba klucze opcjonalne) | miękki limit podumysłów skilla `feature`: `subagents` to najwyżej tylu podumysłów łącznie (domyślnie 5), `writers` najwyżej tylu piszących kod naraz (domyślnie 2, nie więcej niż `subagents`). Wartość poprawna to liczba całkowita (nie `true`, nie `3.0`, nie napis); `writers` sprawdza się względem `subagents` z tego samego poziomu (bez niego względem 5). Błędna wartość, nieznany podklucz albo `limits` niebędące mapą = ostrzeżenie `doctor` i `resources` (`warnings`), a limit bierze się z niższego źródła; praca nie staje. Ten sam klucz `limits: {subagents, writers}` w configu maszyny (`config.yaml`) ustawia limit dla wszystkich projektów maszyny; pierwszeństwo: `skillsync resources --max N` (sesja) > manifest > config maszyny > domyślne 5 i 2. Czytany wyłącznie z manifestu projektu. Opis pól raportu: [cli](cli.md#resources) |
 | `workflow.specs` | mapa `{tracked: bool, archive: string}` (oba klucze opcjonalne) | przechowywanie speców i planów. `tracked: false` = spec i plan nie są śledzone przez git (tryb nieśledzony); bez klucza tryb wykrywa reguła `/docs/specs/` i `/docs/plans/` w którymkolwiek `.gitignore` drzewa repozytorium (także zagnieżdżonym). `archive` = opcjonalne archiwum speców poza repozytorium, `~/` albo ścieżka bezwzględna (bezwzględna daje ostrzeżenie), bez `..`. `tracked: true` przy regule obu katalogów = błąd (`source: invalid`). Czytany wyłącznie z manifestu projektu. `route` zwraca `specs {tracked, archive, source: manifest\|gitignore\|default\|invalid[, error]}`; szczegóły: [spec-store](../library/skills/feature/references/spec-store.md) |
 | `workflow.milestones.tracker.done_states` | lista napisów | stany końcowe zgłoszeń dla `skillsync milestone tracker`; czytany wyłącznie z manifestu projektu w checkoucie źródłowym, szczegóły: [niżej](#klucz-workflowmilestonestrackerdone_states) |
@@ -103,7 +104,39 @@ Opis kluczy `workflow:` (`validation`, `testing`, `readiness`, `review`, `enviro
 w sensie provider i CI, `skill_profiles`, `guardrails`, `knowledge`): [workflow](workflow.md). `knowledge.domain` i `knowledge.lessons`
 to ciąg albo lista ciągów (produkt z kilku repozytoriów): [workflow](workflow.md), „Katalogi wiedzy: ciąg albo lista”.
 Klucz `workflow.review.prototype` (lista kontrolna review prototypu) nie zastępuje listy rdzenia, tylko jest do niej dopisywany z deduplikacją po treści: [layers-authoring](layers-authoring.md).
-Wyjątek od scalania: `workflow.ceremony` (`full` | `demo`), `workflow.limits` i `workflow.specs` czyta się tylko z manifestu projektu, wcześniejsze poziomy go ignorują.
+Wyjątek od scalania: `workflow.ceremony` (`full` | `demo`), `workflow.limits`, `workflow.specs` i `workflow.escalation` czyta się tylko z manifestu projektu, wcześniejsze poziomy go ignorują.
+
+## Klucz `workflow.escalation`
+
+Opcjonalna lista reguł, która mówi orkiestratorowi, jakiego `model` i `effort` użyć w kolejnym wywołaniu podumysłu po powtórzonej porażce kroku planu. Brak klucza = wyłączone; bez klucza żadne polecenie nie zmienia wyniku. Klucz czyta tylko manifest projektu; `workflow/defaults.yaml` i `workflow/projects/<slug>.yaml` go nie ustawiają. Polecenie, które wybiera regułę: [cli](cli.md#escalate).
+
+```yaml
+workflow:
+  escalation:
+    - role: implementer
+      cause_key: wrong-assumption
+      after: 2
+      model: opus
+      effort: high
+    - after: 3
+      effort: xhigh
+```
+
+Pola reguły:
+
+- `after` (wymagane): liczba całkowita ≥ 2; reguła pasuje od tylu porażek kroku (liczonych jak w `escalate`).
+- `model` (opcjonalne): niepusty napis. Nazwy modeli nie są sprawdzane, bo zależą od hosta.
+- `effort` (opcjonalne): `low`, `medium`, `high`, `xhigh` albo `max`.
+- `role` (opcjonalne): niepusty napis; reguła pasuje tylko do wywołania z tą rolą (`escalate --role`).
+- `cause_key` (opcjonalne): `[a-z0-9][a-z0-9-]{0,47}`; reguła pasuje tylko, gdy ostatnia porażka kroku ma ten klucz przyczyny.
+
+Każda reguła ma co najmniej jedno z pól `model` i `effort`.
+
+Wybór reguły: pasują reguły o `after` nieprzekraczającym liczby porażek kroku, których `role` i `cause_key` (jeśli są ustawione) zgadzają się z wywołaniem. Wygrywa pasująca reguła o największym `after`; przy remisie reguła późniejsza na liście. Wybrana reguła daje tylko te pola, które ma; pola nie łączą się z innych reguł.
+
+Reguły podnoszą próg zatrzymania kroku (zasady w [cli](cli.md#escalate)): reguła `after: n` daje najwyżej o jedną próbę więcej, niż wynosi `n`.
+
+Błąd w kluczu (zły typ, pusta lista, klucz bez wartości, `after` poniżej 2 albo nie liczba, brak obu pól `model` i `effort`, `effort` spoza listy, nieznany klucz reguły) wyłącza całą tabelę. `doctor` zgłasza go jako błąd z nazwą pola (np. `workflow.escalation[0].effort`), a `escalate` zwraca `BLOCKED` (kod 2).
 
 ## Klucz `workflow.knowledge.budgets`
 

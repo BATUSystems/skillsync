@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - None.
 
+### Changed
+
+- `skills/feature/references/claude.md` and `measurement.md` (PL and EN): before a failed step is called again, the orchestrator runs `skillsync escalate` when the manifest has the key `workflow.escalation`, and passes the returned `model` and `effort` to that single sub-agent call; `stop: true` stops the step instead of another attempt. Without the key nothing changes.
+
 ## [2.10.0] - 2026-12-19
 
 ### Breaking
