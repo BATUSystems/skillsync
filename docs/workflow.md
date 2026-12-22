@@ -84,6 +84,8 @@ ale **każda runda pętli przeglądu to nowy `reviewer`**. Model recenzenta w p�
 (sesja na `sonnet` → `model: opus` w wywołaniu), w Codexie tylko przez `codex.agent_overrides`. Skład ról w projekcie:
 `agents:` w manifeście (zawęża dla obu hostów); bez `agents:` projekt z `feature` dostaje wszystkie role z `codex.yaml`.
 
+**Eskalacja po porażce kroku.** Przed ponownym zleceniem kroku, który nie zamknął się PASS, orkiestrator uruchamia `skillsync escalate <projekt> --run <run-id> --step <krok> --role <rola> --json --note` ([cli](cli.md#escalate)). Gdy `enabled: true`, przekazuje `model` i `effort` z odpowiedzi (pomija pole `null`) do jednego wywołania podumysłu; definicja roli się nie zmienia. Gdy `stop: true`, krok zatrzymuje się zamiast kolejnej próby, a stop ma pierwszeństwo przed regułą. Reguły i klucz `workflow.escalation`: [manifest](manifest.md#klucz-workflowescalation). Polecenie nie uruchamia podumysłów.
+
 ## Wybór flow
 
 | Rodzaj pracy | Właściwy flow |
