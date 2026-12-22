@@ -1,7 +1,7 @@
 ---
 title: "Milestone'y i plan wydań (docs/milestones, docs/releases.md): checkout źródłowy, paczki, gotowość, tracker, widok na stronie, zakładki dołączane jawnie"
 tags: [skillsync, milestone, releases, dispatch, feature, dashboard, tracker, worktree, terminology]
-paths: ['skillsync_workflow/milestones.py', 'skillsync_workflow/milestone_check.py', 'skillsync_workflow/milestone_cli.py', 'skillsync_workflow/milestone_source.py', 'skillsync_workflow/milestone_tracker.py', 'skillsync_workflow/dashboard_attach.py', 'library/skills/milestone/**', 'library/skills/feature/references/milestone-link.md', 'tests/test_skillsync_milestone*.py', 'tests/test_skillsync_dashboard_attach*.py']
+paths: ['skillsync_workflow/milestones.py', 'skillsync_workflow/milestone_check.py', 'skillsync_workflow/milestone_cli.py', 'skillsync_workflow/milestone_source.py', 'skillsync_workflow/milestone_tracker.py', 'skillsync_workflow/dashboard/attach.py', 'library/skills/milestone/**', 'library/skills/feature/references/milestone-link.md', 'tests/test_skillsync_milestone*.py', 'tests/test_skillsync_dashboard_attach*.py']
 source: "spec CORE-2100-MILESTONE (poza rdzeniem; decyzje Q1–Q21); kod modułów z `paths`; raporty kroków F4, F5.2, F5.5, F5a.5 i F6 tego przebiegu (poza rdzeniem)"
 verified: 2026-11-30
 ---

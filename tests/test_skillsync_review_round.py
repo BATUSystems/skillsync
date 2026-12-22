@@ -14,7 +14,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from layers_helpers import ComposeCase, needs_os_symlinks  # noqa: E402
-from skillsync_workflow import agent_runs, dashboard, review_rounds  # noqa: E402
+from skillsync_workflow import agent_runs, review_rounds  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 
 RUN = '2026-11-23-core-1150-n16r'
 SPEC = 'docs/specs/2026-11-23-feature-x.md'

@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from skillsync_workflow import dashboard_history as history  # noqa: E402
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
 from skillsync_workflow import i18n  # noqa: E402
 from skillsync_workflow import locks  # noqa: E402
 from skillsync_workflow import prototype_server as proto_server  # noqa: E402

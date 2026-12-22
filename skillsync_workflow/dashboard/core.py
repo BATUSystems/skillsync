@@ -19,43 +19,43 @@ import time
 
 import yaml
 
-from . import __version__
+from .. import __version__
 # The readers of `checkpoints.md` live in the kernel; every name stays readable as `dashboard.<name>`.
-from .checkpoint_log import (CHECKPOINT_RE, DONE_EN_RE, DONE_RE, ID_FIND_RE, ID_LIST_RE, IN_PROGRESS_EN_RE, IN_PROGRESS_RE, STEP_ID,
-                             _LOG_FENCE_RE, _checkpoint_lines, _comment_end, _fence_closing, _fence_open, _first_segment_match,
-                             _keyword_match, _lead_ids, _quoted_lines, ids_in_progress, ids_reported_done, parse_checkpoints,
-                             split_segments, split_top_level, unread_checkpoint_lines)
-from .common import add_project_arguments, cut_whole, decode_text, file_lines, parse_iso, plan_section, read_project, redact, secrets_scope
-from .doctext import MASK_MARGIN, MAX_DOC_BYTES, read_inside, read_masked, read_text  # noqa: F401 (moved in M3; readers and tests of this module use these names)
-from .gitread import REMOTE_PATTERNS, SAFE_SEG, SHA_RE, _has_ref, _origin_url, git_locations, read_git, read_worktree, remote_web  # noqa: F401 (moved in M3)
+from ..checkpoint_log import (CHECKPOINT_RE, DONE_EN_RE, DONE_RE, ID_FIND_RE, ID_LIST_RE, IN_PROGRESS_EN_RE, IN_PROGRESS_RE, STEP_ID,
+                              _LOG_FENCE_RE, _checkpoint_lines, _comment_end, _fence_closing, _fence_open, _first_segment_match,
+                              _keyword_match, _lead_ids, _quoted_lines, ids_in_progress, ids_reported_done, parse_checkpoints,
+                              split_segments, split_top_level, unread_checkpoint_lines)
+from ..common import add_project_arguments, cut_whole, decode_text, file_lines, parse_iso, plan_section, read_project, redact, secrets_scope
+from ..doctext import MASK_MARGIN, MAX_DOC_BYTES, read_inside, read_masked, read_text  # noqa: F401 (moved in M3; readers and tests of this module use these names)
+from ..gitread import REMOTE_PATTERNS, SAFE_SEG, SHA_RE, _has_ref, _origin_url, git_locations, read_git, read_worktree, remote_web  # noqa: F401 (moved in M3)
 # Moved in M3 (CORE-2110-M3) to `workflow` modules; every name stays readable as `dashboard.<name>`.
-from .plan_text import (ANY_STATUS, ETA_RE, HEADER_ALIASES, HEADER_BYTES, HEADER_RE, NO_ITEMS, PARSE_WARNING_FRAGMENT, PLAN_CHECKBOX_RE,
-                        PLAN_SECTION_RE, SILENCE_MIN, SPEC_OPEN, STEP_GAP_FRAGMENT, STEP_ID_GRAMMAR, STEP_RE, TRWA_RE, WAIT_NONE, WAIT_RE, WHO_RE,
-                        _AnyStatus, _CARRY_DONE_RE, _DASHES, _DECISIONS, _LOOKS_DOTTED_RE, _LOOKS_LOWER_RE, _REVIEW_ROUND, _carried_value,
-                        _header_key, _step_lead, _without_brackets, _without_done_brackets, _without_step, carried_segments, clean_value, doc_status,
-                        first_token, parse_header, parse_progress, plan_progress_lines, plan_step_gaps, report_warnings, review_rounds, step_id_hint,
-                        unclosed_bracket_start)
-from .plan_docs import (DOC_CACHE_MAX, DOC_DIRS, DOC_SETTLE_NS, PLAN_CACHE_MAX, RECORD_ATTEMPT_RE, RUNS_DIR, RUN_ID_RE, STATUS_RANK, _PLAN_CACHE,
-                        _PLAN_CACHE_LOCK, _RECORD_CACHE, _REPARSE_ATTRIBUTE, _RESOLVE_CACHE, _SPEC_CACHE, _cache_put, _doc_chain, _doc_stamp,
-                        _header_prefix, _kept_stamp, _lstat_key, _lstat_matches, _milestone_line, _mtime, _open_for_read, _plan_content, _plan_rank,
-                        _posix_rel, _prefiltered, _record_file, _secrets_mark, _spec_header, _with_pre, choose_plan, is_allowed_rel, list_plans,
-                        list_specs, newest_record, record_files, resolve_doc, run_dir, run_records, runs_root)
-from .waiting import (ACCEPTANCE_HEADS, EXPERT_QUESTIONS_FILE, EXPERT_QUESTIONS_MAX_BYTES, EXPERT_QUESTION_SLUG, EXPERT_QUESTION_TYPES,
-                      PROTOTYPES_DIR, QUESTION_ITEMS_LIMIT, QUESTION_TEXT_LIMIT, RETRO_ANSWER_RE, STATUS_WAIT_RE, WHO_ALIASES, WHO_ROLES,
-                      WHO_ROLE_KEYS, _addressees, _expert_questions_pass, _local_hhmm, _question_items, _read_questions, build_expert_questions,
-                      default_who, expert_item, prototypes_root, split_who, wait_item, wait_marker, waiting_items, writing_item)
-from .layers import add_layer_argument
-from .delivery_mode import delivery_info
-from .status import (APPROVAL_WORDS, APPROVALS_FILE, MAX_APPROVALS_BYTES, _APPROVAL_SHA, _approval_at, _message, _status_fields,
-                     git_blob_sha, plan_state_for_run, valid_branch_name)
-from .pathfmt import posix
-from .specs import specs_info
-from . import dashboard_tests, dashboard_forecast, dashboard_agents, dashboard_estimates
-from .testing import test_events
-from . import doc_open, feedback, i18n, oserrors
-from .doc_open import Doc, open_doc  # noqa: F401 (re-exported: the readers of this module and its tests use them under this name)
-from .layers import LayerError
-from . import protocol_tokens as tokens
+from ..plan_text import (ANY_STATUS, ETA_RE, HEADER_ALIASES, HEADER_BYTES, HEADER_RE, NO_ITEMS, PARSE_WARNING_FRAGMENT, PLAN_CHECKBOX_RE,
+                         PLAN_SECTION_RE, SILENCE_MIN, SPEC_OPEN, STEP_GAP_FRAGMENT, STEP_ID_GRAMMAR, STEP_RE, TRWA_RE, WAIT_NONE, WAIT_RE, WHO_RE,
+                         _AnyStatus, _CARRY_DONE_RE, _DASHES, _DECISIONS, _LOOKS_DOTTED_RE, _LOOKS_LOWER_RE, _REVIEW_ROUND, _carried_value,
+                         _header_key, _step_lead, _without_brackets, _without_done_brackets, _without_step, carried_segments, clean_value, doc_status,
+                         first_token, parse_header, parse_progress, plan_progress_lines, plan_step_gaps, report_warnings, review_rounds, step_id_hint,
+                         unclosed_bracket_start)
+from ..plan_docs import (DOC_CACHE_MAX, DOC_DIRS, DOC_SETTLE_NS, PLAN_CACHE_MAX, RECORD_ATTEMPT_RE, RUNS_DIR, RUN_ID_RE, STATUS_RANK, _PLAN_CACHE,
+                         _PLAN_CACHE_LOCK, _RECORD_CACHE, _REPARSE_ATTRIBUTE, _RESOLVE_CACHE, _SPEC_CACHE, _cache_put, _doc_chain, _doc_stamp,
+                         _header_prefix, _kept_stamp, _lstat_key, _lstat_matches, _milestone_line, _mtime, _open_for_read, _plan_content, _plan_rank,
+                         _posix_rel, _prefiltered, _record_file, _secrets_mark, _spec_header, _with_pre, choose_plan, is_allowed_rel, list_plans,
+                         list_specs, newest_record, record_files, resolve_doc, run_dir, run_records, runs_root)
+from ..waiting import (ACCEPTANCE_HEADS, EXPERT_QUESTIONS_FILE, EXPERT_QUESTIONS_MAX_BYTES, EXPERT_QUESTION_SLUG, EXPERT_QUESTION_TYPES,
+                       PROTOTYPES_DIR, QUESTION_ITEMS_LIMIT, QUESTION_TEXT_LIMIT, RETRO_ANSWER_RE, STATUS_WAIT_RE, WHO_ALIASES, WHO_ROLES,
+                       WHO_ROLE_KEYS, _addressees, _expert_questions_pass, _local_hhmm, _question_items, _read_questions, build_expert_questions,
+                       default_who, expert_item, prototypes_root, split_who, wait_item, wait_marker, waiting_items, writing_item)
+from ..layers import add_layer_argument
+from ..delivery_mode import delivery_info
+from ..status import (APPROVAL_WORDS, APPROVALS_FILE, MAX_APPROVALS_BYTES, _APPROVAL_SHA, _approval_at, _message, _status_fields,
+                      git_blob_sha, plan_state_for_run, valid_branch_name)
+from ..pathfmt import posix
+from ..specs import specs_info
+from . import tests as dashboard_tests, forecast as dashboard_forecast, agents as dashboard_agents, estimates as dashboard_estimates
+from ..testing import test_events
+from .. import doc_open, feedback, i18n, oserrors
+from ..doc_open import Doc, open_doc  # noqa: F401 (re-exported: the readers of this module and its tests use them under this name)
+from ..layers import LayerError
+from .. import protocol_tokens as tokens
 
 SCHEMA = 1
 APP_NAME = 'dashboard'
@@ -219,7 +219,7 @@ def parse_questions(text):
             if question:
                 seen.add(row.group('id'))
                 blocking.append({'id': row.group('id'), 'question': question})
-    from .spec_questions import drop_resolved   # a question that a table of the section shows as resolved is not blocking (U-4a)
+    from ..spec_questions import drop_resolved   # a question that a table of the section shows as resolved is not blocking (U-4a)
     return assumptions, drop_resolved(text, blocking)
 
 
@@ -453,7 +453,7 @@ def prototype_acceptance(root, slug):
     if directory is None or not directory.is_dir() or directory.is_symlink():
         return None
     try:
-        from .prototype import prototype_comments_info
+        from ..prototype import prototype_comments_info
         acceptance = prototype_comments_info(directory, slug)[0].get('acceptance')
     except Exception:  # an unreadable prototype must not break the status page
         return None
@@ -466,8 +466,8 @@ def _comments_after_acceptance(directory, slug):
     """`{count, screens: [{id, count}]}` (Q6): messages (a new thread or a reply, not retracted) newer than the last VALID acceptance of
     their screen, in threads that are still undecided (`open`, `awaiting`); stateless (no "read" mark), so it goes away when the thread is
     decided. None when the comment log cannot be read."""
-    from . import prototype_server as server
-    from .prototype import MAX_COMMENTS_READ, read_regular_bytes
+    from .. import prototype_server as server
+    from ..prototype import MAX_COMMENTS_READ, read_regular_bytes
     path = directory / server.COMMENTS_FILE
     if not os.path.lexists(path):
         return {'count': 0, 'screens': []}
@@ -527,7 +527,7 @@ def _acceptance_gate(directory, screens, accepted, stale):
     writing marker, which the row carries itself), else `fail`."""
     if not screens or accepted != screens or stale:
         return 'fail'
-    from . import prototype_server as server
+    from .. import prototype_server as server
     return 'fail' if server.screen_hashes(str(directory))['ambiguous'] else 'pass'
 
 
@@ -542,7 +542,7 @@ def prototype_overview(root, slug):
     if directory is None or not directory.is_dir() or directory.is_symlink():
         return None
     try:
-        from .prototype import prototype_comments_info
+        from ..prototype import prototype_comments_info
         fields = prototype_comments_info(directory, slug)[0]
         acceptance = fields.get('acceptance') if isinstance(fields.get('acceptance'), dict) else {}
         threads = fields.get('threads') if isinstance(fields.get('threads'), dict) else {}
@@ -596,7 +596,7 @@ def prototype_writing(root, slug, now_ms=None):
     if directory is None or not directory.is_dir() or directory.is_symlink():
         return None
     try:
-        from .prototype_server import public_writing
+        from ..prototype_server import public_writing
         return public_writing(str(directory), int(time.time() * 1000) if now_ms is None else int(now_ms))
     except Exception:  # an unreadable marker must not break the status page
         return None
@@ -1737,7 +1737,7 @@ def _milestone_fields(root, plans):
     """`milestoneSource`, `milestones`, `releases` and `milestoneFindings` of the page; an exception leaves them out (the page never breaks
     on them)."""
     try:
-        from . import milestone_cli
+        from .. import milestone_cli
         return milestone_cli.dashboard_fields(root, plans)
     except Exception:   # noqa: BLE001 - the milestones never break the page
         return {}
@@ -1750,7 +1750,7 @@ def finalize_show(report, mask_tests=False):
         return dashboard_tests.finalize_status(report, mask_tests)
     rest = {key: value for key, value in report.items() if key not in MILESTONE_KEYS}
     try:
-        from . import milestone_cli
+        from .. import milestone_cli
         extra = milestone_cli.mask({key: report[key] for key in MILESTONE_KEYS if key in report})
     except Exception:   # noqa: BLE001 - fall back to the plain masking of everything
         return dashboard_tests.finalize_status(report, mask_tests)
@@ -1795,7 +1795,7 @@ def build_metrics(root, run_id, plan=None):
     `substep_marks`/`substep_seconds`); a sub-step without both marks falls back to its checkpoint records
     `.skillsync/runs/<run-id>.json` (sum of `duration_seconds`); without either it has `seconds: null, noData: true`.
     Nothing is estimated. Raises `MetricsBlocked` for a bad run id, a missing run directory or symlinks."""
-    from . import runs as _runs  # lazy: the record reader is needed only here
+    from .. import runs as _runs  # lazy: the record reader is needed only here
     root = Path(root).resolve()
     if not isinstance(run_id, str) or not RUN_ID_RE.match(run_id):
         raise MetricsBlocked('invalid run id')
@@ -1913,7 +1913,7 @@ def _cmd_show(args):
             report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
         report = finalize_show(report, test_events.mask_setting(manifest_for_mask))
         if html:
-            from .dashboard_http import guard_html
+            from .http import guard_html
             report = guard_html(report)   # the guard of every JSON answer of the server, after the masking like there
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return code
@@ -1922,7 +1922,7 @@ def _cmd_show(args):
 def _with_html(report, lang):
     """`show --html`: the fields `/api/status` renders over `show` (`Board.status`): `result.html`, `moreHtml`, `moreLines` and the inline
     `...Html` fields. The server module is imported only here (http.server only for this flag and `serve`)."""
-    from .dashboard_http import add_inline_html, result_html
+    from .http import add_inline_html, result_html
     if isinstance(report.get('result'), dict) and isinstance(report['result'].get('text'), str):
         report['result'] = result_html(report['result'], lang)
     return add_inline_html(report, lang)
@@ -1961,14 +1961,14 @@ def _cmd_metrics(args):
 
 def _cmd_serve(args):
     if args.detach:
-        from .dashboard_detach import serve_detached
+        from .detach import serve_detached
         return serve_detached(args)
-    from .dashboard_http import serve_command  # lazy: http.server only for `serve`
+    from .http import serve_command  # lazy: http.server only for `serve`
     return serve_command(args)
 
 
 def _cmd_url(args):
-    from .dashboard_token import url_command
+    from .token import url_command
     return url_command(args)
 
 
@@ -2084,9 +2084,9 @@ def register(subparsers):
                        help='when this run adds a tab to a project server: print JSON {schema, status, mode, url, tab, port, pid[, tabs]} or '
                             'BLOCKED {code, reason} (exit 2) instead of the address; starting a server prints its usual final JSON')
     serve.set_defaults(func=_cmd_serve)
-    from .dashboard_detach import register as register_detach
+    from .detach import register as register_detach
     register_detach(actions, serve)
-    from .dashboard_attach import register as register_attach
+    from .attach import register as register_attach
     register_attach(actions)
     url = actions.add_parser('url', help='Print the address of a running `dashboard serve` of the project (read from the machine state)',
                          description='Print the address of a running `dashboard serve` of the project, read from the machine state. Read-only.')

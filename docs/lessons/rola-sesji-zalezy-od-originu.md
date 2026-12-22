@@ -1,7 +1,7 @@
 ---
 title: "Zawężenie ról sesji nie może psuć kontroli, które pytają o konto (audyt, limity, zmiana hasła)"
 tags: [skillsync, security, sessions, approver, roles, prototype-server]
-paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_http.py']
+paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard/http.py']
 source: "paczka CORE-2700-APPROVER-PROTO (5.12); PrototypeApp.effective_roles / restrict_user / audit_account"
 verified: 2026-12-05
 ---

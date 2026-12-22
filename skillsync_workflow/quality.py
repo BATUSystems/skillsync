@@ -1670,7 +1670,7 @@ def doctor(root, manifest, library):
         finding('warning', plan_path, reason)
     # the owner identity (CORE-NOPASS K7): only where its store exists beside the machine config; `identity` is a heavy import
     if os.path.lexists(os.path.join(os.path.dirname(os.path.abspath(machine_path)), 'identity')):
-        from . import identity   # lazy: the one `compat` edge of the package map, quality -> identity (CORE-2110-M3 Q6)
+        from .dashboard import identity   # lazy: the one `compat` edge of the package map, quality -> identity (CORE-2110-M3 Q6)
         for level, path, reason in identity.identity_findings(language):
             finding(level, path, reason)
     return {'status': 'FAIL' if any(f['level'] == 'error' for f in findings) else 'PASS', 'findings': findings, 'budgets': sizes, 'knowledge': knowledge_report}

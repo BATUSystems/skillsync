@@ -1,7 +1,7 @@
 ---
 title: 'Szacunki czasu (eta:): seria szacunku, przesunięcie o czekanie na użytkownika, rozbieżność estimates[] i sygnał estimate-error'
 tags: [skillsync, eta, estimates, dashboard, timing, retro, estimate-error]
-paths: ['skillsync_workflow/dashboard_estimates.py', 'skillsync_workflow/dashboard.py', 'library/skills/feature/references/measurement.md', 'library/skills/feature/references/retro-quality.md', 'library/workflow/cause-keys.yaml', 'tests/test_skillsync_dashboard_estimates.py', 'tests/test_skillsync_dashboard_eta.py']
+paths: ['skillsync_workflow/dashboard/estimates.py', 'skillsync_workflow/dashboard/core.py', 'library/skills/feature/references/measurement.md', 'library/skills/feature/references/retro-quality.md', 'library/workflow/cause-keys.yaml', 'tests/test_skillsync_dashboard_estimates.py', 'tests/test_skillsync_dashboard_eta.py']
 source: 'spec i plan CORE-1150-ETA (23.11.2026, uwaga retro: szacowany koniec w aktach, odliczanie, rozbieżność szacunków bez czekania na użytkownika), kod i testy jak w polu paths'
 verified: 2026-11-23
 ---
@@ -16,4 +16,4 @@ Fakty i decyzje:
 
 Wyjątki i uwagi: serie bez kroków (spec, plan, review) mają wiersz `steps: []`, ale nie przeżywają `czeka:`, więc „czeka: CI (kto: agent)” w środku review kończy serię; brak `RUN=` = brak wierszy i `untilIso: null`.
 
-Gdzie w kodzie: `skillsync_workflow/dashboard_estimates.py` (`fold_series`, `current_eta`, `build_rows`, `totals`), `skillsync_workflow/dashboard.py` (`eta_records`, `build_eta`, `build_estimates`).
+Gdzie w kodzie: `skillsync_workflow/dashboard/estimates.py` (`fold_series`, `current_eta`, `build_rows`, `totals`), `skillsync_workflow/dashboard/core.py` (`eta_records`, `build_eta`, `build_estimates`).

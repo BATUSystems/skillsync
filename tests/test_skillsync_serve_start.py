@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from skillsync_workflow import dashboard_token  # noqa: E402
+from skillsync_workflow.dashboard import token as dashboard_token  # noqa: E402
 import serve_start
 from serve_start import ATTEMPTS, bind_free, kill_tree, lost_bind, own_state, require_isolated_state, start_serve, state_snapshot, stop_serve  # noqa: E402
 

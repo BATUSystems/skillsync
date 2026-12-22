@@ -23,9 +23,9 @@ sys.path.insert(0, str(ROOT / 'tests'))
 
 from layers_helpers import needs_os_symlinks  # noqa: E402
 from tmp_paths import child  # noqa: E402
-from skillsync_workflow import dashboard as engine  # noqa: E402
+from skillsync_workflow.dashboard import core as engine  # noqa: E402
 from skillsync_workflow import plan_docs  # noqa: E402
-from skillsync_workflow import dashboard_agents as agents  # noqa: E402
+from skillsync_workflow.dashboard import agents  # noqa: E402
 from skillsync_workflow import feedback  # noqa: E402
 from skillsync_workflow import runs as runs_mod  # noqa: E402
 from skillsync_workflow.testing import test_events as tev  # noqa: E402

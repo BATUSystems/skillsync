@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-from skillsync_workflow import dashboard as engine, dashboard_http as srv, doc_open, plan_docs  # noqa: E402
+from skillsync_workflow import doc_open, plan_docs  # noqa: E402
+from skillsync_workflow.dashboard import core as engine, http as srv
 import test_skillsync_dashboard_server as kit  # noqa: E402
 from test_skillsync_dashboard_safe_read import CANARY, LINKS, Case as Base  # noqa: E402
 

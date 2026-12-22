@@ -17,9 +17,9 @@ import ipaddress
 import socket
 from urllib.parse import urlsplit
 
-from . import i18n
-from .netaddr import host_addresses
-from .prototype_server import PROXY_HEADERS, link_has_proxy_header, link_is_loopback_host_header, origin_authority as authority
+from .. import i18n
+from ..netaddr import host_addresses
+from ..prototype_server import PROXY_HEADERS, link_has_proxy_header, link_is_loopback_host_header, origin_authority as authority
 
 ROLE_READ = "read"
 ROLE_APPROVE = "approve"

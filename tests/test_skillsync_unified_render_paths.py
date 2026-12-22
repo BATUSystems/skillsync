@@ -20,10 +20,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import test_skillsync_unified_md_render as markup  # noqa: E402  (the module, so its test classes are not collected here)
 from tmp_paths import descend  # noqa: E402
 
-from skillsync_workflow import dashboard as engine  # noqa: E402
-from skillsync_workflow import dashboard_http as dh  # noqa: E402
+from skillsync_workflow.dashboard import core as engine  # noqa: E402
+from skillsync_workflow.dashboard import http as dh  # noqa: E402
 from skillsync_workflow import status  # noqa: E402
-from skillsync_workflow import dashboard_tests  # noqa: E402
+from skillsync_workflow.dashboard import tests as dashboard_tests  # noqa: E402
 from skillsync_workflow.common import cut_whole, redact  # noqa: E402
 
 EVIL = "https://evil.example/"

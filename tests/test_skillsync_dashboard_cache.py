@@ -18,7 +18,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
-from skillsync_workflow import dashboard, dashboard_history, doctext, plan_docs, plan_text  # noqa: E402
+from skillsync_workflow import dashboard_history, doctext, plan_docs, plan_text  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 from layers_helpers import needs_os_symlinks  # noqa: E402
 from test_skillsync_dashboard_server import PLAN, RUN, ProjectCase  # noqa: E402
 from tmp_paths import descend  # noqa: E402
@@ -441,7 +442,7 @@ class PlanSpecAndRecordCaches(CacheCase):
 
     def test_the_spec_of_a_plan_just_written_is_a_part_of_the_waiting_signature(self):
         """`Board.waiting_signature` takes the `Spec:` of a plan from `_PLAN_CACHE`: a plan that is not settled yet must be there too."""
-        from skillsync_workflow import dashboard_http
+        from skillsync_workflow.dashboard import http as dashboard_http
         self.write(self.PLAN, plan_document('Alpha').replace('Przebieg:', f'Spec: {DOC}\nPrzebieg:'))
         board = dashboard_http.Board(self.root)
         self.addCleanup(board.stop.set)

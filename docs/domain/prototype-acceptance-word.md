@@ -1,7 +1,7 @@
 ---
 title: "Akceptacja prototypu słowem w czacie sesji: oferta, kod treści, znacznik, kto przyjmuje słowo i czym różni się od słów zgody GO/CP"
 tags: [skillsync, prototype, acceptance, consent, chat, security, terminology, gate]
-paths: ['skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/protocol_tokens.py', 'skillsync_workflow/dashboard_http.py', 'library/hooks/guard-commands.py', 'library/skills/prototype/**', 'library/instructions/_base.md', 'tests/test_skillsync_prototype_chat_accept.py', 'tests/test_skillsync_prototype_chat_view.py']
+paths: ['skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/protocol_tokens.py', 'skillsync_workflow/dashboard/http.py', 'library/hooks/guard-commands.py', 'library/skills/prototype/**', 'library/instructions/_base.md', 'tests/test_skillsync_prototype_chat_accept.py', 'tests/test_skillsync_prototype_chat_view.py']
 source: 'spec i plan CORE-2101-ACCEPTWORD (decyzje właściciela Q1-Q9, przekazane przez koordynatora i potwierdzone w sesji wykonawcy 2026-11-30); kod skillsync_workflow/prototype.py:3569-3604 (offerId, znacznik, 32 losowania), 3666-3749 (--offer), 3752-3775 (chat_acceptor), 3812-3857 (konta głównego checkoutu), 3886-3932 (transakcja), 3950-4013 (kolejność); protocol_tokens.py:291-353 (gramatyka linii); prototype_server.py:782-783 (ACCEPT_VIA, ACCEPT_WHO_VIA), 1437-1451 (schemat), 2886-2908 (chatOffer), 9548-9554 (chatCode, redakcja); library/hooks/guard-commands.py:2516-2537 (odmowa podumysłowi); review F1 runda 1 (major: linia bez związku z ofertą)'
 verified: 2026-11-30
 ---

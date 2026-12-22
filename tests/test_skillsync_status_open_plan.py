@@ -22,7 +22,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from skillsync_workflow import common, dashboard, plan_docs, status  # noqa: E402
+from skillsync_workflow import common, plan_docs, status  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 from skillsync_workflow.testing import test_gate  # noqa: E402
 from layers_helpers import needs_os_symlinks  # noqa: E402
 from tests.test_skillsync_dispatch import write_skill  # noqa: E402
@@ -299,7 +300,7 @@ class ActStepsNeedNoCockpit(unittest.TestCase):
     def test_a_finished_plan_is_judged_without_loading_the_dashboard_module(self):
         code = ('import sys; from skillsync_workflow import status; '
                 "done = status.finished_work('## Progress\\n- [x] F1 akt I: spec\\n- [x] F2 code\\n'); "
-                "print(done, 'skillsync_workflow.dashboard' in sys.modules)")
+                "print(done, 'skillsync_workflow.dashboard.core' in sys.modules)")
         result = subprocess.run([sys.executable, '-c', code], cwd=str(CLI.parent), capture_output=True, text=True, timeout=60)
         self.assertEqual((result.returncode, result.stdout.split()), (0, ['True', 'False']), result.stderr)
 
@@ -547,7 +548,7 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
                                   if (isinstance(node, ast.Name) and node.id == 'secrets_scope')
                                   or (isinstance(node, ast.Attribute) and node.attr == 'secrets_scope'))
         self.assertEqual(aliases, [])
-        self.assertEqual(sorted(opened), [('dashboard.py', '_cmd_show'), ('dashboard.py', '_cmd_tests'), ('status.py', '_cmd_status')])
+        self.assertEqual(sorted(opened), [('dashboard/core.py', '_cmd_show'), ('dashboard/core.py', '_cmd_tests'), ('status.py', '_cmd_status')])
 
 class OnlyTheKernelReadsTheEnvironmentSecrets(unittest.TestCase):
     def test_every_other_module_takes_them_from_masking_secrets(self):

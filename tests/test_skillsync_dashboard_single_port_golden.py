@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
 from unified_helpers import assert_refused, lan_address, on_lan, settled  # noqa: E402
 from tests.test_skillsync_dashboard_server import (ASSETS, CLI, DESCRIPTIONS, TEST_TOKEN, ProjectCase, SessionKit, free_port,  # noqa: E402
                                                    raw_post)

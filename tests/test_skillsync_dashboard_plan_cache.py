@@ -9,7 +9,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from skillsync_workflow import dashboard, doctext, plan_docs  # noqa: E402
+from skillsync_workflow import doctext, plan_docs  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 
 PLAN = 'docs/plans/2026-11-15-demo.md'
 

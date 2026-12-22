@@ -1,7 +1,7 @@
 ---
 title: "Sprawdzona ścieżka nie jest sprawdzonym odczytem: „sprawdź ścieżką, potem otwórz po ścieżce” to okno wyścigu, odczyt idzie z uchwytu otwartego bez podążania za linkiem"
 tags: [skillsync, dashboard, security, filesystem, race, symlink]
-paths: ['skillsync_workflow/doc_open.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/testing/test_gate.py', 'tests/test_skillsync_doc_open.py', 'tests/test_skillsync_dashboard_safe_read.py', 'tests/test_skillsync_dashboard_safe_read_docs.py', 'tests/test_skillsync_dashboard_safe_read_http.py']
+paths: ['skillsync_workflow/doc_open.py', 'skillsync_workflow/dashboard/core.py', 'skillsync_workflow/dashboard/http.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/testing/test_gate.py', 'tests/test_skillsync_doc_open.py', 'tests/test_skillsync_dashboard_safe_read.py', 'tests/test_skillsync_dashboard_safe_read_docs.py', 'tests/test_skillsync_dashboard_safe_read_http.py']
 source: "spec przebiegu CORE-2800-PLAN-READ, sekcja Pomiar (e65858f6): wyścig 2056 wywołań build_status, 135 wyjątków przy usuwaniu planu, 240 z 1785 raportów z treścią spoza drzewa przy podmianie planu na link, HTTP 500 dla GET /api/status; plan tego przebiegu, kroki F1-F3 (commity 0bb1c549, c134f830, 47c639cf); skillsync_workflow/doc_open.py (open_doc, Doc); wyjątek dla `_record_file`: porażki testów pamięci w CI Windows 2.10.0, testy regresji w tests/test_skillsync_dashboard_cache.py i tests/test_skillsync_plan_read_b.py (CHANGELOG 2.10.0, Fixed)"
 verified: 2026-12-21
 ---
@@ -22,5 +22,5 @@ verified: 2026-12-21
 
 **Jak wykryć:**
 - Testy: `tests/test_skillsync_doc_open.py` (uchwyt, dowiązanie na drodze, FIFO, podmiana w oknie), `tests/test_skillsync_dashboard_safe_read.py`, `tests/test_skillsync_dashboard_safe_read_docs.py`, `tests/test_skillsync_dashboard_safe_read_http.py` (`/api/doc`: 404 zamiast 500 i zamiast treści; `/api/status` bez treści spoza drzewa).
-- Przegląd: `grep -n "read_text\|read_bytes\|open(\|file_sha(" skillsync_workflow/dashboard*.py skillsync_workflow/testing/test_gate.py` — każdy odczyt dokumentu projektu, który idzie do odpowiedzi albo do cache, ma iść przez `doc_open`. Czytniki metryk, plików biegu, prototypów, git i prób testów też idą przez `doc_open` (tabela w `security.md`).
+- Przegląd: `grep -n "read_text\|read_bytes\|open(\|file_sha(" skillsync_workflow/dashboard/*.py skillsync_workflow/dashboard_*.py skillsync_workflow/testing/test_gate.py` — każdy odczyt dokumentu projektu, który idzie do odpowiedzi albo do cache, ma iść przez `doc_open`. Czytniki metryk, plików biegu, prototypów, git i prób testów też idą przez `doc_open` (tabela w `security.md`).
 - Pokrewne: `przenosny-odczyt-obcych-drzew.md` (`O_NOFOLLOW` i `samestat` w `retro`), `atomowa-zamiana-omija-tylko-do-odczytu.md`.

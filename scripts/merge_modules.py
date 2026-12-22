@@ -81,7 +81,8 @@ Hashes are SHA-256 of the content with CRLF read as LF. The map sees only what t
 had (but did not run then) adds no edge; the full tier is the net for that.
 Widening (the `loads` rule): applied after the narrowing, only adds. It takes the recorded `loads` alone (no new edges), on every system, also when the
 map changed in the range or the test changed since the recording; a version bump of the package changes no module here. A name recorded before a
-module moved to a subpackage (MOVED_TO, MOVED_PACKAGES) counts as the recorded name and as the name there. A module that the narrowing
+module moved to a subpackage (MOVED_TO, MOVED_PACKAGES) counts as the recorded name and as the name there; the former module `dashboard`
+(now the package of the same name) counts as `dashboard.core` too (BECAME_PACKAGE). A module that the narrowing
 dropped is not added again, a deleted test is not selected, an entry or an item of the wrong type is passed over. `--json` says in `widening`:
 `applied`, `off` (`--no-map`, or `select(widen=False)`) or why the map cannot be used: `no-map`, `unreadable-map`, `version`.
 The analysis reads the working tree, so the checkout must be `--head` (otherwise exit 2); the diff is `base...head` (from the merge base).
@@ -140,11 +141,20 @@ MAP_NAME = re.compile(PACKAGE + r'(\.[A-Za-z_][A-Za-z0-9_]*)*')
 SOURCE_STRING = re.compile(r'(.*/)?' + PACKAGE + r'(/[^\s]*[*][^\s]*|/)?', re.DOTALL)
 SOURCE_READERS = ('glob', 'rglob', 'iterdir', 'listdir', 'scandir', 'walk', 'iter_modules', 'walk_packages', 'getsource')
 DYNAMIC_LOADERS = ('import_module', 'lazy_module')
-# The modules that moved from the package to a subpackage, for maps recorded before a move: old last component -> subpackage, equal to
-# `_MOVED_TO` and `_MOVED_PACKAGES` of `skillsync_workflow/__init__.py` (a test keeps them so); a name in MOVED_PACKAGES covers everything below it.
-MOVED_TO = {'test_run': 'testing', 'test_gate': 'testing', 'test_events': 'testing', 'test_reports': 'testing', 'test_adapters': 'testing',
-            'attribution': 'security', 'leakguard': 'security', 'winacl': 'security'}
+# The modules that moved from the package to a subpackage, for maps recorded before a move: old last component -> new name below the package,
+# equal to `_MOVED_TO` and `_MOVED_PACKAGES` of `skillsync_workflow/__init__.py` (a test keeps them so); a name in MOVED_PACKAGES covers everything
+# below it.
+MOVED_TO = {'test_run': 'testing.test_run', 'test_gate': 'testing.test_gate', 'test_events': 'testing.test_events',
+            'test_reports': 'testing.test_reports', 'test_adapters': 'testing.test_adapters',
+            'attribution': 'security.attribution', 'leakguard': 'security.leakguard', 'winacl': 'security.winacl',
+            'dashboard_agents': 'dashboard.agents', 'dashboard_attach': 'dashboard.attach', 'dashboard_detach': 'dashboard.detach',
+            'dashboard_estimates': 'dashboard.estimates', 'dashboard_forecast': 'dashboard.forecast', 'dashboard_http': 'dashboard.http',
+            'dashboard_ports': 'dashboard.ports', 'dashboard_sessions': 'dashboard.sessions', 'dashboard_tests': 'dashboard.tests',
+            'dashboard_token': 'dashboard.token', 'identity': 'dashboard.identity', 'servers': 'dashboard.servers'}
 MOVED_PACKAGES = ('test_adapters',)
+# A module that became a package of the same name (2.11.0): in a map recorded before, its name means the module that now holds its code.
+# The package has no alias of it (an alias would replace the package), so this is a table of the maps only.
+BECAME_PACKAGE = {'dashboard': 'dashboard.core'}
 VERSION_FILE = 'skillsync_workflow/__init__.py'
 VERSION_LINE = re.compile(r'^\s*__version__\s*=')
 # Directory names so common in test strings that naming them selects half of the suite (a new `.../docs/releases.md` fixture must not select every test that says "docs").
@@ -526,7 +536,9 @@ def moved_names(name):
     """The recorded name and, for a module that moved to a subpackage, the name it has there."""
     parts = name.split('.')
     if len(parts) > 1 and parts[0] == PACKAGE and parts[1] in MOVED_TO and (len(parts) == 2 or parts[1] in MOVED_PACKAGES):
-        return [name, '.'.join([PACKAGE, MOVED_TO[parts[1]], *parts[1:]])]
+        return [name, '.'.join([PACKAGE, MOVED_TO[parts[1]], *parts[2:]])]
+    if len(parts) == 2 and parts[0] == PACKAGE and parts[1] in BECAME_PACKAGE:
+        return [name, f'{PACKAGE}.{BECAME_PACKAGE[parts[1]]}']
     return [name]
 
 

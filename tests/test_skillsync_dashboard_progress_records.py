@@ -19,7 +19,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 from layers_helpers import guard_real_state, home_env, needs_fifo, needs_os_symlinks  # noqa: E402
 from tmp_paths import child  # noqa: E402
-from skillsync_workflow import dashboard, dashboard_http, doctext, plan_docs, runs  # noqa: E402
+from skillsync_workflow import doctext, plan_docs, runs  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard, http as dashboard_http
 
 CLI = ROOT / 'skillsync'
 SHAPES = ROOT / 'tests' / 'fixtures' / 'dashboard_progress'

@@ -30,7 +30,7 @@ from path_text import flat  # noqa: E402
 from tmp_paths import descend  # noqa: E402
 from unified_helpers import CLI, LAYER, Browser, UnifiedCase, free_port, http_request, lan_address, on_lan, settled, write  # noqa: E402
 
-from skillsync_workflow import dashboard_http as dh  # noqa: E402
+from skillsync_workflow.dashboard import http as dh  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
 
 PASSWORD = "-".join(("Haslo", "Testowe", "Prototypow", "2026"))

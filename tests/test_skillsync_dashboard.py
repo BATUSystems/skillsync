@@ -20,7 +20,8 @@ import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import child  # noqa: E402
-from skillsync_workflow import dashboard, status  # noqa: E402
+from skillsync_workflow import status  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 
 CLI = ROOT / 'skillsync'
 FIXTURES = ROOT / 'tests' / 'fixtures' / 'dashboard'
@@ -187,7 +188,7 @@ class SharedParsers(unittest.TestCase):
         self.assertIs(dashboard.APPROVAL_WORDS, status.APPROVAL_WORDS)
 
     def test_no_duplicate_definitions_and_no_skill_script_import(self):
-        source = (ROOT / 'skillsync_workflow' / 'dashboard.py').read_text(encoding='utf-8')
+        source = (ROOT / 'skillsync_workflow' / 'dashboard/core.py').read_text(encoding='utf-8')
         tree = ast.parse(source)
         defined = {node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
         self.assertFalse(defined & {'git_blob_sha', '_status_fields', '_progress', 'read_approvals', '_approval_at',

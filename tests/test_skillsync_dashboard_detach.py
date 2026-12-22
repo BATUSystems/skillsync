@@ -37,7 +37,8 @@ from layers_helpers import GIT_IDENTITY_VARS, guard_real_state, isolated_environ
 from serve_start import require_isolated_state, state_files  # noqa: E402
 from tmp_paths import descend  # noqa: E402
 
-from skillsync_workflow import cli, dashboard, dashboard_detach as detach, dashboard_http, dashboard_ports, dashboard_token, servers  # noqa: E402
+from skillsync_workflow import cli  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard, detach, http as dashboard_http, ports as dashboard_ports, token as dashboard_token, servers
 from skillsync_workflow import pathfmt  # noqa: E402
 
 PORTS_ENV = "SKILLSYNC_TEST_DASHBOARD_PORTS"
@@ -84,7 +85,7 @@ if depth == 2:
         print("test launcher: this server hangs before it listens", flush=True)
         time.sleep(120)
         sys.exit(9)
-from skillsync_workflow import dashboard_ports
+from skillsync_workflow.dashboard import ports as dashboard_ports
 dashboard_ports.DEFAULT_READ_PORT = int(os.environ["SKILLSYNC_TEST_PAGE_PORT"])
 from skillsync_workflow.cli import run
 run()

@@ -13,7 +13,7 @@
 version: 1
 strict: [kernel, security, testing, prototypes, dashboard]
 compat:   # one exception (CORE-2110-M3 Q6): `doctor` reads the owner identity, imported on use only
-  - {from: quality, to: identity}
+  - {from: quality, to: dashboard.identity}
 packages:
   - id: kernel
     modules:
@@ -156,21 +156,10 @@ packages:
         - docs/domain/expert-questions.md
   - id: dashboard
     modules:
-      - dashboard
-      - dashboard_agents
-      - dashboard_attach
-      - dashboard_detach
-      - dashboard_estimates
-      - dashboard_forecast
-      - dashboard_http
-      - dashboard_ports
-      - dashboard_sessions
-      - dashboard_tests
-      - dashboard_token
-      - identity          # the owner identity of the status page
-      - servers
+      - dashboard          # the package `skillsync_workflow/dashboard/` (since M3): `core`, `http`, `identity`, `servers` and the other parts
+      - dashboard.*
     knowledge:
-      sample: dashboard_http
+      sample: dashboard.http
       max_bytes: 114688
       expect:
         - docs/domain/dashboard-server.md
