@@ -1724,7 +1724,7 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
     `role` / `session` (optional, audit only; CORE-2000-UNIFIED): the role the consent was given in (`approver`) and the short digest of the session of the page (never a token),
     stored as `role` and `session`; `by` is then the pseudonym of the account. The readers ignore them: they are a trail, not a check.
     `identity` (optional, audit only; CORE-NOPASS): how the identity of a session without a password was proven (`owner`: a browser paired
-    with this computer), stored as `identity`; absent for a session of a password or a login link.
+    with this computer; `cert`: a member of the team by a client certificate), stored as `identity`; absent for a session of a password or a login link.
     `before_write` (a callable, the server of the page): asked under the file lock right before the write; False = BLOCKED, `code: write_refused`.
     "GO implement" (CORE-2400-PLANNEW): under the lock the plan is read again (`file`, or without it the one plan whose `Przebieg:` is `run_id`: none or
     several = BLOCKED) and one that is not `approved`, `in_progress`, `done` or `archived` must meet F1-F6, otherwise BLOCKED (`code: plan_format`, `violations`),

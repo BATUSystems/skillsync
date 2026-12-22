@@ -551,6 +551,96 @@ class ApprovalByCertificate(PageCase):
         self.assertEqual(refused.status, 401)
         self.assertEqual(len(self.entries(RUN2)), count)
 
+    def consent_with_registry_reads(self, reads_with_member: int | None) -> tuple:
+        """A consent of the signed-in approver while the registry answers with the member for the first `reads_with_member` reads of the consent
+        request (None = always) and without him afterwards; `(answer, number of entries of the trail added)`."""
+        pki = base.PKI
+        headers = {"X-Status-Board": "1", "Content-Type": "application/json", "Origin": self.origin, "Sec-Fetch-Site": "same-origin"}
+        approved = registry.read_registry(self.layer)
+        self.tls_server.registry_provider = lambda: approved   # the seam of an earlier call must not answer the sign-in of this one
+        signed = send(self.tls_port, "POST", CERT_PATH, pki.member, headers, b"{}")
+        self.assertEqual(signed.status, 200, signed.json)
+        consent = {**headers, "Cookie": signed.headers["set-cookie"].split(";", 1)[0], "X-Skillsync-CSRF": signed.json["csrf"]}
+        approved = registry.read_registry(self.layer)
+        reads = [0]
+
+        def provider():
+            reads[0] += 1
+            if reads_with_member is None or reads[0] <= reads_with_member:
+                return approved
+            return {**approved, "members": []}   # the approved registry NOW does not list him: the removal came between the gate and the write
+
+        self.tls_server.registry_provider = provider
+        before = len(self.entries(RUN2))
+        done = send(self.tls_port, "POST", "/api/approve", pki.member, consent, json.dumps(self.offer_data).encode("utf-8"))
+        return done, len(self.entries(RUN2)) - before, reads[0]
+
+    def test_a_consent_is_not_written_for_a_member_removed_from_the_registry_after_the_gate(self):   # review r3 F2
+        refused, written, _reads = self.consent_with_registry_reads(1)   # the gate (first read) lets him in, the check at the write (second read) does not
+        self.assertIn(refused.status, (401, 403), refused.json)
+        self.assertEqual(written, 0, "nothing is written for a member who is not in the approved registry at the moment of the write")
+        # control (after the refusal, which wrote nothing, so the word is still open): in the registry at every read, the consent is written
+        done, written, reads = self.consent_with_registry_reads(None)
+        self.assertEqual((done.status, written), (200, 1), done.json)
+        self.assertGreaterEqual(reads, 2, "the write path reads the registry again after the gate (the memo of the request is dropped)")
+
+
+class RecheckDropsTheMemoOfTheRequest(CertSessionCase):
+    """`TlsHandler._consent_recheck` (review r3 F2) drops the memo of the registry read of the request before the checks of the base class."""
+
+    def test_the_memo_is_gone_when_the_base_recheck_runs_and_its_answer_is_returned(self):
+        handler = object.__new__(dashboard_tls.TlsHandler)   # no connection: only the dictionary of the instance and the method are used
+        handler.__dict__["_member_memo"] = ({"name": "Ala"}, True)
+        seen = []
+
+        def base_recheck(_self, gate):
+            seen.append(("_member_memo" in _self.__dict__, gate))
+            return (403, "forbidden_role", "key")
+
+        gate = {"session": None}
+        with mock.patch.object(srv.Handler, "_consent_recheck", base_recheck):
+            result = handler._consent_recheck(gate)
+        self.assertEqual(seen, [(False, gate)], "the base class runs with no memo: its session lookup reads the registry again")
+        self.assertEqual(result, (403, "forbidden_role", "key"))
+        self.assertNotIn("_member_memo", handler.__dict__)
+        # control: the memo of a request is kept by the member state until the recheck (one read per request)
+        calls = []
+        with mock.patch.object(srv.Handler, "_cert_member_state", lambda _self: calls.append(1) or ({"name": "Ala"}, True)):
+            handler._cert_member_state()
+            handler._cert_member_state()
+        self.assertEqual(len(calls), 1, "control: the memo works between the rechecks")
+
+
+class OwnerCookieOnTheLoopbackSocket(CertSessionCase):
+    """`Handler._identity_lookup` (context `local`, review r3 F1): only a session whose source is `owner` is the owner of this computer; the
+    session of a certificate (its token is no secret from the member's own browser) must not ride on the `skillsync_id_<serverId>` cookie."""
+
+    def stub(self, token, site="same-origin"):
+        from email.message import Message
+        headers = Message()
+        headers["Cookie"] = f"{self.store.cookie_name}={token}"
+        headers["Sec-Fetch-Site"] = site
+        return SimpleNamespace(
+            headers=headers, tabs=self.board._tabs, _context=lambda: "local", _identity_possible=lambda: True, _identity_logged_out=lambda: False,
+            _identity_sessions=lambda: self.store, _cookie_values=lambda name: srv.Handler._cookie_values(handler_of(headers), name))
+
+    def test_the_cookie_of_the_owner_is_honoured_and_a_certificate_session_in_it_is_not(self):
+        owner = self.store.create("a" * 12, "owner")
+        cert = self.store.create(ds.CERT_PAIRING, "cert", fingerprint=der_fingerprint(base.PKI.member))
+        self.assertIsNotNone(self.store.lookup(cert.token), "the certificate session itself is alive in the store")
+        with mock.patch.object(self.store, "pairing_alive", return_value=True):   # the pairing of the owner exists on this machine
+            found = srv.Handler._identity_lookup(self.stub(owner.token))
+            self.assertIsNotNone(found, "control: a session of the owner on the local socket is honoured")
+            self.assertIs(found[0], owner)
+            self.assertIsNone(srv.Handler._identity_lookup(self.stub(cert.token)), "a certificate session is never the owner of the loopback socket")
+        self.assertIs(self.store.lookup(cert.token), cert, "it is not even ended by the refusal: it stays the session of its certificate")
+
+
+def handler_of(headers):
+    """A bare object with `headers`, to run `Handler._cookie_values` on."""
+    return SimpleNamespace(headers=headers)
+
+
 if __name__ == "__main__":
     import unittest
     unittest.main()

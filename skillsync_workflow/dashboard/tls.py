@@ -219,6 +219,12 @@ class TlsHandler(dashboard_http.Handler):
             memo = self._member_memo = super()._cert_member_state()
         return memo
 
+    def _consent_recheck(self, gate: dict):
+        """A consent is written only for a member who is still in the approved registry NOW: the memo of the request is dropped, so the check made
+        after the body is read and the lock is held reads the registry again."""
+        self.__dict__.pop("_member_memo", None)
+        return super()._consent_recheck(gate)
+
     def _new_request(self) -> None:
         self.__dict__.pop("_member_memo", None)
 

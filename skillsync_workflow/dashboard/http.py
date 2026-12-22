@@ -3465,7 +3465,9 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         if store is None or store.server_id != server_id:
             return None
         session = store.lookup(values[0])
-        return (session, dashboard_sessions.identity_user()) if session is not None else None
+        if session is None or session.source != "owner":   # a session of a certificate is never the owner of this computer: its cookie is the `__Host-` one of the TLS listener only
+            return None
+        return session, dashboard_sessions.identity_user()
 
     def _identity_cookie(self, store, session, expire: bool = False) -> str:
         """The cookie of an identity session: `Path=/`, `HttpOnly`, `SameSite=Strict`, the life that is left of its absolute limit."""
