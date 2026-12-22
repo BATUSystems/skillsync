@@ -43,7 +43,7 @@ import merge_modules  # noqa: E402
 # of setup; suite times of one cell: Ubuntu 60-80, macOS 80-90, Windows 120-150 minutes. Ubuntu has the slots, so 4 shards (about 25 min); Windows 3
 # (about 50 min, ends with the macOS jobs); macOS 3: the release and selected tiers have ONE macOS cell (CORE-2110-CI-MAC), so its 5 slots are no longer the
 # bottleneck and three shards of ~110 minutes of tests (measured on the release 2.10.0: 43-66 min per job of 2 shards) take about 45-55 minutes; the full
-# tier (7 macOS cells, informational but one) queues behind the 5 slots as before.
+# tier (6 macOS cells, informational but one) queues behind the 5 slots.
 SHARDS_BY_OS = {'ubuntu-latest': 4, 'windows-latest': 3, 'macos-latest': 3}
 SELECTED_SPLIT = 120
 FULL_EVENTS = ('push', 'schedule', 'workflow_dispatch')
