@@ -407,6 +407,11 @@ def scenarios():
     session("owner-out", "anonymous", act=["owner-resume"], identity=dict(paired, loggedOut=True))
     session("owner-safari", "anonymous", safari=True, identity=dict(paired, here=False))
     session("owner-safari-user", "user", safari=True, identity=dict(paired, here=False))
+    # CORE-NOPASS B3d: the connection of the team certificate (the TLS listener): the account with the chip, the note, the signed-out state with its button,
+    # the click that fails (`certSignInFailed`) and the stop screen the host asks for (`session.certStop`: the text of the server, then the note of a logout)
+    session("cert", "user", login="id:ala", cert=True, passwordChange=False, identity={"cert": True})
+    session("cert-out", "anonymous", cert=True, act=["cert-sign-in"], identity={"cert": True})
+    session("cert-stop", "user", login="id:ala", cert=True, act=["cert-stop"], identity={"cert": True})
     # CORE-2000-UNIFIED: the tab of the prototypes with every note, the frame, the view of one prototype and of the project, and the window of every action
     def protos(name, act=(), url="http://127.0.0.1:5142", account=None, **pr):
         def edit(data):
@@ -430,6 +435,7 @@ def scenarios():
     protos("other-tab", served=False)
     protos("no-origin", url=None)
     protos("off")
+    protos("cert", account={"cert": True, "login": "id:ala", "name": "id:ala"})   # no link, frame, handover or action on this connection: the note `certOff`
     add("live-states", "plan-in-progress", act=["live"], deps={"texts": {"live": {"live": "Host live"}, "liveTip": {"down": "Host down"}, "noConnection": "Host offline"}})
     add("live-states-plain", "plan-in-progress", act=["live"])
     add("docs", "plan-in-progress", act=["docs"], preview=True)
@@ -460,7 +466,7 @@ JS_TAIL = r"""
     if (sc.deps.session !== undefined) { const account = sc.deps.session; if (noFeedback) delete deps.session; else deps.session = () => account; }
     const actions = {};
     if (sc.deps.session !== undefined && !noFeedback) Object.assign(actions, { login: () => {}, logout: () => Promise.resolve({ ok: false }),
-      changePassword: () => Promise.resolve({ ok: true }), resumeOwner: () => Promise.resolve({ ok: false }) });
+      changePassword: () => Promise.resolve({ ok: true }), resumeOwner: () => Promise.resolve({ ok: false }), certSignIn: () => Promise.resolve({ ok: false, text: '' }) });
     if (sc.opts.loadTests === 'ok') actions.loadTests = () => Promise.resolve({ tests: [{ name: 'more', state: 'passed' }] });
     if (sc.opts.loadTests === 'fail') actions.loadTests = () => Promise.reject(new Error('x'));
     if (sc.opts.openMilestone) actions.openMilestone = () => {};
@@ -586,6 +592,18 @@ JS_TAIL = r"""
     }
     if (sc.act.includes('owner-resume') && !noFeedback) {
       m.root.querySelector('#sessionBar button[data-session="owner"]').click(); await tick(); await tick(); await tick(); snap += '\n' + dump(m.root);
+    }
+    if (sc.act.includes('cert-sign-in') && !noFeedback) {   // the button of the signed-out state: the sign-in is refused, the page says so
+      m.root.querySelector('#sessionBar button[data-session="cert"]').click(); await tick(); await tick(); await tick(); snap += '\n' + dump(m.root);
+    }
+    if (sc.act.includes('cert-stop') && !noFeedback) {   // the gate refused a read: the page is replaced by the stop screen (the server's text, the button), then a logout, and a late status draws nothing
+      const account = sc.deps.session;
+      account.certStop = { text: 'Server says: this certificate is not in the team registry.', out: false };
+      m.board.sessionChanged(); snap += '\n' + dump(m.root);
+      m.root.querySelector('[data-cert-stop] button[data-session="cert"]').click(); await tick(); await tick(); await tick(); snap += '\n' + dump(m.root);
+      account.certStop = { text: '', out: true };
+      m.board.sessionChanged(); snap += '\n' + dump(m.root);
+      m.board.update(resolve(sc.json)); snap += '\n' + dump(m.root);
     }
     if (sc.act.includes('docs')) {
       m.board.setView('docs'); await tick(); await tick(); snap += '\n' + dump(m.root);

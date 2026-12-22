@@ -142,6 +142,7 @@ CSP = ("default-src 'self'; script-src 'self'; " + STYLE_SRC + "; img-src 'self'
 # The pairing page of the owner identity (`/_identity/pair`): its one style block and its one script are allowed by their hashes
 # (`_login_page_headers`). The token is in the fragment: read, removed from the address bar before anything else, sent once.
 IDENTITY_MAX_BODY = 512
+CERT_ADDRESS_FAILURES = 30   # refusals of unknown certificates from ONE client address within the window (the limit per certificate is `identity.PAIR_MAX_FAILURES`)
 # `Sec-Fetch-Site` values under which an identity session is honoured (also for reads): none (a client that sends no such header), `none`
 # (the user typed the address) and `same-origin`; never `same-site` (the origin of the prototypes is same-site) nor `cross-site`
 IDENTITY_FETCH_SITES = frozenset({"", "none", "same-origin"})
@@ -2899,6 +2900,9 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         pairings, their last use and the number of identity sessions (`identity show` gives the same)."""
         if not self._identity_possible():
             return
+        if self._context() == "cert":   # the listener of the team: the page learns that it is on it (no owner, no pairing, no address of an identity)
+            info["identity"] = {"cert": True}
+            return
         store = self._identity_sessions()
         if store is None:
             return
@@ -2970,7 +2974,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         headers = self.headers
         return (headers.get("X-Status-Board") == "1"
                 and (headers.get("Content-Type") or "").split(";", 1)[0].strip().lower() == "application/json"
-                and ports.origin_matches(headers.get_all("Origin"), headers.get("Host"))
+                and ports.origin_matches(headers.get_all("Origin"), headers.get("Host"), secure=self._context() == "cert")
                 and (headers.get("Sec-Fetch-Site") or "").strip().lower() == "same-origin")
 
     def _serve_identity(self, route: str) -> bool:
@@ -2980,6 +2984,8 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         intermediary)."""
         if route != "/_identity" and not route.startswith("/_identity/"):
             return False
+        if self._context() == "cert":
+            return self._serve_cert_identity(route)
         try:
             app = self.app
             if getattr(getattr(app, "config", None), "trust_proxy", False):   # behind a proxy the routes do not exist
@@ -3044,12 +3050,15 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         if store is None or not store.audit(event, source=self._source(), port=self.server.server_address[1], **fields):
             log(f"identity audit not written ({event})")
 
-    def _identity_limited(self, store, limiter) -> None:
-        """The refusal of the locked window, audited at most once per window."""
+    def _identity_limited(self, store, limiter, cert: bool = False) -> None:
+        """The refusal of the locked window, audited at most once per window. `cert`: the limit of the certificate sign-in (its own event, code
+        and text: there is nothing to pair)."""
         audit, suppressed = limiter.note_blocked()
+        event, code, key = (("identity_cert_refused", "cert_limited", "identity.srv.certLimited") if cert
+                            else ("identity_pair_refused", "pair_limited", "identity.srv.limited"))
         if audit:
-            self._identity_audit(store, "identity_pair_refused", code="pair_limited", **({"suppressed": suppressed} if suppressed else {}))
-        return self._identity_refuse(429, "pair_limited", "identity.srv.limited")
+            self._identity_audit(store, event, code=code, **({"suppressed": suppressed} if suppressed else {}))
+        return self._identity_refuse(429, code, key)
 
     def _identity_body(self) -> dict | None:
         """The JSON object of a small body (at most `IDENTITY_MAX_BODY` bytes, one time limit for the whole of it), None for anything else."""
@@ -3162,6 +3171,176 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         self.close_connection = True
         self._pa_send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", headers)
 
+    # --- the identity of a team member (CORE-NOPASS B3c): `POST /_identity/cert-session` on the TLS listener only
+
+    def _serve_cert_identity(self, route: str) -> bool:
+        """The routes under `/_identity/` of the TLS listener (context `cert`): only `POST /_identity/cert-session`, on a socket of the page
+        with sessions, never with `--single-origin` or behind a proxy. True: answered."""
+        try:
+            app = self.app
+            if (route != "/_identity/cert-session" or app is None or self.role == ports.ROLE_READ or self._origin_kind() != "page"
+                    or getattr(app, "single_origin", False) or getattr(app.config, "trust_proxy", False)):
+                self._identity_refuse(404, "not_found", "srv.http.noPage")
+            elif self.command != "POST":
+                self.close_connection = True
+                self._pa_send(405, headers={"Allow": "POST"})
+            else:
+                self._identity_cert_session()
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        except PrototypeServerError:   # the session could not be stored or the previous one not ended: the store, not a fault of the code
+            try:
+                self._identity_refuse(503, "identity_store", "identity.srv.store")
+            except OSError:
+                self.close_connection = True
+        except Exception as exc:  # noqa: BLE001 - a route must not take the server down; only the type is logged
+            log(f"error {route}: {type(exc).__name__}")
+            try:
+                self._identity_refuse(500, "internal_error", "srv.http.serverError")
+            except OSError:
+                self.close_connection = True
+        return True
+
+    def _team_registry(self) -> dict:
+        """The team registry read NOW from the approved revision of the organisation layer (`registry.read_registry`; at every call, so a removed
+        member is out at the next request). The layer is THE organisation layer of the SERVED project (the layers this server resolved at its
+        start; never those of the working directory of the process): exactly one, else no registry. The git calls on this path have a short limit
+        (`registry.REQUEST_GIT_TIMEOUT`: the consent gate waits for them). `server.registry_provider` is the seam of the tests. Anything but
+        `approved` carries no members."""
+        provider = getattr(self.server, "registry_provider", None)
+        if provider is not None:
+            return provider()
+        from . import registry
+        layer_set = getattr(self.server, "layer_set", None)
+        layer, problem = registry._org_layer(None, project=None if layer_set is not None else self.board.root, layer_set=layer_set)
+        if problem:
+            return {"state": "missing", "reason": problem["code"], "members": []}
+        return registry.read_registry(layer.root, layer.path, timeout=registry.REQUEST_GIT_TIMEOUT)
+
+    def _team_on(self) -> bool:
+        """The team identity is still on for this project (the manifest and the machine config both say so); `server.team_check` is the seam."""
+        check = getattr(self.server, "team_check", None)
+        if check is not None:
+            return bool(check())
+        try:
+            return dashboard_listen.team_enabled(self.board.manifest())[0]
+        except Exception:  # noqa: BLE001 - asked on the request path: unreadable counts as off
+            return False
+
+    def _cert_member_state(self):
+        """`(member, decided)`: `decided` is True when the approved registry was read and answered (a member, or a certificate that is NOT in it);
+        False when nothing could be decided (no certificate, team off, a registry that is not `approved`: dirty, no git, a timeout). An undecided
+        answer never ends a session: a registry that cannot be read refuses the request, it does not delete anybody's session."""
+        from . import registry
+        fingerprint = getattr(self, "client_fingerprint", None)
+        if not fingerprint or not self._team_on():
+            return None, False
+        found = self._team_registry()
+        if not isinstance(found, dict) or found.get("state") != "approved":
+            return None, False
+        return registry.find_member(found, fingerprint), True
+
+    def _cert_limiters(self, fingerprint: str) -> list:
+        """The failure limiters of a certificate sign-in: one per certificate (5 refusals within the window) and one per client address (30,
+        counting only certificates that are not in the registry and checked only for them: several members may share a NAT). The table is bounded: an unblocked entry is dropped when it grows."""
+        from . import identity as identity_module
+        table = vars(self.app).setdefault("identity_cert_limiters", {})
+        lock = vars(self.app).setdefault("identity_cert_limiters_lock", threading.Lock())
+        peer = str((getattr(self, "client_address", None) or ("",))[0])
+        with lock:
+            excess = len(table) - 2048
+            if excess > 0:   # the oldest unblocked entries go, no more than the excess: the counters of the others stay
+                for key in [key for key, item in table.items() if not item.blocked()][:excess]:
+                    del table[key]
+            return [table.setdefault(("fp", fingerprint), identity_module.PairLimiter()),
+                    table.setdefault(("ip", peer), identity_module.PairLimiter(limit=CERT_ADDRESS_FAILURES))]
+
+    def _identity_cert_session(self) -> None:
+        """`POST /_identity/cert-session` `{}`: the certificate of this connection (the SHA-256 of its DER, from the handshake) is in the approved
+        registry of the team -> an identity session `cert` of that member (renewed when the request carries a live one of the same certificate)."""
+        if not self._identity_request_ok():
+            return self._identity_refuse(403, "identity_request", "identity.srv.request")
+        fingerprint = getattr(self, "client_fingerprint", None)
+        if not fingerprint:
+            return self._identity_refuse(401, "cert_required", "identity.srv.certRequired")
+        store = self._identity_sessions()
+        if store is None:
+            return self._identity_refuse(503, "identity_store", "identity.srv.store")
+        limiters = self._cert_limiters(fingerprint)   # the certificate of the request only: a request without one never gets here
+        if limiters[0].blocked():   # the limit of THIS certificate
+            return self._identity_limited(store.pairings, limiters[0], cert=True)
+        if (self.headers.get("Content-Length") or "0").strip() not in ("", "0") and self._identity_body() is None:
+            return self._identity_refuse(400, "identity_request", "identity.srv.request")
+        member, decided = self._cert_member_state()   # one read of the registry per request (the memo of the TLS handler)
+        if not decided:
+            return self._identity_refuse(403, "registry_unavailable", "identity.srv.registryUnavailable")
+        if member is None:
+            if limiters[1].blocked():   # the limit of the address applies to certificates that are NOT in the registry only: a member behind the same NAT is never locked out
+                return self._identity_limited(store.pairings, limiters[1], cert=True)
+            for limiter in limiters:
+                limiter.fail()
+            self._identity_audit(store.pairings, "identity_cert_refused", code="not_a_member", fingerprint=fingerprint[:12])
+            return self._identity_refuse(403, "not_a_member", "identity.srv.notMember")
+        current = self._identity_lookup()
+        session = None
+        if current is not None and current[0].source == "cert" and current[0].fingerprint == fingerprint:
+            session = store.renew(current[0])
+        elif current is not None:
+            try:
+                store.drop(current[0])
+            except proto_engine.SessionFilesError as error:
+                log(f"identity session not ended ({error})")
+                raise PrototypeServerError(503, "logout_failed", "the previous session could not be ended; try again") from None
+        if session is None:
+            session = store.create(dashboard_sessions.CERT_PAIRING, "cert", fingerprint=fingerprint)
+            self._identity_audit(store.pairings, "identity_cert_session", member=member["name"], fingerprint=fingerprint[:12])
+        user = dashboard_sessions.cert_user(member)
+        self._login = user["login"]
+        body = {"user": self.app.user_payload(user, session), "csrf": session.csrf, "server": self._session_server(session, user)}
+        self.close_connection = True
+        self._pa_send(200, json.dumps(body, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8",
+                      {"Set-Cookie": self._identity_cookie(store, session)})
+
+    def _cert_lookup(self):
+        """`(session, account of the member)` of the `cert` session of this request, else None. At EVERY request: the page of this listener, a
+        cookie of this server, a session that belongs to the certificate of THIS connection (another or no certificate: the session ends), and
+        that certificate still in the approved registry with the team on (removed = the session ends now). The roles are those of the registry now."""
+        app = self.app
+        if app is None or self.role == ports.ROLE_READ or self._origin_kind() != "page":
+            return None
+        if getattr(app, "single_origin", False) or getattr(app.config, "trust_proxy", False):
+            return None
+        sites = self.headers.get_all("Sec-Fetch-Site") or []
+        if len(sites) > 1 or (sites and sites[0].strip().lower() not in IDENTITY_FETCH_SITES):
+            return None
+        server_id = getattr(self.tabs, "server_id", None) if self.tabs is not None else None
+        if not isinstance(server_id, str):
+            return None
+        store = self._identity_sessions()
+        if store is None or store.server_id != server_id:
+            return None
+        values = self._cookie_values(store.cert_cookie_name)
+        if len(values) != 1:
+            return None
+        session = store.lookup(values[0])
+        if session is None or session.source != "cert":
+            return None
+        if getattr(self, "client_fingerprint", None) != session.fingerprint:   # another certificate or none: the session is over
+            self._cert_drop(store, session)
+            return None
+        member, decided = self._cert_member_state()
+        if member is None:
+            if decided:   # the approved registry does not list the certificate (any more): the session is over
+                self._cert_drop(store, session)
+            return None   # undecided (dirty, no git, a timeout, team off): refused now, the session is not deleted
+        return session, dashboard_sessions.cert_user(member)
+
+    def _cert_drop(self, store, session) -> None:
+        try:
+            store.drop(session)
+        except proto_engine.SessionFilesError as error:
+            log(f"identity session not ended ({error})")
+
     def _identity_session_start(self, store, pairing) -> tuple[int, dict, dict]:
         """`(status, body, headers)` of `POST /_identity/session` that passed every check with the credential of `pairing`: the identity
         session of this browser on this server, renewed when the request carries a live one of the same pairing, else a new one (a live one
@@ -3231,6 +3410,9 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         read socket, not the origin of the prototypes), no `--single-origin`, no trusted proxy, the context `local` (a loopback peer, no header
         of an intermediary, a loopback `Host`; TLS and `--allow-remote-approvals` never widen it)."""
         app = self.app
+        if app is not None and self._context() == "cert":   # the listener of the team: no [::1] needed, the certificate is the proof
+            return (self.role != ports.ROLE_READ and self._origin_kind() == "page" and not getattr(app, "single_origin", False)
+                    and not getattr(app.config, "trust_proxy", False))
         if app is None or self.role == ports.ROLE_READ or self._origin_kind() != "page" or not self._identity_ready():
             return False
         if getattr(app, "single_origin", False) or getattr(app.config, "trust_proxy", False):
@@ -3263,7 +3445,9 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         """`(session, synthetic account)` of the identity session of this request, else None. Checked at EVERY request, reads too:
         `_identity_possible` (the server holds [::1], the socket of the page, no `--single-origin`, no trusted proxy, the context `local`),
         `Sec-Fetch-Site` empty, `none` or `same-origin`, no signed-out state in the browser, exactly one cookie of this server, and in the store:
-        a live session of this process whose pairing still exists."""
+        a live session of this process whose pairing still exists. In the context `cert` (the TLS listener): `_cert_lookup`."""
+        if self._context() == "cert":
+            return self._cert_lookup()
         if not self._identity_possible():
             return None
         sites = self.headers.get_all("Sec-Fetch-Site") or []
@@ -3281,15 +3465,23 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         if store is None or store.server_id != server_id:
             return None
         session = store.lookup(values[0])
-        return (session, dashboard_sessions.identity_user()) if session is not None else None
+        if session is None or session.source != "owner":   # a session of a certificate is never the owner of this computer: its cookie is the `__Host-` one of the TLS listener only
+            return None
+        return session, dashboard_sessions.identity_user()
 
     def _identity_cookie(self, store, session, expire: bool = False) -> str:
         """The cookie of an identity session: `Path=/`, `HttpOnly`, `SameSite=Strict`, the life that is left of its absolute limit."""
         value, age = ("", 0) if expire else (session.token, store.max_age(session))
+        if session.source == "cert":   # `__Host-`: Secure, Path=/, no Domain
+            return f"{store.cert_cookie_name}={value}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age={age}"
         return f"{store.cookie_name}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={age}"
 
     def _session(self):
-        """The session of this request: a session of the project (a password, a login link, a handover) first, else the identity session."""
+        """The session of this request: a session of the project (a password, a login link, a handover) first, else the identity session. On the
+        listener of the team (context `cert`) only the session of the certificate counts: a cookie of a password session of the project gives nothing there."""
+        if self._context() == "cert":
+            found = self._identity_lookup()
+            return found if found is not None else (None, None)
         session, user = super()._session()
         if session is not None and user is not None:
             return session, user
@@ -3337,8 +3529,8 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             if store is not None:
                 self._identity_audit(store.pairings, "identity_logout", pairing=session.pairing)
             cookies = [self._identity_cookie(store, session, expire=True)] if store is not None else []
-            marker = self._identity_logged_out_cookie(True)
-            if marker is None:   # the page would sign in again by itself: the sessions are ended, but the logout is not reported as done
+            marker = None if session.source == "cert" else self._identity_logged_out_cookie(True)   # the signed-out state is the owner's; a certificate signs in again by itself
+            if marker is None and session.source != "cert":   # the page would sign in again by itself: the sessions are ended, but the logout is not reported as done
                 raise PrototypeServerError(503, "logout_failed", "the signed-out state could not be set; check the identity store")
             self._pa_empty(204, {"Set-Cookie": cookies + ([marker] if marker is not None else [])})
             return True
@@ -3682,7 +3874,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         app = self.app
         if app is None or self._origin_kind() != "page":
             return False
-        return self._context() in ("local", "tls") or bool(getattr(app, "allow_remote_approvals", False))
+        return self._context() in ("local", "tls", "cert") or bool(getattr(app, "allow_remote_approvals", False))
 
     def _origin_is_configured(self, origin: str | None) -> bool:
         """With `--public-url` a consent that does not come directly (loopback, no intermediary) names exactly that origin."""
@@ -3753,7 +3945,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             return refuse(403, "consent_context", "srv.http.consentContext")
         headers = self.headers
         if (headers.get("X-Status-Board") != "1" or not (headers.get("Content-Type") or "").split(";", 1)[0].strip().lower() == "application/json"
-                or not ports.origin_matches(headers.get_all("Origin"), headers.get("Host"), secure=self._context() == "tls")
+                or not ports.origin_matches(headers.get_all("Origin"), headers.get("Host"), secure=self._context() in ("tls", "cert"))
                 or (headers.get("Sec-Fetch-Site") or "").strip().lower() != "same-origin"
                 or not self._origin_is_configured(headers.get("Origin"))):
             return refuse(403, "consent_refused", "srv.http.consentRefused")
@@ -3819,6 +4011,8 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
     def _consent_fields(self, gate: dict, route: str, tab_id: str, details: dict) -> dict:
         fields = {"account": gate["who"]["by"], "source": self._source(), "route": route, "tab": tab_id, "session": gate["who"]["session"]}
         fields.update({key: str(value)[:300] for key, value in details.items() if value})
+        if getattr(gate["session"], "fingerprint", None):
+            fields["fingerprint"] = gate["session"].fingerprint[:12]   # which certificate consented (the member is `account`)
         return fields
 
     def _consent_audit_done(self, gate: dict, route: str, tab_id: str, intents: list, code: int, data: dict) -> None:
@@ -4105,10 +4299,11 @@ class ReadHandler(Handler):
 
 
 def make_server(board_or_registry: "Board | TabRegistry", host: str, port: int, verbose: bool = False, role: str = ports.ROLE_BOTH,
-                allow_proxy_headers: bool = False, peer_port: int | None = None, proto_app=None, exclusive: bool | None = None) -> Server:
+                allow_proxy_headers: bool = False, peer_port: int | None = None, proto_app=None, exclusive: bool | None = None,
+                handler_base: type | None = None, server_class: type | None = None) -> Server:
     """A server over one `Board` (wrapped in a registry of one tab, shared by every socket made for that board) or over a `TabRegistry`.
     `exclusive` (Windows: `SO_EXCLUSIVEADDRUSE`): by default every socket but the one of the single-port mode; True on a machine with the
-    owner identity (`identity_wanted`), also in the single-port mode."""
+    owner identity (`identity_wanted`), also in the single-port mode. `handler_base` / `server_class`: the classes of the TLS listener (`tls.py`)."""
     validate_port(port)
     if isinstance(board_or_registry, TabRegistry):
         registry = board_or_registry
@@ -4119,9 +4314,9 @@ def make_server(board_or_registry: "Board | TabRegistry", host: str, port: int, 
     else:   # a stand-in that only has to be bound to a socket (no request is served from it)
         registry = None
     board = registry.board(registry.default_id) if registry is not None else board_or_registry
-    handler = type("BoundHandler", (ReadHandler if role == ports.ROLE_READ else Handler,), {"board": board, "tabs": registry, "verbose": verbose, "role": role, "own_port": port,
+    handler = type("BoundHandler", (handler_base or (ReadHandler if role == ports.ROLE_READ else Handler),), {"board": board, "tabs": registry, "verbose": verbose, "role": role, "own_port": port,
                                                 "allow_proxy_headers": allow_proxy_headers, "peer_port": peer_port})
-    server = Server((host, port), handler, exclusive=role != ports.ROLE_BOTH if exclusive is None else exclusive, proto_app=proto_app)
+    server = (server_class or Server)((host, port), handler, exclusive=role != ports.ROLE_BOTH if exclusive is None else exclusive, proto_app=proto_app)
     server.log_requests = verbose   # the request log of the engine, when it answers on this socket (`--single-origin`)
     return server
 
@@ -4464,7 +4659,7 @@ def prototype_port_candidates(explicit: int | None, base: int, taken) -> list[in
             if port not in taken and port not in FORBIDDEN_PORTS and port not in (dashboard_token.LEGACY_CONSENT_PORT, ports.DEFAULT_READ_PORT)]
 
 
-def _check_distinct_origins(public: str | None, flag: str | None, page_ports, port: int, lang: str) -> None:
+def _check_distinct_origins(public: str | None, flag: str | None, page_ports, port: int, lang: str, extra_pages=()) -> None:
     """The two origins must differ (one origin only with `--single-origin`); a likely cross-site pair is a warning."""
     effective = flag
     if effective is None and public is not None and public.startswith("http://"):
@@ -4474,7 +4669,7 @@ def _check_distinct_origins(public: str | None, flag: str | None, page_ports, po
         if public is not None:
             log(i18n.t(lang, "srv.serve.prototypeUrlMissing"))
         return
-    pages = [public] + [f"http://{name}:{page}" for page in page_ports for name in ("127.0.0.1", "localhost", "[::1]", proto_engine.IDENTITY_HOST)]
+    pages = [public, *extra_pages] + [f"http://{name}:{page}" for page in page_ports for name in ("127.0.0.1", "localhost", "[::1]", proto_engine.IDENTITY_HOST)]
     if ports.origin_key(effective) in {ports.origin_key(item) for item in pages if item}:
         raise ValueError(i18n.t("en", "srv.serve.sameOrigin", origin=effective))   # the BLOCKED reason of the JSON: English
     if public is not None and ports.likely_cross_site(public, effective):
@@ -4482,7 +4677,7 @@ def _check_distinct_origins(public: str | None, flag: str | None, page_ports, po
 
 
 def open_prototype_origin(app, board: "Board", args, bind: str, base_port: int, page_ports, single_port: bool,
-                          ipv6: bool = False) -> PrototypeOriginServer:
+                          ipv6: bool = False, extra_pages=()) -> PrototypeOriginServer:
     """The second socket of the process: the prototype origin over the SAME `PrototypeApp` as the page (bound, not serving yet). `bind` is the
     address of the page, and the prototypes listen on it too (an anonymous reader gets the redacted view of the engine). Sets
     `app.origins` and points the probe of `board` at it. `single_port` (`--port N`): the `Host` rule of that mode (loopback and the listed
@@ -4515,7 +4710,7 @@ def open_prototype_origin(app, board: "Board", args, bind: str, base_port: int, 
         raise ValueError(i18n.t("en", key, port=wanted, bind=bind) + (" " + i18n.t("en", "srv.serve.portOwner", port=wanted, owner=owner) if owner else ""))   # the BLOCKED reason of the JSON: English
     public, flag = app.public_url, app.config.prototype_url
     try:
-        _check_distinct_origins(public, flag, page_ports, server.port, lang)
+        _check_distinct_origins(public, flag, page_ports, server.port, lang, extra_pages)   # `extra_pages`: the https origins of the TLS listener
     except ValueError:
         server.server_close()
         raise
@@ -5134,6 +5329,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
     beside: dict[str, Server] = {}   # per role with the session routes: the same page on 127.0.0.1 (`open_loopback_companion`)
     proto_app = None
     proto_server = None
+    tls_server = None   # the TLS listener of the team (`tls.py`), only with the team identity on and a `dashboard.identity.tls` of the machine
     failing = failing_bind = None
     serve_plan = serve_plan or dashboard_token.ServePlan()   # no plan: the server of today (one tab, standalone)
     try:
@@ -5160,6 +5356,11 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
                       assets=assets, descriptions=descriptions, manifest=manifest, language=serve_plan.language)
         registry, state_root = _prepare_registry(board, serve_plan, manifest)
         proto_app = build_proto_app(root, manifest, board, args)
+        tls_settings, tls_problem = dashboard_listen.tls_decision(manifest)   # BLOCKED reason, or settings of a listener that may start
+        if tls_problem:
+            raise ValueError(tls_problem)
+        if tls_settings is not None and single:   # the page is then the origin of the prototypes: no certificate sign-in on it
+            raise ValueError(i18n.t(serve_plan.lang, "identity.tls.singleOrigin"))
         wanted = identity_wanted(args)   # the sockets of this mode are exclusive on Windows already
         read_port = mode["read"]["port"] if mode["read"] else None
         approve_port = mode["approve"]["port"] if mode["approve"] else None
@@ -5180,14 +5381,20 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
                     if companion is not None:
                         beside[role] = companion
                 failing = None
+        if tls_settings is not None:
+            from . import tls as dashboard_tls   # lazy: only a machine with the team listener needs it (and `ssl`)
+            tls_server = dashboard_tls.start_plan(board, tls_settings, proto_app, args.verbose, {item[2] for item in servers}, layer_set=layerset)
         if single:   # `refuse_single_origin_flags` leaves only the one page socket of the default mode
             board.prototype_port, board.probe_prototype = servers[0][2], True
             board.prototype_host = dashboard_token.bind_name(servers[0][3])
         else:
             first = mode["page"] or mode["read"] or mode["approve"]   # the prototypes listen where the page is read, two ports above
             page_ports = tuple(mode[role]["port"] for role in (ports.ROLE_PAGE, ports.ROLE_APPROVE, ports.ROLE_READ) if mode[role])
+            tls_pages = dashboard_tls.origins_of(tls_server) if tls_server is not None else ()
             proto_server = open_prototype_origin(proto_app, board, args, first["bind"], first["port"], page_ports, single_port=False,
-                                                 ipv6=wanted)
+                                                 ipv6=wanted, extra_pages=tls_pages)
+            if tls_server is not None and proto_server.port == tls_server.server_address[1]:   # the bind of the origin would have failed first; a belt
+                raise ValueError("the prototype origin and the TLS listener cannot share a port")
         registry.claim_prototype_origin(board.prototype_port)
         listeners = []
         for role, _server, port, bind in servers:
@@ -5202,7 +5409,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
         _enable_login_link(proto_app, next((beside.get(role, server) for role, server, _port, _bind in servers if role != ports.ROLE_READ),
                                            None))   # a login link is followed on the loopback
     except OSError as error:
-        for server in [*beside.values(), *(item[1] for item in servers)]:
+        for server in [*beside.values(), *(item[1] for item in servers), *([tls_server] if tls_server is not None else [])]:
             server.server_close()
         if serve_plan.race and serve_plan.project is not None:   # the port may be held by a project server that started a moment ago: join it
             code = dashboard_token.retry_append(args, serve_plan)
@@ -5216,7 +5423,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
         return emit({"status": "BLOCKED", "reason": f"cannot listen{where} ({oserrors.describe(error)}); ports {wanted} must be free{who}. "
                                                     f"Choose another: --read-bind ADDR for another address or --port N (single-port mode)."})
     except (LayerError, ValueError, TypeError, yaml.YAMLError) as error:
-        for server in [*beside.values(), *(item[1] for item in servers)]:
+        for server in [*beside.values(), *(item[1] for item in servers), *([tls_server] if tls_server is not None else [])]:
             server.server_close()
         return emit({"status": "BLOCKED", "reason": " ".join(str(error).split())[:500]})
     running: list[Server] = []   # servers whose `serve_forever` thread started (only those can be `shutdown()`)
@@ -5238,6 +5445,11 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
             running.append(server)
         _start_listeners(holders, "serve-ipv6")
         running.extend(holders)
+        if tls_server is not None:
+            threading.Thread(target=tls_server.serve_forever, kwargs={"poll_interval": 0.5}, name="serve-tls", daemon=True).start()
+            running.append(tls_server)
+            log(i18n.t(serve_plan.lang, "identity.tls.listening", host=sorted(tls_server.tls_names)[0], port=tls_server.server_address[1],
+                       bind=tls_settings["bind"]))
         canonical = _canonical(proto_app, wanted)
         identity_ipv6 = _identity_state(proto_app, wanted)
         warn = lambda text: log(f"WARNING: {text}")  # noqa: E731
@@ -5311,7 +5523,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
                 board.cond.notify_all()
             for server in running:
                 server.shutdown()
-            for server in [*beside.values(), *(item[1] for item in servers), *holders]:
+            for server in [*beside.values(), *(item[1] for item in servers), *holders, *([tls_server] if tls_server is not None else [])]:
                 server.server_close()
             _stop_prototype_origin(proto_server, proto_thread)
             if proto_app is not None:

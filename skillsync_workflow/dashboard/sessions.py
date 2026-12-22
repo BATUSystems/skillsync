@@ -329,17 +329,23 @@ IDENTITY_MAX = 12 * 3600             # seconds after the creation, renewals or n
 IDENTITY_PER_SERVER = 32             # page identity sessions of one server process; a new one beyond it ends the oldest (each has at most one child)
 IDENTITY_LOGIN = "id:owner"          # the synthetic account (its `login` and its pseudonym `account`)
 IDENTITY_ROLES = ("developer", "approver")
-IDENTITY_SOURCES = ("owner",)        # how the identity was proven (`cert` comes with the team step)
+CERT_PAIRING = "0" * 12               # a `cert` session has no pairing (the member is proven by the certificate and the registry): this fixed value fills the field
+IDENTITY_PER_CERT = 4                # live sessions of ONE certificate; a new one beyond it ends the oldest of the SAME certificate only
+IDENTITY_CERT_MAX = 256              # live `cert` sessions of one server process (the ceiling over all certificates); a new one beyond it ends the oldest
+IDENTITY_SOURCES = ("owner", "cert")  # how the identity was proven: the pairing of this computer, or a client certificate of the team (TLS)
 _IDENTITY_KEYS = frozenset(("v", "source", "pairing", "server", "created"))
-_IDENTITY_CHILD_KEYS = _IDENTITY_KEYS | {"parent"}   # a session handed over to the origin of the prototypes
+_IDENTITY_CHILD_KEYS = _IDENTITY_KEYS | {"parent"}   # a session handed over to the origin of the prototypes (owner sessions only)
+_IDENTITY_CERT_KEYS = _IDENTITY_KEYS | {"fingerprint"}   # a session of a certificate: the SHA-256 of its DER (64 hex), checked again at every request
+_IDENTITY_FINGERPRINT_RE = re.compile(r"[0-9a-f]{64}")
 _IDENTITY_DIGEST_RE = re.compile(r"[0-9a-f]{64}")
 _IDENTITY_PAIRING_RE = re.compile(r"[0-9a-f]{12}")
 _IDENTITY_SERVER_RE = re.compile(r"[0-9a-f]{16}")
 
 
-def identity_cookie_name(server_id: str) -> str:
-    """The cookie of the identity sessions of the server `server_id` (never `__Host-`: the sessions exist only in the context `local`)."""
-    return "skillsync_id_" + server_id
+def identity_cookie_name(server_id: str, secure: bool = False) -> str:
+    """The cookie of the identity sessions of the server `server_id`. `secure` (the context `cert`, the TLS listener): `__Host-` in front, so
+    the browser takes it only with `Secure`, `Path=/` and no `Domain`; the owner sessions (the context `local`) have no prefix."""
+    return ("__Host-" if secure else "") + "skillsync_id_" + server_id
 
 
 def identity_child_cookie_name(server_id: str) -> str:
@@ -349,9 +355,15 @@ def identity_child_cookie_name(server_id: str) -> str:
 
 def identity_record_ok(data) -> bool:
     """True for an identity session record of the exact shape (a session of the page, or a handed-over one with the digest of its parent)."""
-    if not isinstance(data, dict) or set(data) not in (_IDENTITY_KEYS, _IDENTITY_CHILD_KEYS) or isinstance(data["v"], bool):
+    if not isinstance(data, dict) or set(data) not in (_IDENTITY_KEYS, _IDENTITY_CHILD_KEYS, _IDENTITY_CERT_KEYS) or isinstance(data["v"], bool):
         return False
     if data["v"] != IDENTITY_FILE_VERSION:
+        return False
+    if ("fingerprint" in data) != (data["source"] == "cert"):   # a certificate session has its fingerprint, no other source has one
+        return False
+    if "fingerprint" in data and not (isinstance(data["fingerprint"], str) and _IDENTITY_FINGERPRINT_RE.fullmatch(data["fingerprint"])):
+        return False
+    if "parent" in data and data["source"] != "owner":   # no handover from a certificate session (the TLS listener has no prototypes)
         return False
     if "parent" in data and not (isinstance(data["parent"], str) and _IDENTITY_DIGEST_RE.fullmatch(data["parent"])):
         return False
@@ -376,9 +388,9 @@ class IdentitySession(proto_engine.Session):
     `approver`), or handed over to the origin of the prototypes (`kind='proto'`, `via='handoff'`, `parent` = the page session: no `approver`,
     no `developer`). `password_ref` is empty: it never matches a password hash."""
 
-    __slots__ = ("digest", "pairing", "source", "renewed")
+    __slots__ = ("digest", "pairing", "source", "renewed", "fingerprint")
 
-    def __init__(self, token, csrf, now, pairing, source="owner", parent=None):
+    def __init__(self, token, csrf, now, pairing, source="owner", parent=None, fingerprint=None):
         child = parent is not None
         super().__init__(token, IDENTITY_LOGIN, "", csrf, now, via="handoff" if child else source, limited=False,
                          kind="proto" if child else "page", parent=parent)
@@ -386,6 +398,7 @@ class IdentitySession(proto_engine.Session):
         self.pairing = pairing
         self.source = source
         self.renewed = now
+        self.fingerprint = fingerprint
 
     @property
     def parent_digest(self):
@@ -394,6 +407,23 @@ class IdentitySession(proto_engine.Session):
 
 def is_identity_session(session) -> bool:
     return isinstance(session, IdentitySession)
+
+
+def cert_slug(member: dict) -> str:
+    """The account part of the login of a `cert` session: the `account` of the member or its name, lower case, `[a-z0-9._-]`, at most 32 characters
+    (`member` when nothing is left). The registry refuses `owner` and a repeated slug, so two members never share a login."""
+    return re.sub(r"[^a-z0-9._-]+", "-", (member.get("account") or member["name"]).lower()).strip("-")[:32] or "member"
+
+
+def cert_user(member: dict) -> dict:
+    """The synthetic account of a `cert` session: the member of the team registry (`registry.find_member`), the roles of the registry (none = no
+    role of its own: it reads like a commenter and cannot consent). The login lives in the `id:` space, so it never equals a login of `users.json`;
+    `id:owner` is the owner of the computer and belongs to nobody else."""
+    slug = cert_slug(member)
+    if slug.casefold() == "owner":   # unreachable through the registry (it refuses the name); never the login of the owner
+        slug = "owner-member"
+    return {"login": "id:" + slug, "account": "id:" + slug, "name": member["name"], "roles": list(member.get("roles") or []), "role": None,
+            "mustChange": False, "password": ""}
 
 
 def identity_user() -> dict:
@@ -413,6 +443,7 @@ class IdentitySessionStore:
         self.pairings = pairings
         self.server_id = server_id
         self.cookie_name = identity_cookie_name(server_id)
+        self.cert_cookie_name = identity_cookie_name(server_id, secure=True)
         self.child_cookie_name = identity_child_cookie_name(server_id)
         self.files = IdentitySessionFiles(os.path.join(pairings.directory, IDENTITY_SESSIONS_DIR))
         self.clock = clock or proto_engine.system_clock
@@ -459,15 +490,20 @@ class IdentitySessionStore:
         """Seconds the cookie may live: what is left of the absolute limit."""
         return max(1, int(self.maximum - (self.clock() - session.created)))
 
-    def create(self, pairing_id: str, source: str = "owner", parent=None):
+    def create(self, pairing_id: str, source: str = "owner", parent=None, fingerprint=None):
         """A new identity session from the pairing `pairing_id` (with `parent`: handed over from that page session); raises
-        `PrototypeServerError` 503 when it cannot be stored."""
+        `PrototypeServerError` 503 when it cannot be stored. A `cert` session needs the `fingerprint` of the certificate (64 hex) and has no parent."""
         if source not in IDENTITY_SOURCES or not isinstance(pairing_id, str) or not _IDENTITY_PAIRING_RE.fullmatch(pairing_id):
             raise ValueError("an identity session needs a pairing")
+        if (source == "cert") != (fingerprint is not None) or (fingerprint is not None and not (
+                isinstance(fingerprint, str) and _IDENTITY_FINGERPRINT_RE.fullmatch(fingerprint) and parent is None)):
+            raise ValueError("a certificate session needs the fingerprint of the certificate, and no other session has one")
         now = self.clock()
         session = IdentitySession("%s.%s" % (self.server_id, secrets.token_urlsafe(32)), secrets.token_urlsafe(32), now, pairing_id, source,
-                                  parent=parent)
+                                  parent=parent, fingerprint=fingerprint)
         record = {"v": IDENTITY_FILE_VERSION, "source": source, "pairing": pairing_id, "server": self.server_id, "created": float(now)}
+        if fingerprint is not None:
+            record["fingerprint"] = fingerprint
         if parent is not None:
             record["parent"] = parent.digest
         with self._write_lock:
@@ -483,8 +519,15 @@ class IdentitySessionStore:
                 if parent is not None:
                     excess = [item for item in self._items.values() if item.parent is parent and item is not session]
                 else:
-                    ordered = sorted((item for item in self._items.values() if item.kind == "page"), key=lambda item: (item.created, item.token))
-                    excess = ordered[:max(0, len(ordered) - self.limit)]
+                    ordered = sorted((item for item in self._items.values() if item.kind == "page" and item.source == source),
+                                     key=lambda item: (item.created, item.token))
+                    if fingerprint is not None:   # a certificate session: its own oldest ones end beyond the limit of ONE certificate, then the oldest of all `cert` ones beyond the ceiling
+                        own = [item for item in ordered if item.fingerprint == fingerprint]
+                        excess = own[:max(0, len(own) - IDENTITY_PER_CERT)]
+                        rest = [item for item in ordered if item not in excess]
+                        excess += rest[:max(0, len(rest) - IDENTITY_CERT_MAX)]
+                    else:   # the limit of the owner sessions counts the sessions of the SAME source only: members never push the owner out, nor the owner a member
+                        excess = ordered[:max(0, len(ordered) - self.limit)]
             for old in excess:
                 if old is not session:
                     self._end(old)
@@ -511,13 +554,14 @@ class IdentitySessionStore:
             return None
         record = self.files.read(session.digest)
         if (record is None or record["pairing"] != session.pairing or record["server"] != self.server_id
-                or record["source"] != session.source or record.get("parent") != session.parent_digest):
+                or record["source"] != session.source or record.get("parent") != session.parent_digest
+                or record.get("fingerprint") != session.fingerprint):
             self._forget(session)
             return None
         if session.parent is not None and self.lookup(session.parent.token) is not session.parent:
             self._end(session)   # its page session ended (a logout, an expiry, an `unpair`)
             return None
-        if not self.pairing_alive(session.pairing):
+        if session.source != "cert" and not self.pairing_alive(session.pairing):   # a certificate has no pairing (its registry is checked by the page)
             self._end(session)
             return None
         return session
@@ -568,7 +612,7 @@ class IdentitySessionStore:
             return   # an unsafe or damaged pairings store: nothing is decided from it (no session is honoured either)
         alive = {item.id for item in state.pairings}
         for digest, record in self.files.records():
-            if record is not None and record["pairing"] in alive and 0 <= now - record["created"] <= self.maximum:
+            if record is not None and (record["source"] == "cert" or record["pairing"] in alive) and 0 <= now - record["created"] <= self.maximum:
                 continue
             if record is None and not os.path.lexists(self.files.path(digest)):
                 continue

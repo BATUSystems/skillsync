@@ -28,6 +28,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `githubPat` is a secret there as it is elsewhere. The scans of `feedback` and `prototype question` read the same list of shapes, the scan of `retro` its list of prefixes (a bare
   `sk-` followed by `-` or `_`, such as a language code, is no longer a shape; the minimum after a prefix is 8 characters, so `feedback send` also refuses
   shorter tokens and ones with `_` or `-` inside than before).
+- Known limitations of the team identity (details in [docs/team-identity.md](docs/team-identity.md)): signing out does not stop the browser from
+  presenting the same certificate again (clear the certificate choice in the browser); at most 32 TLS handshakes run at once with no limit per
+  address (a denial of service on the local network is a residual risk); a CA without an e-mail list does not restrict e-mail addresses (identity
+  comes from the fingerprint only); no HSTS; the certificate prompt of a browser lists all certificates of the user, because the server does not send
+  the CA names; Windows and macOS (ACL, LibreSSL, Keychain import of a `.p12` made by OpenSSL 3) are not verified.
 
 ### Added
 
@@ -37,6 +42,19 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   deleting the history. Ignored: a name outside `pre-implement*.md` or with `/`, `\`, `..`, a target without a valid verdict, a symlink, a report that
   names itself, and every edge of a cycle; a chain leaves the first report only; a superseding report with `NEEDS_CHANGES`/`BLOCKED` still warns.
   Without the line nothing changes; the fields of `status --json` `preImplement` are the same.
+- **Team identity by client certificate (NOPASS part B).** A team member signs in to the Cockpit of a shared computer with a client certificate, without
+  a password or an account in `users.json`; the role `approver` (GO, CP, READY) belongs only to the members the team registry names that way.
+  New commands (they need the `openssl` command): `skillsync identity ca-init` (team CA: EC P-256 key encrypted with a password, certificate with
+  critical name constraints), `identity init` (member key and certificate request), `identity sign` (the CA signs: `clientAuth` only),
+  `identity export` (`.p12` for a browser), `identity server-cert` (server certificate from the same CA) and `identity team list|check`.
+  The registry is the file `identity/team.yaml` of the organisation layer, read only from the approved (committed) revision; the only identity of a
+  member is the SHA-256 fingerprint of the DER certificate, checked at every request. `skillsync dashboard serve` opens one more socket with TLS
+  (`dashboard.identity.tls` in the machine config: `cert`, `key`, `ca`, `port`, `bind`) when `dashboard.identity.team: true` is set in both the
+  project manifest and the machine config. The Cockpit page works over it with reads only for a live certificate session
+  (`POST /_identity/cert-session`); the login link, the frame, the session handover, the prototypes, the password and the stream `/events` are off there.
+  `skillsync doctor` warns (never an error) about the team setup: no `openssl`, a project manifest that asks for it while the machine config does not, server credentials,
+  the CA file, `ca_fingerprint` of the registry, a registry that is not `approved`, and a server or CA certificate that expires within 30 days (the certificates of the members are not watched). Only a project with `dashboard.identity.team: true` in its manifest gets these notes.
+  See [docs/team-identity.md](docs/team-identity.md), [docs/security.md](docs/security.md) and [docs/dashboard-contract.md](docs/dashboard-contract.md).
 
 ### Changed
 

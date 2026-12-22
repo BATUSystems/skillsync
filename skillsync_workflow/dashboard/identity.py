@@ -829,6 +829,13 @@ def identity_findings(language):
     return doctor_findings(language)
 
 
+def team_findings(language, manifest, layer_set, machine_path):
+    """The team identity lines of `skillsync doctor` (`team_doctor.findings`): only for a project that asks for it in its manifest (B4).
+    Reached through this module so `quality` keeps its one `compat` edge."""
+    from . import team_doctor
+    return team_doctor.findings(language, manifest, layer_set, machine_path)
+
+
 def doctor_findings(lang, store=None, servers=None):
     """`[(level, path, reason)]` of `skillsync doctor`: the lines of `mode_notes` for this machine and, where the identity is on, what each
     running status page says in its state file: it does not hold [::1], it gives no identity, or it listens beyond the loopback. Nothing

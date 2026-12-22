@@ -759,6 +759,12 @@
     "ui.screens.protoTip": "Ekrany prototypu: {label}",
     "ui.session.anonymous": "odczyt bez logowania",
     "ui.session.approverAlert": "Nieudane logowania na konto z rolą approver „{account}”: {failures} w ciągu 15 minut (ostatnia seria: {time}). Jeśli to nie Ty, zmień hasło tego konta i sprawdź `run/audit.jsonl`.",
+    "ui.session.certChip": "certyfikat",
+    "ui.session.certLoggedOut": "Sesja zakończona. Przeglądarka nadal może przedstawić certyfikat zespołu, więc ponowne wejście na stronę albo przycisk obok zaloguje Cię od nowa; aby temu zapobiec, wyczyść wybór certyfikatu w przeglądarce.",
+    "ui.session.certNote": "To połączenie z certyfikatem zespołu: na nim wyłączone są link, ramka, przekazanie sesji i akcje na prototypach. Zgody (GO, CP, READY) daje tylko sesja z certyfikatu z rolą approver.",
+    "ui.session.certOff": "Na tym połączeniu prototypy są wyłączone: link, ramka, przekazanie sesji i akcje na prototypach.",
+    "ui.session.certSignIn": "Zaloguj certyfikatem",
+    "ui.session.certSignInFailed": "Nie udało się zalogować certyfikatem. Odśwież stronę i spróbuj ponownie.",
     "ui.session.changePassword": "Zmień hasło",
     "ui.session.expired": "Sesja wygasła, zaloguj się ponownie. Zgodę trzeba potem ponowić.",
     "ui.session.legacy": "Adres z tokenem zgód już nie działa i został usunięty z paska adresu. Aby zatwierdzać, zaloguj się na tej stronie.",
@@ -2712,7 +2718,10 @@
     function sessionButton(key, run, extra) {
       return h("button", Object.assign({ type: "button", class: "btn", on: { click: run } }, extra || {}), tr(key));
     }
+    // The connection of the team certificate (`cert`: the TLS listener): there is no login page, link or password; the sign-in is the certificate of the browser.
+    const certOn = () => { const s = sessionInfo(); return Boolean(s && s.cert === true); };
     function loginButton(s) {
+      if (s && s.cert === true) return typeof actions.certSignIn === "function" ? sessionButton("ui.session.certSignIn", () => certSignIn(), { "data-session": "cert" }) : null;
       if (typeof actions.login !== "function") return null;
       const blocked = s.loginAllowed === false;
       const button = sessionButton("ui.session.login", () => actions.login(), { "data-session": "login", disabled: blocked ? true : null });
@@ -2747,6 +2756,34 @@
       }
       if (deps.safari === true && s.state !== "user") say("", tr("ui.session.ownerSafari"));
     }
+    async function certSignIn() {
+      if (st.sessionBusy || typeof actions.certSignIn !== "function") return;
+      st.sessionBusy = true;
+      let res = null;
+      try { res = await actions.certSignIn(); } catch { res = null; }
+      if (st.destroyed) return;
+      st.sessionBusy = false;
+      if (!res || res.ok !== true) { setNoticeState({ ok: false, word: tr("ui.session.certSignIn"), text: tr("ui.session.certSignInFailed") }); render(); }
+    }
+    // The stop screen of the connection of the certificate (`session.certStop = {text, out}` of the host): no session, so nothing of the project is shown and no
+    // data is asked for. It replaces the whole page: the text of the server (or the note of a logout), and the button that signs in with the certificate again.
+    const certStopInfo = () => { const s = sessionInfo(); return s && s.certStop && typeof s.certStop === "object" ? s.certStop : null; };
+    function showCertStop(info) {
+      const text = info.out === true ? tr("ui.session.certLoggedOut") : fbLine(info.text) || tr("ui.session.certSignInFailed");
+      st.data = null;
+      const button = sessionButton("ui.session.certSignIn", () => stopSignIn(), { "data-session": "cert" });
+      root.textContent = "";
+      root.appendChild(h("div", { class: "session-bar", role: "alert", "data-cert-stop": "" }, h("div", { class: "session-note is-warn" }, h("span", null, text), button)));
+    }
+    async function stopSignIn() {
+      if (st.sessionBusy || typeof actions.certSignIn !== "function") return;
+      st.sessionBusy = true;
+      let res = null;
+      try { res = await actions.certSignIn(); } catch { res = null; }
+      if (st.destroyed) return;
+      st.sessionBusy = false;
+      if (!res || res.ok !== true) showCertStop({ text: res && typeof res.text === "string" ? res.text : "", out: false });
+    }
     async function resumeOwner() {
       if (st.sessionBusy || typeof actions.resumeOwner !== "function") return;
       st.sessionBusy = true;
@@ -2765,6 +2802,7 @@
         const roles = roleList(s);
         account.push(h("span", { class: "account-name", "data-session-state": "user" }, s.owner === true ? tr("ui.session.owner") : fbLine(s.name)),
           s.owner === true ? h("span", { class: "chip s-done", "data-session-owner": "" }, tr("ui.session.ownerChip")) : null,
+          s.cert === true ? h("span", { class: "chip s-done", "data-session-cert": "", title: fbLine(s.login) }, tr("ui.session.certChip") + ": " + fbLine(s.login)) : null,
           roles.map((role) => h("span", { class: `chip ${role === "approver" ? "s-active" : "s-planned"}`, "data-role": role }, role)),
           offersPassword(s) ? sessionButton("ui.session.changePassword", () => openPassword(), { "data-session": "password" }) : null,
           typeof actions.logout === "function" ? sessionButton("ui.session.logout", () => logout(), { "data-session": "logout" }) : null);
@@ -2789,6 +2827,10 @@
         else if (s.state === "user" && s.passwordSignIn) say("is-warn", tr("ui.session.passwordSignIn"), loginButton(s));
         else if (s.state === "user" && !s.approver && pending) say("", tr("ui.session.needRoleBody", { roles: roleList(s).join(", ") || tr("ui.session.noRoles") }));
         ownerNotes(s, say);
+        if (s.cert === true) {   // what is off on this connection, and what a logout does here
+          say("", tr("ui.session.certNote"));
+          if (s.state === "anonymous" && !s.expired) say("", tr("ui.session.certLoggedOut"), loginButton(s));
+        }
       }
       ui.sessionBar.hidden = !bar.length;
       keep.sessionBar(() => fill(ui.sessionBar, bar));
@@ -3345,10 +3387,10 @@
     // osobny widok BEZ ramki, z hashami i wersją pobranymi przez `actions.loadPrototype` i wysyłanymi dokładnie tak, jak je pokazano.
     const protoRows = (d) => (Array.isArray(d && d.prototypes) ? d.prototypes : []).filter((p) => p && typeof p === "object" && typeof p.slug === "string" && p.slug);
     const frameOnScreen = () => Boolean(st.protoFrame) && st.view === "prototypes";
-    const framePossible = (d) => deps.prototypeFrame === true && protoInfo(d).frame === true && d.singleOrigin !== true && Boolean(protoOrigin(d));
+    const framePossible = (d) => deps.prototypeFrame === true && protoInfo(d).frame === true && d.singleOrigin !== true && Boolean(protoOrigin(d)) && !certOn();
     function canManage(d) {
       const s = sessionInfo();
-      return Boolean(d && s && s.state === "user" && !s.mustChange && d.singleOrigin !== true && !isViewer(d) && protoInfo(d).served !== false
+      return Boolean(d && s && s.state === "user" && s.cert !== true && !s.mustChange && d.singleOrigin !== true && !isViewer(d) && protoInfo(d).served !== false
         && typeof actions.loadPrototype === "function" && typeof actions.prototypeAction === "function");
     }
     const accountKey = () => { const s = sessionInfo(); return s ? JSON.stringify([s.state, s.login || s.name, roleList(s)]) : ""; };
@@ -3380,7 +3422,7 @@
       const wr = p.writing && typeof p.writing === "object" ? p.writing : null;
       const wDone = wr ? nonNeg(wr.screensDone) : null, wPlan = wr && Number.isFinite(wr.screensPlanned) && wr.screensPlanned > 0 ? wr.screensPlanned : null;
       const caa = p.commentsAfterAcceptance && typeof p.commentsAfterAcceptance === "object" && Number.isFinite(p.commentsAfterAcceptance.count) ? p.commentsAfterAcceptance.count : 0;
-      const url = safeUrl(protoUrl(d, slug));
+      const url = certOn() ? null : safeUrl(protoUrl(d, slug));   // no link to the origin of the prototypes on the connection of the certificate
       const facts = [
         p.iteration != null && p.iteration !== "" ? h("span", { class: "q-fact" }, tr("ui.q.iteration", { n: p.iteration })) : null,
         screens != null ? h("span", { class: "q-fact" }, tr("ui.q.screens", { accepted: accepted || 0 }, screens)
@@ -3400,6 +3442,7 @@
     function protoNotes(d) {
       const pr = protoInfo(d), s = sessionInfo(), notes = [];
       const say = (cls, ...kids) => notes.push(h("div", { class: `session-note ${cls}` }, ...kids));
+      if (s && s.cert === true) { say("", h("span", null, tr("ui.session.certOff"))); return notes; }   // no link, no frame, no handover, no action here
       if (d.singleOrigin === true) say("is-warn", h("span", null, tr("ui.proto.single")));
       else if (pr.served === false) say("is-warn", h("span", null, tr("ui.proto.otherTab")));
       else if (originKnown(d) && !protoOrigin(d)) say("is-warn", h("span", null, trRich("ui.proto.noOrigin")));
@@ -4170,6 +4213,7 @@
 
     const board = {
       update(json) {
+        if (certStopInfo()) return;   // the stop screen of the certificate connection stands: a late status is not drawn
         st.prev = st.data;
         st.data = json;
         const sig = skipping && json ? drawnSig(json) : null;
@@ -4189,7 +4233,7 @@
       setDescriptions(map) { st.desc = map && typeof map === "object" ? map : {}; if (st.data) render(); },
       setNotice(notice) { setNoticeState(notice); render(); },
       // The session of the page changed (`deps.session`): the header, the buttons and an open window follow it, with or without a status.
-      sessionChanged() { if (st.data) render(); else renderAccount(null); },
+      sessionChanged() { const stop = certStopInfo(); if (stop) showCertStop(stop); else if (st.data) render(); else renderAccount(null); },
       // The host hides the page (the History tab): an open window does not wait behind it. A request already sent is not affected.
       closeDialogs() {
         redrawNext();

@@ -210,6 +210,12 @@ dashboard:
   - Znacznik `.skillsync/no-dashboard` (zwykły plik w worktree) wyklucza ten worktree bez wpisu w manifeście. To wygoda, nie
     kontrola dostępu: każdy z zapisem w worktree może go usunąć. Nie wyklucza głównego katalogu.
   - Limit: najwyżej 16 widocznych zakładek; nadmiar pod „pokaż wszystkie”, a dopisanie worktree ponad limit kończy się BLOCKED `tab_limit`.
+- `identity` (tożsamość zespołu certyfikatem klienta, część B; szczegóły w [cli](cli.md#dashboard-serve-nasłuch-tls-zespołu)):
+  - `team: true|false`: tożsamość zespołu działa tylko wtedy, gdy `true` jest i w manifeście projektu, i w configu maszyny serwującej. `skillsync doctor` ostrzega, gdy włączono tylko jedną stronę, i mówi, co dopisać.
+  - `tls` (**tylko config maszyny**; w manifeście błąd, bo ścieżki należą do komputera): `cert`, `key` (certyfikat serwera i jego klucz z `identity server-cert`),
+    `ca` (certyfikat CA zespołu, `ca.pem` z `identity ca-init`), `port` (liczba całkowita; ten sam zakres 5100–5199 co inne porty Kokpitu), opcjonalnie `bind`
+    (literał IP, `localhost`, `0.0.0.0` albo `::`; domyślnie `0.0.0.0`). Brakujący klucz, nieznany klucz albo zła wartość to błąd z nazwą klucza (bez wartości).
+  - Wdrożenie krok po kroku (CA, certyfikaty, rejestr `identity/team.yaml`): [team-identity](team-identity.md). `doctor` w projekcie z włączonym zespołem sprawdza też poświadczenia `tls`, plik `ca`, zgodność `ca_fingerprint`, stan rejestru i termin ważności certyfikatu serwera i CA (ostrzeżenie 30 dni naprzód; terminu certyfikatów członków `doctor` nie sprawdza); wszystko to ostrzeżenia, tylko dla projektu z `team: true` w manifeście.
 - Nieznany klucz: `doctor` ostrzega, a `dashboard serve` kończy się BLOCKED z nazwą klucza. Zła wartość: błąd z nazwą klucza,
   bez wartości w komunikacie.
 

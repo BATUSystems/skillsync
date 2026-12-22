@@ -1673,6 +1673,11 @@ def doctor(root, manifest, library):
         from .dashboard import identity   # lazy: the one `compat` edge of the package map, quality -> identity (CORE-2110-M3 Q6)
         for level, path, reason in identity.identity_findings(language):
             finding(level, path, reason)
+    from .dashboard_listen import team_requested   # the team identity (CORE-NOPASS B4): notes only for a project that asks for it in its manifest
+    if team_requested(manifest):
+        from .dashboard import identity   # the same lazy `compat` edge as above
+        for level, path, reason in identity.team_findings(language, manifest, layerset, machine_path):
+            finding(level, path, reason)
     return {'status': 'FAIL' if any(f['level'] == 'error' for f in findings) else 'PASS', 'findings': findings, 'budgets': sizes, 'knowledge': knowledge_report}
 
 

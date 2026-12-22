@@ -1,0 +1,20 @@
+---
+title: "Tożsamość zespołu przez certyfikat klienta (mTLS): rejestr członków, CA zespołu, sesja cert, granice i odmowy"
+tags: [skillsync, dashboard, identity, tls, mtls, certificate, registry, approvals, security, doctor]
+paths: ['skillsync_workflow/dashboard/registry.py', 'skillsync_workflow/dashboard/team.py', 'skillsync_workflow/dashboard/team_doctor.py', 'skillsync_workflow/dashboard/tls.py', 'tests/test_skillsync_identity_team.py', 'tests/test_skillsync_identity_registry.py', 'tests/test_skillsync_identity_server_cert.py', 'tests/test_skillsync_identity_tls.py', 'tests/test_skillsync_identity_cert_session.py', 'tests/test_skillsync_identity_cert_page.py', 'tests/test_skillsync_doctor_team.py', 'docs/team-identity.md']
+source: 'dashboard/registry.py (read_registry, find_member), dashboard/team.py (ca-init, init, sign, export, server-cert), dashboard/tls.py (nasłuch, TLS_OPEN_PATHS, TLS_DATA_PATHS, _session_gate, _consent_recheck), dashboard/http.py (_cert_lookup, _identity_lookup), dashboard/team_doctor.py; review r1–r4 przebiegu 2026-12-13-core-nopass (22.12.2026)'
+verified: 2026-12-22
+---
+**Status: zweryfikowane testami (OpenSSL 4.1.0 na macOS, Linux); niezweryfikowane: LibreSSL, Windows, okno wyboru certyfikatu w przeglądarce, import `.p12` w Keychain (ręczna kontrola właściciela).**
+
+Reguła: zgoda zespołu bez hasła wymaga certyfikatu klienta wystawionego przez CA zespołu; kto jest członkiem i z jaką rolą, rozstrzyga **zatwierdzony rejestr w gicie**, nie certyfikat.
+
+**Tożsamość.** Tożsamością jest wyłącznie SHA-256 certyfikatu klienta (DER) z handshaku TLS; CN i SAN nie znaczą nic. Rejestr `identity/team.yaml` leży w jedynej warstwie `org` obsługiwanego projektu (`no-org-layer`, `ambiguous-org` = odmowa) i jest czytany **tylko z HEAD przez git** (`rev-parse`, `ls-tree`, `cat-file`, minimalne środowisko, `GIT_NO_REPLACE_OBJECTS`, timeout 5 s w żądaniu). Stany: `approved`, `dirty`, `missing`, `invalid`, `no-git`; tylko `approved` daje dostęp, reszta to odmowa bez zrzucania sesji. Role: `developer`, `approver`; GO/CP/READY tylko `approver` (inaczej 403). Limit 200 członków; konto `owner` jest zarezerwowane.
+
+**CA i certyfikaty (`team.py`).** CA: EC P-256, zaszyfrowany klucz, krytyczne `nameConstraints` (wymagana lista DNS lub IP). Członek: EKU tylko `clientAuth`, `CA:FALSE`. Serwer: `serverAuth` + SAN. Hasła tylko przez środowisko procesu potomnego (`-passin/-passout env:`), nigdy argv; pliki O_EXCL 0600, katalogi 0700 (także nowo tworzeni przodkowie). Ważność liczy `certificate_validity` w czystym Pythonie (bez openssl).
+
+**Gniazdo TLS (`tls.py`).** Jedno osobne gniazdo w zakresie portów 5100–5199 (`TLS_PORT_RANGE`), `CERT_OPTIONAL`, min TLS 1.2, bez renegocjacji, handshake z limitem 3 s i 32 równoległymi. Start tylko przy `dashboard.identity.team` w manifeście **i** w configu maszyny, poprawnych poświadczeniach serwera i zgodnym odcisku CA; `--single-origin` blokuje start. Hasło właściciela zostaje na HTTP loopback i nie działa na TLS.
+
+**Sesja cert.** `POST /_identity/cert-session`; ciasteczko `__Host-…` (Secure, HttpOnly, SameSite=Strict). Przy KAŻDYM żądaniu (także odczyt): odcisk połączenia = odcisk sesji, odcisk w zatwierdzonym rejestrze, tryb zespołowy włączony. Bez sesji dostępne tylko powłoka strony, zasoby i `/healthz` (`{ok, scheme}`); dane (`TLS_DATA_PATHS`) wyłącznie za sesją; prototypy, link, przekazanie sesji i `/events` są wyłączone (404 `tls_path_off`). Przed zapisem zgody rejestr jest czytany ponownie (`_consent_recheck` zrzuca memo żądania).
+
+**Granice.** Sesja `cert` nigdy nie jest sesją właściciela: na gnieździe `local` honorowana jest tylko sesja ze `source == "owner"` (`_identity_lookup`); inaczej token cert w ciasteczku właściciela dałby `id:owner`. Zgoda w `approvals.jsonl`: `identity: cert`, `by` = `id:<slug>`; odcisk (12 znaków) tylko w `run/audit.jsonl`. Limity: 5 porażek na odcisk, 30 na adres, 4 sesje cert na odcisk, sufit 256. Wylogowanie nie blokuje ponownego wystawienia sesji. Certyfikatów członków nikt nie monitoruje; `doctor` ostrzega 30 dni przed końcem ważności tylko CA i serwera, i tylko dla projektów z `dashboard.identity.team: true`.

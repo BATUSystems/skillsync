@@ -8761,7 +8761,10 @@ class SessionRoutesMixin(object):
 
     def _context(self):
         """`'local'` (loopback peer, no proxy header, `Host` a loopback literal), `'tls'` (a trusted proxy that forwards HTTPS) or
-        `'plain'` (anything else).  Only the first two may carry a password by default."""
+        `'plain'` (anything else).  Only the first two may carry a password by default.  `'cert'`: the request came through the TLS listener of
+        the team (`server.tls_listener`, the socket itself says so, never a header or the peer address): never `'local'`, whatever the peer."""
+        if getattr(getattr(self, 'server', None), 'tls_listener', False):
+            return 'cert'
         if self._link_request_allowed():
             return 'local'
         if self._from_trusted_proxy():
@@ -8773,7 +8776,7 @@ class SessionRoutesMixin(object):
 
     def _cookie_secure(self):
         origins = self.app.origins
-        return bool(self.app.config.secure_cookies or self._context() == 'tls' or (origins is not None and origins.secure(self)))
+        return bool(self.app.config.secure_cookies or self._context() in ('tls', 'cert') or (origins is not None and origins.secure(self)))
 
     def _cookie_token(self):
         header = self.headers.get('Cookie')
