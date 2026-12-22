@@ -96,7 +96,7 @@ odświeża się sam, więc dołączenie i odłączenie działa bez restartu serw
   Wykluczenie wygrywa z dołączeniem. Zakładki są posortowane według ostatniej aktywności, główny katalog pierwszy; zakładka z oczekującą zgodą jest oznaczona.
   `dashboard.worktrees.mode: auto` w manifeście głównego katalogu przywraca wybór z 2.2.x i starszych (zakładkę dostaje worktree ze śladem pracy skillsync: wpis
   w `.skillsync/runs/` albo plan lub spec różny od głównego katalogu; bez śladu powód `trace`), a znacznik nie ma znaczenia. Rdzeń 2.2.x i starszy
-  nie zna klucza `mode`: `doctor` zgłasza błąd, a `serve` startuje z ostrzeżeniem i samą zakładką bieżącego katalogu; klucz dodaje się, gdy wszystkie maszyny projektu mają 2.3.0.
+  nie zna klucza `mode`, a `serve` startuje bez zakładek worktree: klucz dodaje się, gdy wszystkie maszyny projektu mają 2.3.0.
 - **Pasek przy jednej zakładce.** Przy jednej widocznej zakładce pasek jest rysowany, gdy są worktree pod „pokaż wszystkie” (dowolny powód): ta zakładka
   i „pokaż wszystkie”, bez „Historii”; także gdy wybrana zakładka zniknęła, `?tab=` wskazuje nieznaną zakładkę albo zgoda z innej zakładki skończyła się
   wynikiem do pokazania. Bez tego pasek nie jest rysowany. Pozycja „Milestone'y” (niżej) też jest na pasku przy jednej zakładce, gdy projekt ma milestone'y
