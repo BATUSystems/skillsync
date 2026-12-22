@@ -24,6 +24,23 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   with its reason from `end.reason` in the body of the section. "Interrupted" stays for a run without a recorded end whose process is gone or has
   been silent past the threshold, and for an end with a missing or unknown status. Same chip style as "interrupted"; the event file format (`v: 1`)
   is unchanged, so older files read by the new rule. The test gate is unchanged: only `passed` is a proof. An older page shows no label for the new state.
+- **`cargo test` runs: ignored tests are skipped tests.** `skillsync test-run` now counts the `I ignored` of every `test result:` line of `cargo test` as skipped,
+  on every path (adapter, no adapter, `--format lines`). A run with `#[ignore]` tests and exit code 0 therefore ends `BLOCKED`
+  ("Skipped tests require explicit disposition") unless `--allow-skips` is given; before, those tests were not counted and the run passed.
+
+### Fixed
+
+- **`test-run` counts every test binary of `cargo test`.** In a workspace with several test binaries (the library, `tests/*.rs`, the doc-tests) `test-run`
+  took the first `N passed` of the output: a first binary without tests gave `counts.total = 0` and `BLOCKED` "Zero executed tests" on a green run, and
+  the later binaries were left out of the total. The counters now add up every `test result: ok|FAILED. P passed; F failed; I ignored;` line (run `P + F`,
+  failed `F`, skipped `I`), recognised by the shape of the output, so also without an adapter, with `--format lines`, `cargo make test` or a script.
+  When the output has such lines, they alone give the run and skipped counts: a summary of another tool in the same output is not added.
+  The `cargo-test` and `cargo-test-serial` adapters report a complete stream (`source: adapter`) when those sums equal the tests they saw; otherwise
+  the counters come from the sums (`source: regex`). See [docs/cli.md](docs/cli.md), section "Adapter stanu pojedynczych testów".
+- **`test-run`: a failed `cargo test` binary behind exit code 0 is not a PASS.** With the counters read from the output (`source: regex`: no adapter,
+  `--format lines` without `PASS`/`FAIL` lines, `cargo-test` with `-q`), `cargo test || true` or a wrapper that hides the exit code ended PASS and counted the failed tests as
+  passed. The `F failed` of the `test result:` lines now counts as failures the exit code hides: the run ends `BLOCKED` ("the exit code is 0 but
+  the output reports N failed tests"), like the summaries of unittest, pytest, Playwright, Vitest and Jest.
 
 ## [2.10.0] - 2026-12-19
 

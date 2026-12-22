@@ -735,7 +735,7 @@ Uruchamia komendę testów projektu przez wspólny runner i zapisuje jej zdarzen
 
 Kod 2 komendy nie różni się po samym kodzie od `BLOCKED`: rozróżnia linia stderr (`test-run: step <id> (<źródło>), attempt <n>: <STATUS>` albo `BLOCKED: …`).
 
-**Bieg z kodem 0, ale bez `PASS`** (zapisany `BLOCKED`): brak dodatniej liczby wykonanych testów; testy pominięte bez zgody; „kod 0, ale wyjście raportuje niezaliczone” (przy źródle liczników `regex` także zakotwiczone podsumowania Playwrighta `  N failed` i `  N interrupted`, wiersz `Tests` z `N failed` w Vitest i `Tests: N failed,` w Jest; dla źródeł `junit` i `adapter` te wzorce nie są czytane, liczby daje raport albo adapter); niewykonane specyfikacje Karmy; albo brak zapisu statusu po błędzie zapisu lub przerwaniu.
+**Bieg z kodem 0, ale bez `PASS`** (zapisany `BLOCKED`): brak dodatniej liczby wykonanych testów; testy pominięte bez zgody; „kod 0, ale wyjście raportuje niezaliczone” (przy źródle liczników `regex` także zakotwiczone podsumowania Playwrighta `  N failed` i `  N interrupted`, wiersz `Tests` z `N failed` w Vitest, `Tests: N failed,` w Jest i suma `F failed` z linii `test result:` cargo; dla źródeł `junit` i `adapter` te wzorce nie są czytane, liczby daje raport albo adapter); niewykonane specyfikacje Karmy; albo brak zapisu statusu po błędzie zapisu lub przerwaniu.
 Kod 0 zdejmują tylko `--allow-no-count <powód>` (brak liczników) i `--allow-skips` (pominięte). Zero wykonanych testów, „kod 0, ale wyjście raportuje niezaliczone” i niewykonane specyfikacje Karmy nie mają zdjęcia żadną flagą.
 
 **Wybór przebiegu i kroku**
@@ -751,6 +751,16 @@ Kod 0 zdejmują tylko `--allow-no-count <powód>` (brak liczników) i `--allow-s
 - `none` wyłącza adapter, nazwa wymusza go: `angular`, `cargo-test`, `cargo-test-serial`, `cypress`, `dotnet`, `karma`, `lines`, `node-test`, `playwright`, `pytest`, `tap`, `unittest`, `vitest`. Nieznana nazwa to błąd z listą (np. `--format ?`). `lines` i `tap` są tylko jawne (`auto` ich nie wybiera); `lines` czyta linie `PASS <nazwa>` / `FAIL <nazwa>` w kolumnie 0.
 - Bez adaptera bieg jest zapisany z liczników podsumowania i raportu.
 - `vstest.console` (narzędzie `vstest`, także `cmd /c "…"`) wybiera adapter `dotnet`; bez TRX liczby pochodzą z bloku podsumowania konsoli (EN i PL).
+- `cargo test` drukuje jedną linię `test result: ok|FAILED. P passed; F failed; I ignored; …` na każdą binarkę testową (biblioteka, każdy plik `tests/*.rs`, doc-testy;
+  także binarka bez testów). Liczniki to suma wszystkich takich linii: wykonane `ΣP + ΣF`, niezaliczone `ΣF`, pominięte `ΣI`. Testy `#[ignore]` są więc pominięte:
+  bieg z nimi przy kodzie 0 kończy się `BLOCKED` („Skipped tests require explicit disposition”) bez `--allow-skips`. Sumę rozpoznaje kształt wyjścia (linia zaczyna się
+  od `test result:`, kolor wokół `ok`/`FAILED` jest dozwolony), nie nazwa narzędzia, więc działa też bez adaptera, z `--format lines`, w `cargo make test` i w skrypcie.
+  Gdy wyjście zawiera takie linie, liczby wykonanych i pominiętych pochodzą tylko z nich: podsumowanie innego narzędzia w tym samym wyjściu (np. `cargo test && pytest`)
+  nie jest doliczane. Adaptery `cargo-test` i `cargo-test-serial` uznają zapis pojedynczych testów za kompletny (liczniki ze stanów testów, `source: adapter`)
+  tylko przy kodzie 0, gdy suma `ΣP + ΣF + ΣI` równa się liczbie testów z wynikiem; inaczej (`-q` bez nazw testów, ta sama nazwa w dwóch binarkach, obcięty strumień)
+  liczniki idą z sumy linii (`source: regex`). Przy liczeniu z sumy linii (`source: regex`) linia `test result: FAILED` przy kodzie 0 (`cargo test || true`,
+  opakowanie) daje `BLOCKED` „kod 0, ale wyjście raportuje niezaliczone”; adapter `cargo-test` z nazwami testów zgłasza je sam. Gdy liczniki daje inny
+  adapter (np. `lines`, który przeczytał w tym samym wyjściu linie `PASS`/`FAIL`), linie cargo nie są czytane jako ukryte porażki.
 
 **Pozostałe flagi**: `--timeout S` to limit czasu w sekundach (domyślnie 3600). `--import PLIK --source-sha SHA` przenosi plik zdarzeń zapisany na innej maszynie (walidacja, bajty bez zmian, kopia bez `.git` podaje commit). `--manifest PLIK` to manifest spoza repozytorium (projekt bez `.github/.skillsync.yaml`), jak w `checkpoint`; z niego pochodzi wtedy `tests.mask` (bez tego klucza wyniki testów nie są maskowane), a `--import` zapisuje plik bez maskowania. Opcja stoi przed `--`; po `--` należy do uruchamianego polecenia.
 
