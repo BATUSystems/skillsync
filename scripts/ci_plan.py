@@ -7,7 +7,7 @@
 
 Tiers (the first that applies wins):
   full      every module on the full matrix (17 cells, each split into SHARDS_BY_OS shards): push, schedule, workflow_dispatch;
-  release   every module on the release matrix (10 cells: 3.11 and the highest Python of the system, both modes where they exist):
+  release   every module on the release matrix (6 cells: Ubuntu 3.11 and 3.14 in both modes, macOS 3.13 copy, Windows 3.13 copy):
             a pull request from a `release/*` branch or with the label `ci:full`, or a change of the generator/link core
             (ARTEFACT_CORE), of `.github/workflows/`, `tests/skip-baseline.json`, `tests/ci-durations.json`, `tests/runtime-map.json`
             (it narrows the selection), `scripts/merge_modules.py`,
@@ -24,7 +24,8 @@ Tiers (the first that applies wins):
 The set of the reduced tiers is a floor (see merge_modules.py); the full tier (after the merge and nightly) is the net before every release.
 The map of loaded modules narrows only for the systems in its `systems`: in the `selected` tier such a cell carries `narrow: true` and runs
 `modulesNarrowed`, every other cell runs `modules` (the selection without narrowing); the shards of a cell follow its own list.
-Output: JSON {tier, reason, matrix: {include: [{os, python, mode, index, shards, label, narrow?}]}, modules: [...], modulesNarrowed: [...]};
+A cell carries `informational` (see `informational`): the job of ci.yml reads continue-on-error from it, so the plan is the one source of what blocks.
+Output: JSON {tier, reason, matrix: {include: [{os, python, mode, index, shards, label, informational, narrow?}]}, modules: [...], modulesNarrowed: [...]};
 `--github-output FILE` appends `tier`, `reason`, `matrix`, `modules` (space separated, empty = discover everything) and `modules_narrowed`
 (empty = no cell is narrowed) for GitHub Actions.
 Exit codes: 0 = planned, 2 = unusable input. Standard library only."""
@@ -40,8 +41,10 @@ import merge_modules  # noqa: E402
 
 # Shards per system. The runner pool of a free organization is about 20 concurrent jobs, macOS about 5. Job time ~ suite time / shards + about 8 minutes
 # of setup; suite times of one cell: Ubuntu 60-80, macOS 80-90, Windows 120-150 minutes. Ubuntu has the slots, so 4 shards (about 25 min); Windows 3
-# (about 50 min, ends with the macOS jobs); macOS only 2: its 5 slots are the bottleneck, so every extra shard adds 8 minutes of setup to a queue.
-SHARDS_BY_OS = {'ubuntu-latest': 4, 'windows-latest': 3, 'macos-latest': 2}
+# (about 50 min, ends with the macOS jobs); macOS 3: the release and selected tiers have ONE macOS cell (CORE-2110-CI-MAC), so its 5 slots are no longer the
+# bottleneck and three shards of ~110 minutes of tests (measured on the release 2.10.0: 43-66 min per job of 2 shards) take about 45-55 minutes; the full
+# tier (7 macOS cells, informational but one) queues behind the 5 slots as before.
+SHARDS_BY_OS = {'ubuntu-latest': 4, 'windows-latest': 3, 'macos-latest': 3}
 SELECTED_SPLIT = 120
 FULL_EVENTS = ('push', 'schedule', 'workflow_dispatch')
 FULL_LABEL = 'ci:full'
@@ -55,9 +58,9 @@ SYSTEMS = ('ubuntu-latest', 'windows-latest', 'macos-latest')
 PYTHONS = ('3.11', '3.12', '3.13', '3.14')
 MODES = ('symlink', 'copy')
 # The reduced matrix of the selected tier: both link modes on Ubuntu (3.11 symlink, 3.12 copy: blocking; the informational 3.14 is not used for the copy mode),
-# macOS and Windows once each (Windows is informational like in the full matrix).
-SELECTED_CELLS = (('ubuntu-latest', '3.11', 'symlink'), ('ubuntu-latest', '3.12', 'copy'),
-                  ('macos-latest', '3.13', 'symlink'), ('windows-latest', '3.12', 'copy'))
+# macOS and Windows once each, the same cells as the release tier (macOS blocks, Windows is informational).
+BLOCKING_MACOS = ('macos-latest', '3.13', 'copy')
+SELECTED_CELLS = (('ubuntu-latest', '3.11', 'symlink'), ('ubuntu-latest', '3.12', 'copy'), BLOCKING_MACOS, ('windows-latest', '3.13', 'copy'))
 DOCS_CELLS = (('ubuntu-latest', '3.11', 'symlink'),)
 # A path outside these forces `release`. merge_modules selects tests for some of them too (data of the package, files that tests name), but that
 # selection is for a merge; CI does not narrow on it.
@@ -75,9 +78,15 @@ def full_cells():
 
 
 def release_cells():
-    """The release matrix: 3.11 and the highest Python of the system (3.14 on Ubuntu, 3.13 elsewhere), both modes where they exist."""
-    highest = {'ubuntu-latest': '3.14', 'windows-latest': '3.13', 'macos-latest': '3.13'}
-    return [cell for cell in full_cells() if cell[1] in ('3.11', highest[cell[0]])]
+    """The release matrix (CORE-2110-CI-MAC): Ubuntu 3.11 and 3.14 in both modes (4 cells), ONE macOS cell (3.13 copy, blocking) and ONE Windows cell (3.13 copy,
+    informational); the other cells of macOS and Windows run in the full tier and in the local full runs before READY (local macOS and Windows machines)."""
+    return [cell for cell in full_cells() if cell[0] == 'ubuntu-latest' and cell[1] in ('3.11', '3.14') or cell in (BLOCKING_MACOS, ('windows-latest', '3.13', 'copy'))]
+
+
+def informational(cell):
+    """A cell that does not block (continue-on-error): every Windows cell, Python 3.14 and every macOS cell but the one of BLOCKING_MACOS."""
+    system, python, _ = cell
+    return system == 'windows-latest' or python == '3.14' or (system == 'macos-latest' and cell != BLOCKING_MACOS)
 
 
 # The name a cell's system has in the `systems` of the map of loaded modules (merge_modules.system_name).
@@ -100,8 +109,8 @@ def matrix_of(cells, shards=None):
     include = []
     for system, python, mode in cells:
         count = shards or SHARDS_BY_OS[system]
-        include.extend({'os': system, 'python': python, 'mode': mode, 'index': index, 'shards': count, 'label': f'{index + 1}/{count}'}
-                       for index in range(count))
+        include.extend({'os': system, 'python': python, 'mode': mode, 'index': index, 'shards': count, 'label': f'{index + 1}/{count}',
+                        'informational': informational((system, python, mode))} for index in range(count))
     return {'include': include}
 
 

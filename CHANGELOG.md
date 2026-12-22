@@ -62,6 +62,13 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **CI of a release and of a selected pull request has one macOS cell and one Windows cell (CORE-2110-CI-MAC).** The `release` tier runs 6 cells (Ubuntu 3.11 and
+  3.14 in both modes, macOS 3.13 `copy`, Windows 3.13 `copy`) instead of 10, and `selected` runs macOS 3.13 `copy` and Windows 3.13 `copy` instead of macOS 3.13 `symlink`
+  and Windows 3.12 `copy`. The macOS cell blocks and has 3 shards (was 2); every other macOS cell, which only the `full` tier runs, and every Windows cell are informational.
+  Which cell does not block comes from the plan (`informational` in `scripts/ci_plan.py`, read by `continue-on-error` of `ci.yml`), so the tests and the YAML share one
+  source. Before READY of a release the full runs on macOS (both modes) and on Windows run locally on the sha of the candidate. The aggregate check `tests`, the ruleset,
+  `rust-wheel.yml` and `release-smoke.yml` are unchanged.
+
 - **The warning of the `pre-implement` verdict says how to clear it (PL and EN):** a new gate and a new report with the line `Supersedes: name-of-the-old-report`.
   The skill `pre-implement` (PL and EN) and `docs/workflow-details.md` §8 describe the step.
 - **`doctor` after the attribution patterns changed:** the copy of the hook script that holds the attribution patterns differs from the generator data until `skillsync link` runs; `doctor` reports it with the existing warning "differ from the generator data (outdated copy)" and the step `skillsync link` (the new `prefilter` fields change that data). The copy stays at least as strict as before.
