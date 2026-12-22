@@ -465,13 +465,15 @@ def resolve_key(root, run_id, key):
         if re.fullmatch(KEY_PATTERN, key) is None:
             raise BacklogError('KEY must look like APP-12 (capital letters or digits, a hyphen, digits)')
         return key, '--key'
-    from . import status
+    from . import status   # the plans of a run as `status` finds them (`test_gate.plan_for_run`: the first one), without an edge to `testing`
     from .protocol_tokens import mask_fenced
-    from .testing import test_gate
-    found = test_gate.plan_for_run(root, run_id)
-    if found is None:
+    plans = status._plans_of_run(root, run_id)
+    if not plans:
         raise BacklogError('no --key and no plan in docs/plans names this run')
-    text = mask_fenced(found[1])
+    data, _ = _read_text(root, plans[0], 'plan of the run')
+    if data is None:
+        raise BacklogError('no --key and no plan in docs/plans names this run')
+    text = mask_fenced(_decode(data))
     match = PLAN_LINE_RE.search(text) or status._TICKET.search(text)
     if match is None:
         raise BacklogError('no --key and the plan of the run has no line `Backlog: KEY (file: PATH)` or `Ticket: KEY (link: URL)`')

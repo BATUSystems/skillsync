@@ -84,6 +84,8 @@ packages:
   - id: workflow
     modules:
       - agent_runs
+      - backlog
+      - backlog_cli
       - ceremony
       - claims
       - delivery
@@ -92,6 +94,7 @@ packages:
       - dispatch_state
       - e2e
       - environment
+      - escalation
       - feedback
       - hostmetrics
       - knowledge
