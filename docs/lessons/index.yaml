@@ -1,5 +1,9 @@
 version: 1
 lessons:
+  - path: maska-sekretow-ksztalty-sita-i-fail-open.md
+    title: "Maska sekretów: kształty tokenów w jednym miejscu, sita literałów zamiast regexów na całym tekście, a każda ścieżka błędu ma zostawić maskę włączoną"
+    tags: [skillsync, redact, secrets, tokens, performance, windows, unicode, fail-open, review]
+    paths: ['skillsync_workflow/secret_words.py', 'skillsync_workflow/common.py', 'skillsync_workflow/feedback.py', 'skillsync_workflow/retro.py', 'skillsync_workflow/prototype.py', 'tests/test_skillsync_redact_shapes.py', 'tests/test_skillsync_redact_invisible.py', 'tests/test_skillsync_redact_env.py', 'tests/test_skillsync_redact_windows.py', 'tests/test_skillsync_scan_shapes.py']
   - path: biblioteka-testow-z-kopii-nie-z-zainstalowanej-warstwy.md
     title: "SKILLSYNC_TEST_LIBRARY wskazuje kopię biblioteki, nigdy zainstalowaną warstwę: Python zapisuje tam __pycache__ i strażnik stanu w cudzym biegu pada"
     tags: [skillsync, tests, isolation, hooks, pycache, guard, process]

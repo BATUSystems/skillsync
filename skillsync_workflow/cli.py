@@ -18,7 +18,7 @@ import yaml
 from . import boundary, claude_manifest, filestate, guardhook, hooksync
 from .fsutil import ensure_utf8_streams, isabs, rmtree_force
 from .common import (CONDITIONAL_SKILL_ALIASES, append_missing_lines, checked_out_link, conditional_skill_alias, detect_eol, discover_excludes,
-                     file_lines, is_excluded)
+                     file_lines, is_excluded, redact_env_names)
 from .common import load_yaml as parse_yaml
 
 STATE_FILE = Path(".github") / ".skillsync-state.json"
@@ -114,8 +114,9 @@ def load_config(optional: bool = False) -> dict:
 def discover_manifests(config: dict) -> list[Path]:
     """Manifests under `discover_paths`, without projects equal to or under a `discover_exclude` path.
 
-    A bad `discover_exclude` is a `ValueError` with a fixed message (`main` prints it, exit 2)."""
+    A bad `discover_exclude` or a bad `redact.env` is a `ValueError` with a fixed message (`main` prints it, exit 2); `redact` itself never raises on the latter."""
     excludes = discover_excludes(config)
+    redact_env_names(config)   # the entry of the sync commands without a path checks `redact.env` as it checks `discover_exclude`
     manifests = []
     for root in config.get("discover_paths", []):
         root_path = Path(root).expanduser()

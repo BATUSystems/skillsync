@@ -16,6 +16,19 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+### Security
+
+- **Secret mask (`common.redact`): tokens by shape, private key blocks, invisible characters, `redact.env`, Windows variable names (CORE-2110-MASK5).**
+  Tokens of known shapes are masked without a name before them (`ghp_`, `github_pat_`, `glpat-`, `xox[abprs]-`, `sk-ant-`/`sk-proj-`/`sk-svcacct-`,
+  bare `sk-` with 20+ alphanumerics, Stripe, `AKIA`/`ASIA`, `AIza`, `npm_`, JWT, Slack webhook), and a whole private key block from its header to
+  `-----END` (without it up to 64 KiB). Characters that hide a key or a value are read without them: the Cf format characters plus the invisible ones
+  outside Cf (U+034F, Hangul fillers, variation selectors, tag characters). A new key `redact.env` of the machine config lists variables whose values
+  are always masked (8+ characters, case-insensitive); a wrong value stops `link`, `instructions`, `pull`, `push` and `watch` without a path, and `retro --all`, with a fixed message (exit 2), while
+  `redact` itself never raises on it. On Windows the variable names are read from the process environment block (`GetEnvironmentStringsW`), so
+  `githubPat` is a secret there as it is elsewhere. The scans of `feedback` and `prototype question` read the same list of shapes, the scan of `retro` its list of prefixes (a bare
+  `sk-` followed by `-` or `_`, such as a language code, is no longer a shape; the minimum after a prefix is 8 characters, so `feedback send` also refuses
+  shorter tokens and ones with `_` or `-` inside than before).
+
 ### Changed
 
 - **Status page, the tab "Testy": a run that ended `BLOCKED` is "blocked", no longer "interrupted".** The attempt reader and the `tests` data of the page

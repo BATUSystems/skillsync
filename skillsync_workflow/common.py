@@ -23,7 +23,7 @@ import time
 import unicodedata
 import yaml
 
-from . import oserrors
+from . import machine_config, oserrors
 from .machine_config import LayerError, add_layer_argument
 from .secret_words import FLAG_WORD as SECRET_FLAG_WORD, VALUE_PATTERN, WORKDIR_NAMES, environment_name, is_path, mask_token_shapes, secret_key_name, short_pairs  # noqa: F401 (re-exported)
 
@@ -571,12 +571,107 @@ _AUTHORIZATION = re.compile(r'(?i)(authorization\s*[:=]\s*(?:(?:bearer|basic|dig
 _BEARER = re.compile(r'(?i)(\bbearer\s+)[^\s\x22\x27,;]+')
 
 
+_REDACT_ENV_MESSAGE = 'Machine config: redact.env must be a list of non-empty environment variable names'
+
+
+def redact_env_names(config):
+    """The names of the key `redact.env` of the machine config (a list of names of environment variables whose values `redact` masks whatever the
+    name), as a set of case-folded names; empty when the key is not there. A wrong type is a `ValueError` with a fixed message (the same one for
+    every error, it never quotes the config). `redact` itself never raises on a bad config: see `_configured_redact_env`."""
+    section = config.get('redact') if isinstance(config, dict) else None
+    if section is None:
+        return frozenset()
+    if not isinstance(section, dict):
+        raise ValueError(_REDACT_ENV_MESSAGE)
+    names = section.get('env')
+    if names is None:
+        return frozenset()
+    if not isinstance(names, list) or not all(isinstance(name, str) and name.strip() and '=' not in name and '\0' not in name for name in names):
+        raise ValueError(_REDACT_ENV_MESSAGE)
+    return frozenset(name.strip().casefold() for name in names)
+
+
+_REDACT_ENV_CACHE = (None, frozenset())   # ((path, mtime_ns, size) of the last read, the names): one tuple, replaced whole
+
+
+def _configured_redact_env():
+    """The case-folded names of `redact.env` from the machine config, read again only when the file changed (path, mtime and size). Fail-safe: a
+    config that is missing, unreadable, forbidden to the tests (`SKILLSYNC_FORBID_REAL_CONFIG`) or wrongly typed never raises here: the string names
+    that can be read are used (masking more), the built-in rules stay."""
+    global _REDACT_ENV_CACHE
+    try:
+        path = machine_config.config_path()
+        info = os.stat(path)
+    except (OSError, RuntimeError):
+        return frozenset()
+    key = (str(path), info.st_mtime_ns, info.st_size)
+    cached = _REDACT_ENV_CACHE
+    if cached[0] == key:
+        return cached[1]
+    names = frozenset()
+    try:
+        config = read_machine_config_yaml(path)
+        try:
+            names = redact_env_names(config)
+        except ValueError:
+            listed = config['redact']['env'] if isinstance(config.get('redact'), dict) and isinstance(config['redact'].get('env'), list) else []
+            names = frozenset(name.strip().casefold() for name in listed if isinstance(name, str) and name.strip())
+    except Exception:   # an unreadable config: no names, the built-in rules stay; not remembered (a read that failed once is tried again)
+        return frozenset()
+    _REDACT_ENV_CACHE = (key, names)
+    return names
+
+
+def _windows_environment():
+    """`[(name, value)]` of the environment block of this process as Windows keeps it, with the names in the case they were given (`githubPat`):
+    `os.environ` upper-cases every name there, so the camelCase of a name (`name_parts`) is gone. The entries that start with `=` (`=C:=C:\\path`, the
+    current directories of the drives) are not variables. `ctypes` is imported here, in the one branch that needs it. Raises `OSError` when the block cannot be read."""
+    import ctypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.GetEnvironmentStringsW.restype = ctypes.c_void_p
+    kernel.FreeEnvironmentStringsW.argtypes = [ctypes.c_void_p]
+    block = kernel.GetEnvironmentStringsW()
+    if not block:
+        raise OSError('the environment block cannot be read')
+    items, address = [], block
+    try:
+        while True:
+            entry = ctypes.wstring_at(address)
+            if not entry:
+                break
+            address += len(entry.encode('utf-16-le', 'surrogatepass')) + 2   # the bytes of the UTF-16 units (a pair of surrogates is one character here, two units there) and the NUL
+            if entry.startswith('='):
+                continue
+            name, _, value = entry.partition('=')
+            items.append((name, value))
+    finally:
+        kernel.FreeEnvironmentStringsW(block)
+    return items
+
+
+def _environment_items():
+    """`[(name, value)]` of the environment for the masking. On Windows the names come from the block of the process (original case), and every
+    variable that only `os.environ` has is added (it is never fewer variables than before); a block that cannot be read leaves `os.environ` alone."""
+    items = list(os.environ.items())
+    if sys.platform == 'win32':
+        try:
+            native = _windows_environment()
+        except Exception:   # not readable: the names of `os.environ` (upper case) are what there is
+            return items
+        seen = {name.casefold() for name, _ in native}
+        return native + [(name, value) for name, value in items if name.casefold() not in seen]
+    return items
+
+
 def _environment_secrets():
-    """The secrets of the environment (8+ characters, a name that says so), with the variants for Windows line ends; read from `os.environ` at every call of this function."""
+    """The secrets of the environment (8+ characters, a name that says so or a name of `redact.env` of the machine config), with the variants for Windows line ends; read from `os.environ` at every call of this function."""
     found = []
-    for name, secret in os.environ.items():
-        if (len(secret) >= SECRET_MIN_LENGTH and environment_name(name) and name.upper() != 'PWD'   # the working directory
-                and not (name.upper() in WORKDIR_NAMES and is_path(secret))):
+    configured = _configured_redact_env()
+    for name, secret in _environment_items():
+        if len(secret) < SECRET_MIN_LENGTH:
+            continue
+        if name.casefold() in configured or (environment_name(name) and name.upper() != 'PWD'   # the working directory
+                                             and not (name.upper() in WORKDIR_NAMES and is_path(secret))):
             found.append(secret)
             if '\n' in secret:   # a multi-line secret (a PEM key) in a file with Windows line ends
                 found.append(secret.replace('\n', '\r\n'))
@@ -723,10 +818,10 @@ def _redact(value, secrets):
         return tuple(_redact(item, secrets) for item in value)
     if not isinstance(value, str):
         return value
-    if not value.isascii() and _FORMAT_HINT.search(value):   # a secret behind format characters (zero-width space, bidi controls...): the key or the value is read without them
+    if not value.isascii() and _HIDDEN_HINT.search(value):   # a secret behind hidden characters (zero-width space, bidi controls, variation selectors...): the key or the value is read without them
         plain = _without_format_characters(value)
         if plain != value:
-            masked = _mask_text(plain, secrets)
+            masked = _mask_text(plain, [*secrets, *(clean for clean in map(_without_format_characters, secrets))])   # a secret that holds such a character itself is read without it too
             if masked != plain:
                 return masked   # something was found behind the format characters: the result has none of them
     return _mask_text(value, secrets)
@@ -790,9 +885,23 @@ _FORMAT_HINT = re.compile('[\u00ad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u0
                           '\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f]')
 
 
+# Default_Ignorable_Code_Point characters outside the category Cf, which a display hides all the same (so a secret can be split by one): the combining
+# grapheme joiner, the Hangul fillers, the Khmer inherent vowels, the Mongolian free variation selectors, the variation selectors (FE00-FE0F and the
+# supplement E0100-E01EF), the halfwidth Hangul filler and the code points that Unicode reserves as default ignorable but has not assigned (U+2065,
+# U+FFF0-FFF8, U+E0000, U+E0002-E001F, U+E0080-E00FF, U+E01F0-E0FFF). Written as a table, not read from `unicodedata` (it has no such property).
+_INVISIBLE = re.compile('[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2065\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufff8'
+                        '\U000e0000\U000e0002-\U000e001f\U000e0080-\U000e00ff\U000e0100-\U000e01ef\U000e01f0-\U000e0fff]')
+# the quick look of `_redact`: any hidden character, of the category Cf or of the table above
+_HIDDEN_HINT = re.compile(_FORMAT_HINT.pattern[:-1] + _INVISIBLE.pattern[1:])
+
+
 def _without_format_characters(text):
-    """`text` without the characters of the Unicode category Cf (zero width space and joiner, bidi controls, soft hyphen, byte order mark)."""
-    return ''.join(char for char in text if unicodedata.category(char) != 'Cf')
+    """`text` without the characters a display hides: the category Cf (zero width space and joiner, bidi controls, soft hyphen, byte order mark)
+    and the table `_INVISIBLE`. The per-character filter runs only when the quick look for Cf finds something (a text with emoji has U+FE0F, not Cf)."""
+    text = _INVISIBLE.sub('', text)
+    if _FORMAT_HINT.search(text):
+        return ''.join(char for char in text if unicodedata.category(char) != 'Cf')
+    return text
 
 
 def _mask_text(text, secrets):
