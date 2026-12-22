@@ -157,6 +157,10 @@ class IssueTests(ServerCertCase):
     def test_only_an_address_is_enough(self):
         report = self.ready(hosts=(), ips=(ADDRESS,))
         self.assertEqual(report['san'], ['IP:' + ADDRESS])
+        # the common name is no address: OpenSSL 3.x reads a common name that looks like a DNS name (an IPv4 address does) against the DNS constraints of the CA,
+        # and this CA permits `team.test` only (the runner refused the certificate with `outside-constraints`; OpenSSL 4 does not read the common name at all)
+        subject = openssl('x509', '-in', report['certificate'], '-noout', '-subject', '-nameopt', 'RFC2253').stdout
+        self.assertNotIn(ADDRESS, subject.decode() if isinstance(subject, bytes) else subject)
 
     def test_localhost_and_loopback_are_accepted_when_the_ca_permits_them(self):
         self.make_ca(permitted_dns=['localhost'], permitted_ip=['127.0.0.0/8'])

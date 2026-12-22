@@ -714,7 +714,9 @@ def server_cert_report(hosts=(), ips=(), days=CERT_DAYS, ca_dir=None, out_dir=No
         if _run(['pkey', '-in', os.fspath(key_path), '-noout', '-passin', 'env:' + SECRET_VARIABLE], secret=password).returncode != 0:
             raise TeamError('wrong-password', 'the CA key cannot be opened: wrong password')
         first = names[0].split(':', 1)[1]
-        common = first if len(first) <= NAME_MAX else 'skillsync-server'
+        # the common name is the first host name; an address (and a name too long for the field) gets a fixed one: OpenSSL 3.x checks a common name that looks like a
+        # DNS name (an IPv4 address does: digits and dots) against the DNS name constraints of the CA, so a certificate of an address alone was refused
+        common = first if names[0].startswith('DNS:') and len(first) <= NAME_MAX else 'skillsync-server'
         with tempfile.TemporaryDirectory(prefix='skillsync-team-') as work_dir:
             work_path = Path(work_dir)
             raw_key = _ok(['genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256'], 'generating the server key')
