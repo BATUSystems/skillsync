@@ -8,8 +8,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - None.
 
+### Added
+
+- **`pre-implement` report line `Zastępuje:` / `Supersedes:` (CORE-2110-PREIMPL-SUPERSEDE).** A `pre-implement*.md` report may name an older report of the same run
+  (`Supersedes: pre-implement.md`, among the first 20 non-empty lines, after `Verdict:`; one name per line, several lines allowed). A superseded report no
+  longer counts towards the worst verdict, so the warning after `NEEDS_CHANGES` or `BLOCKED` disappears after a repeated gate and a new report, without
+  deleting the history. Ignored: a name outside `pre-implement*.md` or with `/`, `\`, `..`, a target without a valid verdict, a symlink, a report that
+  names itself, and every edge of a cycle; a chain leaves the first report only; a superseding report with `NEEDS_CHANGES`/`BLOCKED` still warns.
+  Without the line nothing changes; the fields of `status --json` `preImplement` are the same.
+
 ### Changed
 
+- **The warning of the `pre-implement` verdict says how to clear it (PL and EN):** a new gate and a new report with the line `Supersedes: name-of-the-old-report`.
+  The skill `pre-implement` (PL and EN) and `docs/workflow-details.md` §8 describe the step.
 - **Instruction `instructions/BATUSystems-Skillsync.md`: `py_compile` after a change of Python covers `skillsync_workflow/dashboard/*.py`**, the
   package the status page modules moved to in 2.11.0 (CORE-2110-M3).
 

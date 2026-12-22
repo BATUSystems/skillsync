@@ -332,7 +332,7 @@ Pola workflow w tej grupie:
 
 - `status` (JSON, schemat bez zmian): rekord planu z poprawną linią `Spec:` ma `preImplement`: `required` (spec ma niepustą
   sekcję `Kontrakty`/`Contracts`, `Migracja`/`Migration` lub `Dane`/`Data`), `sections`, `run`, `report` (ścieżka raportu), `verdict` (najgorszy werdykt
-  z `pre-implement*.md`), `warning` (tekst albo `null`). `null` w polu oznacza brak poprawnej linii `Spec:` albo nieczytelny spec. Liczy się tylko linia `Spec:` z nagłówka planu (przed
+  z `pre-implement*.md`, bez raportów zastąpionych linią `Zastępuje:`/`Supersedes:` nowszego raportu), `warning` (tekst albo `null`). `null` w polu oznacza brak poprawnej linii `Spec:` albo nieczytelny spec. Liczy się tylko linia `Spec:` z nagłówka planu (przed
   pierwszym `## `), także w `readiness` i `spec snapshot`; dwie takie linie w nagłówku = brak powiązania. `warning` jest tylko
   ostrzeżeniem dla planów `draft`, `approved` i `in_progress`; nie blokuje zatwierdzeń.
 - `plan approve` i `spec approve` (JSON): pole `warnings` (lista, może być pusta) z tym samym tekstem ostrzeżenia. Status

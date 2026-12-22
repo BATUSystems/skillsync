@@ -150,6 +150,9 @@ _PRE_EMPTY_BODY = re.compile(r'(?:(?:nie[ \t]+dotyczy|not[ \t]+applicable)(?:[ \
 _PRE_VERDICT = re.compile(r'^[*_`]*' + tokens.token_alternation('verdict')
                           + r'[*_` \t]*(?P<word>READY|NEEDS_CHANGES|BLOCKED)[*_`. \t]*$')
 PRE_REPORT_GLOB = 'pre-implement*.md'
+_PRE_SUPERSEDES = re.compile(r'^[*_`]*' + tokens.token_alternation('supersedes') + r'[*_` \t]*(?P<name>[^\s*_`](?:[^\s]*[^\s*_`])?)[*_` \t]*$')
+_PRE_REPORT_NAME = re.compile(r'pre-implement[^/\\\s]*\.md')
+PRE_HEADER_LINES = 20   # the line `Zastępuje:` is looked for among the first non-empty lines of a report only
 MAX_PRE_REPORT_BYTES = 256 * 1024
 
 
@@ -194,8 +197,9 @@ def _natural_key(name):
     return [int(part) if part.isdigit() else part for part in re.split(r'(\d+)', name)]
 
 
-def _pre_implement_reports(root, run_id):
-    """[(name, verdict)] of valid `pre-implement*.md` files directly in `.skillsync/runs/<run-id>/` (no symlinks), by name."""
+def _pre_implement_rows(root, run_id):
+    """[(name, verdict, targets)] of valid `pre-implement*.md` files directly in `.skillsync/runs/<run-id>/` (no symlinks), by name.
+    `targets` are the names after `Zastępuje:`/`Supersedes:` among the first non-empty lines of the report (a name that cannot be a report is dropped)."""
     base = Path(root) / '.skillsync'
     directory = base / 'runs' / run_id
     try:
@@ -207,11 +211,43 @@ def _pre_implement_reports(root, run_id):
     rows = []
     for path in names:
         text = _read_text_safe(path, MAX_PRE_REPORT_BYTES)
-        first = next((line.strip() for line in file_lines(text or '') if line.strip()), '')
-        match = _PRE_VERDICT.match(first)
-        if match:
-            rows.append((path.name, match.group('word')))
+        lines = [line.strip() for line in file_lines(text or '') if line.strip()][:PRE_HEADER_LINES]
+        match = _PRE_VERDICT.match(lines[0]) if lines else None
+        if not match:
+            continue
+        targets = []
+        for line in lines[1:]:
+            found = _PRE_SUPERSEDES.match(line)
+            name = found.group('name') if found else None
+            if name and _PRE_REPORT_NAME.fullmatch(name) and '..' not in name and name not in targets:
+                targets.append(name)
+        rows.append((path.name, match.group('word'), targets))
     return rows
+
+
+def _pre_implement_reports(root, run_id):
+    """[(name, verdict)] of the valid reports (see `_pre_implement_rows`), superseded ones included. The state reads `_pre_implement_rows`; this form is kept for the tests of the verdict line."""
+    return [(name, verdict) for name, verdict, _ in _pre_implement_rows(root, run_id)]
+
+
+def unsuperseded_reports(rows):
+    """The rows `(name, verdict, targets)` that still count: a report named by `Zastępuje:` of another one does not. Pure (no I/O).
+    A target that is not among the rows and a report that names itself are ignored; so is every edge of a cycle (A names B and B names A, also a longer
+    one): all reports of a cycle count as if there were no lines (fail-safe). A chain (A names B, B names C) leaves A only."""
+    names = {name for name, _, _ in rows}
+    edges = {name: [target for target in targets if target in names and target != name] for name, _, targets in rows}
+
+    reach = {}   # the reports a report leads to, one walk per report (not one per edge)
+    for start in edges:
+        seen, stack = set(), list(edges[start])
+        while stack:
+            node = stack.pop()
+            if node not in seen:
+                seen.add(node)
+                stack.extend(edges[node])
+        reach[start] = seen
+    replaced = {target for name, targets in edges.items() for target in targets if name not in reach[target]}   # an edge in a cycle: the target leads back
+    return [row for row in rows if row[0] not in replaced]
 
 
 def pre_implement_state(root, spec_rel, plan_text, status, lang='en'):
@@ -226,7 +262,7 @@ def pre_implement_state(root, spec_rel, plan_text, status, lang='en'):
     required = bool(sections)
     run_match = tokens.RUN_LINE.search(plan_text) if plan_text else None
     run = run_match.group(1) if run_match and _RUN_ID.fullmatch(run_match.group(1)) else None
-    reports = _pre_implement_reports(root, run) if run else []
+    reports = unsuperseded_reports(_pre_implement_rows(root, run)) if run else []
     worst = max(reports, key=lambda item: (PRE_IMPLEMENT_VERDICTS.index(item[1]), _natural_key(item[0]))) if reports else None
     report = f'.skillsync/runs/{run}/{worst[0]}' if worst else None
     verdict = worst[1] if worst else None

@@ -29,8 +29,19 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `sk-` followed by `-` or `_`, such as a language code, is no longer a shape; the minimum after a prefix is 8 characters, so `feedback send` also refuses
   shorter tokens and ones with `_` or `-` inside than before).
 
+### Added
+
+- **`pre-implement` report line `Zastępuje:` / `Supersedes:` (CORE-2110-PREIMPL-SUPERSEDE).** A `pre-implement*.md` report may name an older report of the same run
+  (`Supersedes: pre-implement.md`, among the first 20 non-empty lines, after `Verdict:`; one name per line, several lines allowed). A superseded report no
+  longer counts towards the worst verdict, so the warning after `NEEDS_CHANGES` or `BLOCKED` disappears after a repeated gate and a new report, without
+  deleting the history. Ignored: a name outside `pre-implement*.md` or with `/`, `\`, `..`, a target without a valid verdict, a symlink, a report that
+  names itself, and every edge of a cycle; a chain leaves the first report only; a superseding report with `NEEDS_CHANGES`/`BLOCKED` still warns.
+  Without the line nothing changes; the fields of `status --json` `preImplement` are the same.
+
 ### Changed
 
+- **The warning of the `pre-implement` verdict says how to clear it (PL and EN):** a new gate and a new report with the line `Supersedes: name-of-the-old-report`.
+  The skill `pre-implement` (PL and EN) and `docs/workflow-details.md` §8 describe the step.
 - **Status page, the tab "Testy": a run that ended `BLOCKED` is "blocked", no longer "interrupted".** The attempt reader and the `tests` data of the page
   give the new state `blocked` (PL "zablokowany", EN "blocked") when the recorded end is `BLOCKED`: the run ended without a trustworthy result
   (the command did not run, hit its timeout or was stopped by a signal, or exited 0 without a positive test count or with failures in its output),
