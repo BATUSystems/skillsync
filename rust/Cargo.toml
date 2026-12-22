@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 license = "MIT"
-description = "Optional native module of skillsync (empty scaffold, not used by the product)."
+description = "Optional native module of skillsync (prototype of the line sieve, not used by the product)."
 
 [lib]
 name = "skillsync_native"
@@ -12,3 +12,4 @@ crate-type = ["cdylib"]
 
 [dependencies]
 pyo3 = { version = "=0.30.1", features = ["abi3-py311"] }
+aho-corasick = "=1.1.5"

@@ -37,9 +37,9 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from layers_helpers import home_env  # noqa: E402
 from test_skillsync_dashboard_server import ProjectCase  # noqa: E402
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
-from skillsync_workflow import dashboard_ports as ports  # noqa: E402
-from skillsync_workflow import dashboard_token as dt  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
+from skillsync_workflow.dashboard import ports  # noqa: E402
+from skillsync_workflow.dashboard import token as dt  # noqa: E402
 from skillsync_workflow import dashboard_worktrees as dw  # noqa: E402
 from skillsync_workflow import i18n  # noqa: E402
 from skillsync_workflow import prototype_server as proto_server  # noqa: E402

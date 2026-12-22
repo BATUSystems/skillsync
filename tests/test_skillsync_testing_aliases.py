@@ -1,8 +1,10 @@
-"""The old names of the modules that moved to a subpackage (`skillsync_workflow.test_run`, `skillsync_workflow.leakguard` and the others) and
-the guard that keeps the repository off them.
+"""The old names of the modules that moved to a subpackage (`skillsync_workflow.test_run`, `skillsync_workflow.leakguard`,
+`skillsync_workflow.dashboard_http` and the others) and the guard that keeps the repository off them.
 
-The modules live in `skillsync_workflow.testing` (old names for 2.6.x and 2.7.x) and in `skillsync_workflow.security` (old names for 2.8.x
-and 2.9.x); an old name gives the SAME module object (`skillsync_workflow/__init__.py`). Every identity case runs in a fresh interpreter, so that "old first" and "new first" are real orders.
+The modules live in `skillsync_workflow.testing` (old names for 2.6.x and 2.7.x), in `skillsync_workflow.security` (old names for 2.8.x
+to 2.10.x) and in `skillsync_workflow.dashboard` (old names for 2.11.x and 2.12.x, without the `dashboard_` prefix); an old name gives the
+SAME module object (`skillsync_workflow/__init__.py`). The former module `skillsync_workflow.dashboard` is the package now and has no old
+name: its code is `dashboard.core`, and an attribute of the package fails with that name. Every identity case runs in a fresh interpreter, so that "old first" and "new first" are real orders.
 The static tools (`merge_modules`, `import_graph`, the "not loaded" assertions) do not see the alias, so no other file of the product, the
 scripts or the tests may use an old name: this file is the one exception. `merge_modules` translates old names only in the widening by the map of loaded
 modules (rule `loads`); its table equals the one of the package.
@@ -33,8 +35,14 @@ PACKAGE = 'skillsync_workflow'
 MOVED_MODULES = ('test_run', 'test_gate', 'test_events', 'test_reports')
 MOVED_PACKAGE = 'test_adapters'
 SECURITY_MODULES = ('attribution', 'leakguard', 'winacl')
-OLD_TOPS = MOVED_MODULES + (MOVED_PACKAGE,) + SECURITY_MODULES
-MOVED_TO = {**{name: 'testing' for name in MOVED_MODULES + (MOVED_PACKAGE,)}, **{name: 'security' for name in SECURITY_MODULES}}
+# the Cockpit (2.11.0): old name -> name in `dashboard`; the former module `dashboard` itself is `dashboard.core` and has no alias
+DASHBOARD_MODULES = {**{f'dashboard_{name}': name for name in ('agents', 'attach', 'detach', 'estimates', 'forecast', 'http', 'ports',
+                                                                'sessions', 'tests', 'token')},
+                     'identity': 'identity', 'servers': 'servers'}
+DASHBOARD_PARTS = ('core',) + tuple(DASHBOARD_MODULES.values())   # every module of the package
+OLD_TOPS = MOVED_MODULES + (MOVED_PACKAGE,) + SECURITY_MODULES + tuple(DASHBOARD_MODULES)
+MOVED_TO = {**{name: f'testing.{name}' for name in MOVED_MODULES + (MOVED_PACKAGE,)}, **{name: f'security.{name}' for name in SECURITY_MODULES},
+            **{old: f'dashboard.{new}' for old, new in DASHBOARD_MODULES.items()}}
 
 
 def old_names():
@@ -64,8 +72,8 @@ class Interpreter(unittest.TestCase):
         return root
 
 
-def identity_code(name, old_first, subpackage='testing'):
-    old, new = f'{PACKAGE}.{name}', f'{PACKAGE}.{subpackage}.{name}'
+def identity_code(name, old_first, subpackage='testing', new_name=None):
+    old, new = f'{PACKAGE}.{name}', f'{PACKAGE}.{subpackage}.{new_name or name}'
     order = (old, new) if old_first else (new, old)
     return (f'import importlib, sys\n'
             f'first = importlib.import_module({order[0]!r})\n'
@@ -267,17 +275,126 @@ class SameSecurityModule(Interpreter):
                       'assert loaded == ["skillsync_workflow.security"], loaded\n')
 
 
+class SameDashboardModule(Interpreter):
+    """The Cockpit (2.11.0): `dashboard_http` is `dashboard.http` and so on; the module `dashboard` became the package of that name, so its
+    code is `dashboard.core` and the package forwards nothing (a forward would silently move the target of a `mock.patch`)."""
+
+    def test_every_old_name_gives_the_module_of_the_new_name_in_both_orders(self):
+        for old, new in DASHBOARD_MODULES.items():
+            for old_first in (True, False):
+                with self.subTest(name=old, old_first=old_first):
+                    self.run_code(identity_code(old, old_first, 'dashboard', new), flags=('-W', 'error::DeprecationWarning'))
+
+    def test_every_module_of_the_package_has_its_old_name_and_no_other(self):
+        found = sorted(path.stem for path in (ROOT / PACKAGE / 'dashboard').glob('*.py') if path.stem != '__init__')
+        self.assertEqual(found, sorted(DASHBOARD_PARTS))
+        self.assertEqual({old: new for old, new in skillsync_workflow._MOVED_TO.items() if new.startswith('dashboard.')},
+                         {old: f'dashboard.{new}' for old, new in DASHBOARD_MODULES.items()})
+
+    def test_the_from_form_and_a_patch_through_the_old_name(self):
+        self.run_code('from unittest import mock\n'
+                      'from skillsync_workflow import dashboard_http, dashboard_ports, identity, servers\n'
+                      'from skillsync_workflow.dashboard import http, ports\n'
+                      'import skillsync_workflow.dashboard.identity as new_identity, skillsync_workflow.dashboard.servers as new_servers\n'
+                      'assert (dashboard_http, dashboard_ports, identity, servers) == (http, ports, new_identity, new_servers)\n'
+                      'with mock.patch("skillsync_workflow.dashboard_ports.port_taken", return_value="patched"):\n'
+                      '    assert ports.port_taken("127.0.0.1", 1) == "patched"\n'
+                      'assert ports.port_taken is not None and not isinstance(ports.port_taken, mock.Mock)\n',
+                      flags=('-W', 'error::DeprecationWarning'))
+
+    def test_relative_imports_of_the_old_names_raise_no_deprecation_warning(self):
+        root = self.copy_of_the_package({'skillsync_workflow/zz_caller.py': ('from . import dashboard_token, identity, servers\n'
+                                                                             'from .dashboard_http import Handler\n')})
+        self.run_code('import skillsync_workflow.zz_caller as caller\n'
+                      'from skillsync_workflow.dashboard import http, identity, servers, token\n'
+                      'assert (caller.dashboard_token, caller.identity, caller.servers) == (token, identity, servers)\n'
+                      'assert caller.Handler is http.Handler\n', root=root, flags=('-W', 'error::DeprecationWarning'))
+
+    def test_an_attribute_of_the_former_module_fails_with_the_new_name(self):
+        self.run_code('from skillsync_workflow import dashboard\n'
+                      'from skillsync_workflow.dashboard import core\n'
+                      'assert callable(core.build_status)\n'
+                      'for name in ("build_status", "register", "_secrets_mark"):\n'
+                      '    try:\n'
+                      '        getattr(dashboard, name)\n'
+                      '    except AttributeError as error:\n'
+                      '        assert "skillsync_workflow.dashboard.core" in str(error), error\n'
+                      '    else:\n'
+                      '        raise AssertionError(name)\n'
+                      'assert not hasattr(dashboard, "__wrapped__")\n')
+
+    def test_a_from_import_of_a_name_of_the_former_module_fails_without_the_new_name(self):
+        """Python turns the `AttributeError` of `__getattr__` into a plain `ImportError` for `from package import name`: the docs
+        (`upgrading.md`, CHANGELOG) name the new module, the error cannot. Pinned so that the docs stay true if Python changes this."""
+        self.run_code('for name in ("build_status", "register"):\n'
+                      '    try:\n'
+                      '        exec(f"from skillsync_workflow.dashboard import {name}")\n'
+                      '    except ImportError as error:\n'
+                      '        assert type(error) is ImportError, type(error)\n'
+                      '        assert f"cannot import name {name!r}" in str(error), error\n'
+                      '        assert "dashboard.core" not in str(error), error\n'
+                      '    else:\n'
+                      '        raise AssertionError(name)\n')
+
+    def test_a_patch_of_an_attribute_of_the_former_module_fails(self):
+        """A patch by the name of 2.10.x would have hit nothing before the move as now: it fails instead of patching the package."""
+        self.run_code('from unittest import mock\n'
+                      'try:\n'
+                      '    with mock.patch("skillsync_workflow.dashboard.build_status"):\n'
+                      '        pass\n'
+                      'except AttributeError:\n'
+                      '    pass\n'
+                      'else:\n'
+                      '    raise AssertionError("patched the package")\n')
+
+    def test_the_package_and_the_light_modules_load_no_core(self):
+        """`dashboard/__init__.py` stays empty: `servers`, `ports`, `token` and `identity` are loaded alone (`cli`, `prototype_server`)."""
+        self.run_code('import sys\nimport skillsync_workflow.dashboard\n'
+                      'loaded = sorted(name for name in sys.modules if name.startswith("skillsync_workflow."))\n'
+                      'assert loaded == ["skillsync_workflow.dashboard"], loaded\n')
+        for name in ('servers', 'ports', 'token', 'identity'):
+            with self.subTest(name=name):
+                self.run_code(f'import sys\nimport skillsync_workflow.dashboard.{name}\n'
+                              'assert "skillsync_workflow.dashboard.core" not in sys.modules\n'
+                              'assert "skillsync_workflow.dashboard.http" not in sys.modules\n')
+
+    def test_a_name_that_never_moved_stays_missing(self):
+        self.run_code('import importlib\n'
+                      'for name in ("dashboard_core", "dashboard_http.nosuch", "identity_x", "servers.nosuch", "dashboard.nosuch",\n'
+                      '             "dashboard_history_x"):\n'
+                      '    try:\n'
+                      '        importlib.import_module("skillsync_workflow." + name)\n'
+                      '    except ModuleNotFoundError:\n'
+                      '        continue\n'
+                      '    raise AssertionError(name)\n'
+                      'import skillsync_workflow as package\n'
+                      'finder = package._OldNames()\n'
+                      'assert finder.new_name("skillsync_workflow.dashboard_http") == "skillsync_workflow.dashboard.http"\n'
+                      'for name in ("dashboard", "dashboard_core", "dashboard_http.x", "dashboard_history", "identity.x"):\n'
+                      '    assert finder.new_name("skillsync_workflow." + name) is None, name\n')
+
+
 # ── The guard: no other file uses an old name ────────────────────────────────
 
 _NAMES = '|'.join(OLD_TOPS)
-IN_STRING = re.compile(rf'(?<![\w.-]){PACKAGE}\.(?:{_NAMES})(?![\w-])')
-FROM_IN_STRING = re.compile(rf'\bfrom[ \t]+{PACKAGE}[ \t]+import[ \t]*(?:\([^)]*?|[\w \t,]*?)(?<![\w.])(?:{_NAMES})(?!\w)')
+_PARTS = '|'.join(DASHBOARD_PARTS)
+# an old name, or an attribute of the former module `dashboard` (a name below the package that is none of its modules)
+IN_STRING = re.compile(rf'(?<![\w.-]){PACKAGE}\.(?:(?:{_NAMES})(?![\w-])|dashboard\.(?!(?:{_PARTS})(?![\w-]))\w)')
+# the former module as a whole: a string that is its name, or code in a string that imports it
+WHOLE_IN_STRING = re.compile(rf'^{PACKAGE}\.dashboard$|\bimport[ \t]+{PACKAGE}\.dashboard(?![\w.-])')
+FROM_IN_STRING = re.compile(rf'\bfrom[ \t]+{PACKAGE}[ \t]+import[ \t]*(?:\([^)]*?|[\w \t,]*?)(?<![\w.])(?:{_NAMES}|dashboard)(?!\w)')
 SCANNED = (PACKAGE, 'scripts', 'tests', 'tools', 'library', 'layers')
 
 
-def is_old(name):
+def is_old(name, whole=True):
+    """An old name of a moved module; for the package `dashboard`, its own name counts only as a module that is imported as a `whole`
+    (the former module), not as the package that a `from skillsync_workflow.dashboard import core` names."""
     parts = name.split('.')
-    return len(parts) > 1 and parts[0] == PACKAGE and parts[1] in OLD_TOPS
+    if len(parts) < 2 or parts[0] != PACKAGE:
+        return False
+    if parts[1] == 'dashboard':
+        return whole if len(parts) == 2 else parts[2] not in DASHBOARD_PARTS
+    return parts[1] in OLD_TOPS
 
 
 def old_uses(source, relative):
@@ -296,7 +413,7 @@ def old_uses(source, relative):
                   and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant)}
     found = []
     for node in ast.walk(tree):
-        names = []
+        names, parents = [], []   # `parents`: names of a package a statement imports from, not the module itself
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -306,9 +423,13 @@ def old_uses(source, relative):
                     continue
                 above = package.split('.')
                 base = '.'.join(above[:len(above) - (node.level - 1)] + ([node.module] if node.module else []))
-            names = [base] + [f'{base}.{alias.name}' for alias in node.names]
+            parents = [base]
+            names = [f'{base}.{alias.name}' for alias in node.names]
         elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == PACKAGE:
-            names = [f'{PACKAGE}.{node.attr}']
+            parents = [f'{PACKAGE}.{node.attr}']
+        elif (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Attribute) and node.value.attr == 'dashboard'
+              and isinstance(node.value.value, ast.Name) and node.value.value.id == PACKAGE):
+            names = [f'{PACKAGE}.dashboard.{node.attr}']
         elif isinstance(node, ast.Call) and import_graph.call_kind(node, loaders):
             written = import_graph.dynamic_name(node, import_graph.call_kind(node, loaders), dunders)
             names = [written] if written else []
@@ -316,9 +437,10 @@ def old_uses(source, relative):
             written = import_graph.written_text(node, dunders)
             names = [written] if written else []
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
-            if IN_STRING.search(node.value) or FROM_IN_STRING.search(node.value):
+            if IN_STRING.search(node.value) or WHOLE_IN_STRING.search(node.value) or FROM_IN_STRING.search(node.value):
                 found.append((node.lineno, node.value[:120]))
         found += [(node.lineno, name) for name in names if is_old(name)]
+        found += [(node.lineno, name) for name in parents if is_old(name, whole=False)]
     return sorted(set(found))
 
 
@@ -331,7 +453,7 @@ def missing_imports(source, relative):
     package = module if parts[-1] == '__init__' else module.rpartition('.')[0]
     dunders = {'__name__': module, '__package__': package, 'PACKAGE': PACKAGE}
     loaders = import_graph.loader_names(tree)
-    subpackages = tuple(f'{PACKAGE}.{name}' for name in sorted(set(MOVED_TO.values())))
+    subpackages = tuple(f'{PACKAGE}.{name}' for name in sorted({new.partition('.')[0] for new in MOVED_TO.values()}))
 
     def exists(name):
         path = ROOT.joinpath(*name.split('.'))
@@ -428,6 +550,26 @@ class NoOldNameInTheRepository(unittest.TestCase):
             'security: relative from below': (f'{PACKAGE}/testing/x.py', 'from ..leakguard import hook_block\n'),
             'security: name in a string': ('tests/x.py', 'self.assertNotIn("skillsync_workflow.leakguard", loaded)\n'),
             'security: the helper of the server': (f'{PACKAGE}/x.py', "import importlib\nimportlib.import_module('.winacl', __package__)\n"),
+            'cockpit: import': ('tests/x.py', 'import skillsync_workflow.dashboard_http\n'),
+            'cockpit: from module': ('tests/x.py', 'from skillsync_workflow.dashboard_ports import port_taken\n'),
+            'cockpit: from the package': ('tests/x.py', 'from skillsync_workflow import quality, identity\n'),
+            'cockpit: relative': (f'{PACKAGE}/x.py', 'def use():\n    from . import servers\n'),
+            'cockpit: relative from below': (f'{PACKAGE}/dashboard/x.py', 'from ..dashboard_token import url_command\n'),
+            'cockpit: name in a string': ('tests/x.py', "from unittest import mock\nmock.patch('skillsync_workflow.dashboard_token.write_state')\n"),
+            'cockpit: name of a call': (f'{PACKAGE}/x.py', "from importlib import import_module\nimport_module('.identity', __package__)\n"),
+            'former module: from the package': ('tests/x.py', 'from skillsync_workflow import dashboard\n'),
+            'former module: from the package with others': ('tests/x.py', 'from skillsync_workflow import status, dashboard as engine\n'),
+            'former module: import': ('tests/x.py', 'import skillsync_workflow.dashboard as engine\n'),
+            'former module: from module': ('scripts/x.py', 'from skillsync_workflow.dashboard import build_status\n'),
+            'former module: relative': (f'{PACKAGE}/x.py', 'def use():\n    from . import dashboard\n'),
+            'former module: relative from below': (f'{PACKAGE}/dashboard/x.py', 'from .. import dashboard\n'),
+            'former module: relative attribute': (f'{PACKAGE}/x.py', 'from .dashboard import build_status\n'),
+            'former module: attribute': ('tests/x.py', 'import skillsync_workflow.dashboard.core\nskillsync_workflow.dashboard.build_status()\n'),
+            'former module: patch string': ('tests/x.py', "from unittest import mock\nmock.patch('skillsync_workflow.dashboard.build_status')\n"),
+            'former module: its name': ('tests/x.py', "import sys\nassert 'skillsync_workflow.dashboard' not in sys.modules\n"),
+            'former module: code in a string': ('tests/x.py', "CODE = 'import skillsync_workflow.dashboard; print(1)'\n"),
+            'former module: from in a string': ('tests/x.py', "CODE = 'from skillsync_workflow import status, dashboard'\n"),
+            'former module: name of a call': (f'{PACKAGE}/x.py', "from importlib import import_module\nimport_module('.dashboard', __package__)\n"),
         }
         for form, (relative, source) in forms.items():
             with self.subTest(form=form):
@@ -441,6 +583,26 @@ class NoOldNameInTheRepository(unittest.TestCase):
                   "PATHS = ('skillsync_workflow/testing/test_run.py', 'test_run', 'tests/test_skillsync_test_run.py', 'skillsync_workflow.test_run_x')\n")
         self.assertEqual(old_uses(source, 'tests/x.py'), [])
         self.assertEqual(old_uses('from . import test_events\nfrom .test_adapters import tap\n', f'{PACKAGE}/testing/x.py'), [])
+
+    def test_the_guard_lets_the_new_names_of_the_cockpit_through(self):
+        source = ('"""Reads `skillsync_workflow.dashboard_http` and `skillsync_workflow.dashboard`."""\n'
+                  '# skillsync_workflow.identity\n'
+                  'import sys\n'
+                  'from unittest import mock\n'
+                  'from skillsync_workflow.dashboard import core as dashboard, http as dashboard_http, identity, servers\n'
+                  'from skillsync_workflow.dashboard.core import build_status\n'
+                  'from skillsync_workflow import dashboard_history, dashboard_listen, dashboard_worktrees\n'
+                  'import skillsync_workflow.dashboard.token\n'
+                  'skillsync_workflow.dashboard.core.build_status\n'
+                  "mock.patch('skillsync_workflow.dashboard.core.build_status')\n"
+                  "assert 'skillsync_workflow.dashboard.core' not in sys.modules\n"
+                  "ERROR = \"module 'skillsync_workflow.dashboard' has no attribute\"\n"
+                  "PATHS = ('skillsync_workflow/dashboard/http.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow.dashboard_history')\n")
+        self.assertEqual(old_uses(source, 'tests/x.py'), [])
+        inside = ('from . import core as engine, ports, servers\nfrom .core import build_status\nfrom .. import dashboard_history, status\n'
+                  'from ..dashboard import identity\n')
+        self.assertEqual(old_uses(inside, f'{PACKAGE}/dashboard/x.py'), [])
+        self.assertEqual(old_uses('def use():\n    from .dashboard import core, identity\n', f'{PACKAGE}/quality.py'), [])
 
 
 if __name__ == '__main__':

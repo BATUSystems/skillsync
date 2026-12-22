@@ -21,8 +21,8 @@ from tests.test_skillsync_feedback_dashboard import DashboardCase
 from tests.test_skillsync_dashboard_ports import request as raw_request, two_ports
 from tests.test_skillsync_dashboard_server import SESSION_PW, SessionKit, session_request, split_post
 from tests.test_skillsync_workflow import CLI
-from skillsync_workflow import dashboard_http as srv
-from skillsync_workflow import dashboard_ports as ports
+from skillsync_workflow.dashboard import http as srv
+from skillsync_workflow.dashboard import ports
 from skillsync_workflow import feedback
 from skillsync_workflow import i18n
 from skillsync_workflow import prototype_server as proto_server
@@ -388,7 +388,7 @@ class MessagesAndLogTest(RouteCase):
             self.assertNotEqual(i18n.t('pl', srv.Board.FEEDBACK_TEXT_KEYS[code]), i18n.t('en', srv.Board.FEEDBACK_TEXT_KEYS[code]))
 
     def test_the_catalogue_files_carry_the_keys(self):
-        base = os.path.join(os.path.dirname(srv.__file__), 'data', 'i18n')
+        base = str(i18n.CATALOG_DIR)   # the catalogue the product reads (`dashboard.http` is one level below the package since 2.11.0)
         for lang in ('pl', 'en'):
             with open(os.path.join(base, f'{lang}.json'), encoding='utf-8') as handle:
                 catalogue = json.load(handle)

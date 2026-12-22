@@ -232,7 +232,7 @@
   "srv.stage.reviewN": "Review ×{n}",
   "srv.status.noPre": "no pre-implement: the spec has sections {sections}, and .skillsync/runs/{run}/ has no pre-implement*.md with a \"Verdict: READY|NEEDS_CHANGES|BLOCKED\" line",
   "srv.status.noPreNoRun": "no pre-implement: the spec has sections {sections}, and the plan has no valid \"Run:\" line (it is not known where to look for the report)",
-  "srv.status.preVerdict": "pre-implement: verdict {verdict} ({report}); resolve the findings before \"GO implement\"",
+  "srv.status.preVerdict": "pre-implement: verdict {verdict} ({report}); resolve the findings before \"GO implement\"; a new gate and a new report with the line \"Supersedes: name-of-the-old-report\" clear this warning",
   "srv.tip.codeReviews": "code-review*/final-review* reports in the run directory",
   "srv.tip.noPlan": "no plan",
   "srv.tip.noSpec": "no spec",
@@ -1259,5 +1259,11 @@
   "ui.session.ownerNever": "never",
   "ui.session.ownerResume": "Sign in as the owner",
   "ui.session.ownerResumeFailed": "Signing in as the owner failed. Try again or sign in with the password.",
-  "ui.session.ownerSafari": "Safari does not open skillsync.localhost: there you sign in with the password."
+  "ui.session.ownerSafari": "Safari does not open skillsync.localhost: there you sign in with the password.",
+  "ui.session.certChip": "certificate",
+  "ui.session.certLoggedOut": "Session ended. The browser may still present the team certificate, so opening the page again or the button beside this note signs you in anew; to prevent that, clear the certificate choice in the browser.",
+  "ui.session.certNote": "This is a connection with a team certificate: link, frame, session handover and prototype actions are off on it. Consents (GO, CP, READY) come only from a certificate session with the approver role.",
+  "ui.session.certOff": "Prototypes are off on this connection: link, frame, session handover and prototype actions.",
+  "ui.session.certSignIn": "Sign in with the certificate",
+  "ui.session.certSignInFailed": "Signing in with the certificate failed. Reload the page and try again."
 }

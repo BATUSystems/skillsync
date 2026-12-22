@@ -15,11 +15,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
-from . import dashboard, doc_open
+from . import doc_open, plan_docs
 from . import protocol_tokens as tokens
 from . import status as status_core
-from .common import WriteRefused, append_line, cut_whole, redact
-from .prototype_server import FileLock, LockTimeout, LockUnavailable
+from .common import WriteRefused, append_line, cut_whole, decode_text, redact
+from .doctext import read_inside
+from .locks import FileLock, LockTimeout, LockUnavailable
 
 ACTIONS = ('archive', 'unarchive', 'abandon')
 LOCK_NAME = status_core.PLAN_STATUS_LOCK
@@ -114,8 +115,11 @@ def change_status(root, rel, action, sha, tab, via=None, by=None, guard=None) ->
 def _locked_change(root, rel, action, sha, tab, via, by, guard):
     try:
         path = status_core._doc_file(root, rel, 'plans')
-        raw = path.read_bytes()
-        mtime = path.stat().st_mtime
+        with doc_open.open_doc(root, path) as doc:   # the file that is read is the file that was opened: no link put in place after `_doc_file` is read
+            raw = doc.read(status_core.MAX_PLAN_BYTES + 1)
+            mtime = doc.info.st_mtime
+        if len(raw) > status_core.MAX_PLAN_BYTES:
+            raise ValueError('plan over the limit')
     except (OSError, ValueError, UnicodeDecodeError):
         raise HistoryError(404, 'planGone') from None
     if not isinstance(sha, str) or status_core.git_blob_sha(raw) != sha:
@@ -187,8 +191,8 @@ def _git_stamp(root: Path, paths) -> tuple:
     common = git
     try:
         if git.is_file():   # a worktree: `gitdir: <path>`, its common directory in `commondir`
-            git = Path(git.parent, git.read_text(encoding='utf-8').partition(':')[2].strip())
-            common = Path(git, (git / 'commondir').read_text(encoding='utf-8').strip())
+            git = Path(os.path.normpath(Path(git.parent, decode_text(read_inside(git.parent, git, 4096)).partition(':')[2].strip())))   # no link on the way (`doc_open`); `..` of a relative `gitdir:` is folded (`doc_open` refuses it)
+            common = Path(git, decode_text(read_inside(git, git / 'commondir', 4096)).strip())
     except (OSError, ValueError):
         pass
     watched = (git / 'HEAD', git / 'index', git / 'logs' / 'HEAD', common / 'packed-refs', common / 'worktrees')
@@ -211,7 +215,7 @@ def _change_times(root: Path, paths) -> status_core.PlanChangeTimes:
 
 def _record(path: Path, mark: bytes | None = None, root: Path | None = None):
     """(sha, status, title, mtime, candidate, restore) pliku planu albo None; z pamięcią podręczną o kluczu list dokumentów strony
-    (ścieżka, `dashboard._doc_stamp`, sekrety środowiska `mark`); plik zapisany przed chwilą jest czytany przy każdym wywołaniu.
+    (ścieżka, `plan_docs._doc_stamp`, sekrety środowiska `mark`); plik zapisany przed chwilą jest czytany przy każdym wywołaniu.
     `candidate`: wynik `status.abandon_candidate` (część definicji czytana z treści); `restore`: status po `unarchive` planu `archived`.
     Z `root` plik jest otwierany przez `doc_open` (bez podążania za linkiem; stat i bajty z jednego otwarcia, uchwyt zamykany także przy trafieniu
     w pamięć podręczną); bez `root` jak dawniej, po ścieżce."""
@@ -223,8 +227,8 @@ def _record(path: Path, mark: bytes | None = None, root: Path | None = None):
         else:
             doc = doc_open.open_doc(root, path)
             info = doc.info
-        mark = dashboard._secrets_mark() if mark is None else mark
-        key, stamp = str(path), (dashboard._doc_stamp(info), mark)
+        mark = plan_docs._secrets_mark() if mark is None else mark
+        key, stamp = str(path), (plan_docs._doc_stamp(info), mark)
         hit = _cache.get(key)
         if hit is not None and hit[0] == stamp:
             return hit[1]
@@ -246,7 +250,7 @@ def _record(path: Path, mark: bytes | None = None, root: Path | None = None):
     value = (status_core.git_blob_sha(raw), state, title, info.st_mtime, status_core.abandon_candidate(text), restore)
     if len(_cache) >= _CACHE_LIMIT:
         _cache.clear()
-    _cache[key] = (dashboard._kept_stamp(stamp, read_at, info, mark), value)
+    _cache[key] = (plan_docs._kept_stamp(stamp, read_at, info, mark), value)
     return value
 
 
@@ -288,7 +292,7 @@ def collect(tabs: list[TabRoot], now: float | None = None) -> dict:
     rows: dict[tuple, dict] = {}
     order: list[tuple] = []
     cut: list = []
-    mark = dashboard._secrets_mark()
+    mark = plan_docs._secrets_mark()
     for tab in tabs:
         for path, sha, state, title, mtime, abandoned, restore in _plans_of(tab, now, cut, mark):
             rel = path.relative_to(tab.root).as_posix()

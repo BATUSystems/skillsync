@@ -47,11 +47,11 @@ Object.assign(doc, { getElementById: (id) => byId[id] || null, addEventListener:
 const storage = Object.assign({}, sc.storage);
 const localStorage = { getItem: (k) => (Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null), setItem: (k, v) => { storage[k] = String(v); },
   removeItem: (k) => { delete storage[k]; }, key: (i) => Object.keys(storage)[i] ?? null, get length() { return Object.keys(storage).length; } };
-const location = { hash: sc.hash || '', pathname: '/', search: sc.search || '', protocol: 'http:', hostname: '127.0.0.1', assigned: [], assign(u) { this.assigned.push(u); } };
+const location = { hash: sc.hash || '', pathname: '/', search: sc.search || '', protocol: sc.protocol || 'http:', hostname: '127.0.0.1', assigned: [], assign(u) { this.assigned.push(u); } };
 const history = { replaceState: (a, b, url) => { const u = new URL(url, 'http://x'); location.pathname = u.pathname; location.search = u.search; location.hash = u.hash; }, pushState: (a, b, url) => history.replaceState(a, b, url) };
 let cookie = sc.cookie || '';
 const requests = [];
-const stubs = {};
+const stubs = Object.assign({}, sc.stubs);
 function request(url, opts) {
   opts = opts || {};
   const method = opts.method || 'GET';
@@ -59,7 +59,7 @@ function request(url, opts) {
   const sent = Object.assign({}, opts.headers || {});
   const entry = { method, url, headers: sent, body: opts.body ? JSON.parse(opts.body) : null, status: 0, answer: null };
   requests.push(entry);
-  if (stubs[path]) { const s = stubs[path]; entry.status = s.status; return Promise.resolve({ ok: false, status: s.status, json: () => Promise.resolve(s.body) }); }
+  if (stubs[path]) { const s = stubs[path]; entry.status = s.status; return Promise.resolve({ ok: s.ok === true, status: s.status, json: () => Promise.resolve(s.body) }); }
   const headers = Object.assign({ Host: '127.0.0.1:' + sc.port }, sent);
   if (cookie) headers.Cookie = cookie;
   if (method !== 'GET' && method !== 'HEAD') { headers.Origin = 'http://127.0.0.1:' + sc.port; headers['Sec-Fetch-Site'] = 'same-origin'; headers['Content-Length'] = Buffer.byteLength(opts.body || ''); }
@@ -105,7 +105,8 @@ function snapshot() {
     gates: all('button[data-gate]').map((b) => ({ gate: b.getAttribute('data-gate'), state: b.getAttribute('data-state'), disabled: b.disabled })),
     dialog: dialog ? { name: dialog.getAttribute('data-dialog'), text: clean(dialog), rows, passwordFields: dialog.querySelectorAll('input[type="password"]').length,
       focused: doc.focused ? clean(doc.focused) : null } : null,
-    history: clean(byId.whistory), assigned: location.assigned.slice(), hash: location.hash, storage: Object.assign({}, storage) };
+    history: clean(byId.whistory), appHidden: byId.app.hidden === true, historyHidden: byId.whistory.hidden === true,
+    stop: clean(app.querySelector('[data-cert-stop]')), title: doc.title, assigned: location.assigned.slice(), hash: location.hash, storage: Object.assign({}, storage) };
 }
 (async () => {
   const out = { shots: {}, requests, failed: null };
@@ -124,7 +125,7 @@ function snapshot() {
     else if (op.op === 'write') { fs.writeFileSync(op.path, op.text); }
     else if (op.op === 'popstate') { history.replaceState(null, '', op.url); winListeners.popstate(); }
     else if (op.op === 'tick') { for (const [ms, f] of intervals.slice()) if (ms === op.ms) f(); }
-    else if (op.op === 'stub') { stubs[op.path] = { status: op.status_, body: op.body }; }
+    else if (op.op === 'stub') { stubs[op.path] = { status: op.status_, body: op.body, ok: op.ok === true }; }
     else if (op.op === 'unstub') { delete stubs[op.path]; }
     else if (op.op === 'logoutOutside') {   // the session ends elsewhere (another tab, idle): the page does not know yet
       const s = await request('/_api/v1/session');
@@ -475,6 +476,40 @@ class HistoryPageTests(PageCase):
         self.assertIn("wymaga zalogowania", out["shots"]["anon"]["history"])
         self.assertTrue(out["shots"]["anon"]["assigned"][0].startswith("/_login?next=%2F%3Ftab%3Dhistory"))
         self.assertEqual(self.rows_of_audit(), [])
+
+
+CERT_SESSION = {"user": {"login": "ola@example.test", "name": "Ola", "roles": ["approver"]}, "csrf": "c" * 16,
+                "server": {"identity": {"cert": True, "paired": False, "here": False}}}
+
+
+class StartOfThePageTests(PageCase):
+    def test_a_plain_server_behind_https_starts_as_any_other_page(self) -> None:
+        # the server decides (`identity.cert`), not the protocol: a proxy that speaks https in front of a server without the certificate mode
+        self.spec_waits_for_go_plan()
+        server = self.serve()
+        out = self.page(server, [wait("#sessionBar button[data-session=\"login\"]"), shot("start")], protocol="https:")
+        start = out["shots"]["start"]
+        self.assertIsNone(start["stop"], "no stop screen of the certificate mode")
+        self.assertFalse(start["appHidden"])
+        self.assertTrue(any(item["url"].startswith("/api/status") and item["status"] == 200 for item in out["requests"]), out["requests"])
+        self.assertEqual([item for item in out["requests"] if item["method"] != "GET"], [], "no sign-in with a certificate was tried")
+
+    def test_the_stop_screen_replaces_the_history_and_shows_no_history_data(self) -> None:
+        server = self.serve()
+        refusal = {"ok": False, "status": 403, "body": {"error": "Server says: not in the registry."}}
+        out = self.page(server, [wait("button[data-wt-tab=\"history\"]", root="wtabs"), click("button[data-wt-tab=\"history\"]", root="wtabs"),
+                                 wait(".wh-row", root="whistory"), shot("history"),
+                                 {"op": "stub", "path": "/_identity/cert-session", "status_": 403, "body": refusal["body"]},
+                                 {"op": "stub", "path": "/api/status", "status_": 401, "body": {"code": "cert_required", "error": "no certificate"}},
+                                 {"op": "tick", "ms": 5000}, wait("[data-cert-stop]"), shot("stopped")],
+                        fakeTab=FAKE_TAB, stubs={"/_api/v1/session": {"ok": True, "status": 200, "body": CERT_SESSION}})
+        self.assertTrue(out["shots"]["history"]["history"], "the History was shown")
+        self.assertTrue(out["shots"]["history"]["appHidden"])
+        stopped = out["shots"]["stopped"]
+        self.assertIn("Server says: not in the registry.", stopped["stop"])
+        self.assertFalse(stopped["appHidden"], "the stop screen is visible")
+        self.assertTrue(stopped["historyHidden"])
+        self.assertEqual(stopped["history"], "", "no data of the History stays in the page")
 
 
 # ------------------------------------------------------------------------------------------------------- the windows, the renderer alone (no server)

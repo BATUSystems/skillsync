@@ -22,6 +22,7 @@ from .delivery_mode import delivery_info
 from . import boundary, oserrors
 from . import i18n
 from . import plan_format
+from .plan_text import STATUS_TEXT_MAX, _STATUS, _STATUS_WINDOW_READ, _status_fields, status_word  # noqa: F401 (moved in M3; the readers of this module use these names)
 from . import protocol_tokens as tokens
 from . import plan_closure
 from .layers import add_layer_argument
@@ -35,17 +36,6 @@ SPEC_STATUSES = ('draft', 'approved', 'implemented', 'superseded')
 MAX_PLANS = 200
 MAX_DOCS = 200
 MAX_PLAN_BYTES = 512 * 1024
-# Tolerates older plan styles: `**Status:** done`, `Status: **done**`, `Status: `done``, `- Status:`, `> Status:`,
-# YAML front matter `status: done`. Group 1 = raw value line (for statusText), group 2 = first word.
-_STATUS = re.compile(r'^(?:[-*>][ \t]+)?(?:\*\*|__)?status(?:\*\*|__)?[ \t]*:[ \t]*(?:(?:\*\*|__)[ \t]*)?'   # one run of spaces, never two side by side
-                     r'(?P<raw>[`*_]*(?P<word>in[ \t_-]+progress\b|[A-Za-z_]+)[^\n]*)', re.MULTILINE | re.IGNORECASE)
-STATUS_TEXT_MAX = 80
-
-
-def status_word(match):
-    """The status word of a `_STATUS` match, lower case, as the plan statuses spell it: `in progress` and `in-progress` are `in_progress`."""
-    return re.sub(r'[ \t-]+', '_', match.group('word').lower())
-_STATUS_WINDOW_READ = 8192   # characters masked before the 4000-character window of `_status_fields` is cut (a secret on the cut is whole in this span)
 _TITLE = re.compile(r'^#\s+(\S(?:.*\S)?|[^\n])', re.MULTILINE)   # linear; a title of spaces only stays one space
 _STEP = re.compile(r'^\s*-\s\[([ xX])\]\s+\S', re.MULTILINE)
 # A checkbox line of the `## Progress` section of an `approved` plan (`finished_work`): every list marker, also in a quote; matched per line.
@@ -116,16 +106,6 @@ def _message(error, limit):
     return ' '.join(redact(oserrors.describe(error, paths=True)).split())[:limit]
 
 
-def _status_fields(text, allowed, mask=redact):
-    """Return (status, statusText) from the first status line; a word outside `allowed` gives `unknown`. `mask`: `redact`, or the same
-    masking with the secrets of the environment read once (a caller with many texts)."""
-    window = mask(text[:_STATUS_WINDOW_READ])[:4000]   # masked BEFORE the window is cut and before the markers are stripped (a secret that holds `*` or a backtick)
-    match = _STATUS.search(window)
-    status = status_word(match) if match else 'unknown'
-    status_text = re.sub(r'[`*]', '', match.group('raw')).strip()[:STATUS_TEXT_MAX] if match else None
-    return status if status in allowed else 'unknown', mask(status_text) if status_text else None
-
-
 def unknown_status_warning(text):
     """A warning (English text) when the plan has a `Status:` line whose word is not a plan status, else None. The word is read as written
     (`Status: w toku` is `unknown`, not a silent `w`); a plan without a `Status:` line is not warned about here (`unknown` stays as it is)."""
@@ -170,6 +150,9 @@ _PRE_EMPTY_BODY = re.compile(r'(?:(?:nie[ \t]+dotyczy|not[ \t]+applicable)(?:[ \
 _PRE_VERDICT = re.compile(r'^[*_`]*' + tokens.token_alternation('verdict')
                           + r'[*_` \t]*(?P<word>READY|NEEDS_CHANGES|BLOCKED)[*_`. \t]*$')
 PRE_REPORT_GLOB = 'pre-implement*.md'
+_PRE_SUPERSEDES = re.compile(r'^[*_`]*' + tokens.token_alternation('supersedes') + r'[*_` \t]*(?P<name>[^\s*_`](?:[^\s]*[^\s*_`])?)[*_` \t]*$')
+_PRE_REPORT_NAME = re.compile(r'pre-implement[^/\\\s]*\.md')
+PRE_HEADER_LINES = 20   # the line `Zastępuje:` is looked for among the first non-empty lines of a report only
 MAX_PRE_REPORT_BYTES = 256 * 1024
 
 
@@ -214,8 +197,9 @@ def _natural_key(name):
     return [int(part) if part.isdigit() else part for part in re.split(r'(\d+)', name)]
 
 
-def _pre_implement_reports(root, run_id):
-    """[(name, verdict)] of valid `pre-implement*.md` files directly in `.skillsync/runs/<run-id>/` (no symlinks), by name."""
+def _pre_implement_rows(root, run_id):
+    """[(name, verdict, targets)] of valid `pre-implement*.md` files directly in `.skillsync/runs/<run-id>/` (no symlinks), by name.
+    `targets` are the names after `Zastępuje:`/`Supersedes:` among the first non-empty lines of the report (a name that cannot be a report is dropped)."""
     base = Path(root) / '.skillsync'
     directory = base / 'runs' / run_id
     try:
@@ -227,11 +211,43 @@ def _pre_implement_reports(root, run_id):
     rows = []
     for path in names:
         text = _read_text_safe(path, MAX_PRE_REPORT_BYTES)
-        first = next((line.strip() for line in file_lines(text or '') if line.strip()), '')
-        match = _PRE_VERDICT.match(first)
-        if match:
-            rows.append((path.name, match.group('word')))
+        lines = [line.strip() for line in file_lines(text or '') if line.strip()][:PRE_HEADER_LINES]
+        match = _PRE_VERDICT.match(lines[0]) if lines else None
+        if not match:
+            continue
+        targets = []
+        for line in lines[1:]:
+            found = _PRE_SUPERSEDES.match(line)
+            name = found.group('name') if found else None
+            if name and _PRE_REPORT_NAME.fullmatch(name) and '..' not in name and name not in targets:
+                targets.append(name)
+        rows.append((path.name, match.group('word'), targets))
     return rows
+
+
+def _pre_implement_reports(root, run_id):
+    """[(name, verdict)] of the valid reports (see `_pre_implement_rows`), superseded ones included. The state reads `_pre_implement_rows`; this form is kept for the tests of the verdict line."""
+    return [(name, verdict) for name, verdict, _ in _pre_implement_rows(root, run_id)]
+
+
+def unsuperseded_reports(rows):
+    """The rows `(name, verdict, targets)` that still count: a report named by `Zastępuje:` of another one does not. Pure (no I/O).
+    A target that is not among the rows and a report that names itself are ignored; so is every edge of a cycle (A names B and B names A, also a longer
+    one): all reports of a cycle count as if there were no lines (fail-safe). A chain (A names B, B names C) leaves A only."""
+    names = {name for name, _, _ in rows}
+    edges = {name: [target for target in targets if target in names and target != name] for name, _, targets in rows}
+
+    reach = {}   # the reports a report leads to, one walk per report (not one per edge)
+    for start in edges:
+        seen, stack = set(), list(edges[start])
+        while stack:
+            node = stack.pop()
+            if node not in seen:
+                seen.add(node)
+                stack.extend(edges[node])
+        reach[start] = seen
+    replaced = {target for name, targets in edges.items() for target in targets if name not in reach[target]}   # an edge in a cycle: the target leads back
+    return [row for row in rows if row[0] not in replaced]
 
 
 def pre_implement_state(root, spec_rel, plan_text, status, lang='en'):
@@ -246,7 +262,7 @@ def pre_implement_state(root, spec_rel, plan_text, status, lang='en'):
     required = bool(sections)
     run_match = tokens.RUN_LINE.search(plan_text) if plan_text else None
     run = run_match.group(1) if run_match and _RUN_ID.fullmatch(run_match.group(1)) else None
-    reports = _pre_implement_reports(root, run) if run else []
+    reports = unsuperseded_reports(_pre_implement_rows(root, run)) if run else []
     worst = max(reports, key=lambda item: (PRE_IMPLEMENT_VERDICTS.index(item[1]), _natural_key(item[0]))) if reports else None
     report = f'.skillsync/runs/{run}/{worst[0]}' if worst else None
     verdict = worst[1] if worst else None
@@ -697,8 +713,8 @@ def _settle_review_gaps(root, rows):
     current = None
     if pending:
         try:
-            from . import dashboard
-            chosen = dashboard.choose_plan(dashboard.list_plans(Path(root)))
+            from . import plan_docs
+            chosen = plan_docs.choose_plan(plan_docs.list_plans(Path(root)))
             current = chosen['path'] if chosen else None
         except Exception:   # noqa: BLE001 - an optional remark never breaks `status`
             current = None
@@ -1683,7 +1699,7 @@ def plan_state_for_run(root, run_id):
 
 def _head_sha(root):
     """HEAD of the project repository read from `.git` (no git process); ValueError without a readable HEAD."""
-    from .dashboard import read_git  # lazy: dashboard imports this module
+    from .gitread import read_git   # on use: only `approve` without --sha reads HEAD
     head = read_git(root).get('headFull')
     if not head or not _APPROVAL_SHA.match(head):
         raise ValueError('No --sha and no readable HEAD of a git repository in the project')
@@ -1744,7 +1760,7 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
     `role` / `session` (optional, audit only; CORE-2000-UNIFIED): the role the consent was given in (`approver`) and the short digest of the session of the page (never a token),
     stored as `role` and `session`; `by` is then the pseudonym of the account. The readers ignore them: they are a trail, not a check.
     `identity` (optional, audit only; CORE-NOPASS): how the identity of a session without a password was proven (`owner`: a browser paired
-    with this computer), stored as `identity`; absent for a session of a password or a login link.
+    with this computer; `cert`: a member of the team by a client certificate), stored as `identity`; absent for a session of a password or a login link.
     `before_write` (a callable, the server of the page): asked under the file lock right before the write; False = BLOCKED, `code: write_refused`.
     "GO implement" (CORE-2400-PLANNEW): under the lock the plan is read again (`file`, or without it the one plan whose `Przebieg:` is `run_id`: none or
     several = BLOCKED) and one that is not `approved`, `in_progress`, `done` or `archived` must meet F1-F6, otherwise BLOCKED (`code: plan_format`, `violations`),
@@ -1868,7 +1884,7 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
             'path': path.relative_to(root).as_posix()}
 
 
-APPROVAL_IDENTITIES = ('owner',)   # `identity` of an entry: the sources of a session without a password (`cert` comes with the team)
+APPROVAL_IDENTITIES = ('owner', 'cert')   # `identity` of an entry: the sources of a session without a password (`cert`: a certificate of the team)
 CLI_APPROVAL_SOURCES = ('cli', 'ide')  # `dashboard` is set only by the dashboard server, in its own process
 
 

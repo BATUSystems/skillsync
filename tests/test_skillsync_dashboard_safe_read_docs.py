@@ -1,6 +1,7 @@
 """CORE-2800-PLAN-READ, F3: `docs[]`, `checkpoints.md`, `readiness`, `/api/doc`, history and `light_waiting` read through `doc_open` (K2 for the rest of
 the keys, K3 for `_doc_content`, K7, K8, K12c for the history counter). The injection point is the same as in F2: after the path was resolved, before the
 file is opened."""
+import contextlib
 import json
 import os
 import sys
@@ -12,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-from skillsync_workflow import dashboard, dashboard_history, dashboard_http as srv, doc_open, status  # noqa: E402
+from skillsync_workflow import checkpoint_log, dashboard_history, doc_open, doctext, plan_docs, plan_text, status  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard, http as srv
 import test_skillsync_dashboard_server as kit  # noqa: E402
 import tmp_paths  # noqa: E402
 from test_skillsync_dashboard_safe_read import CANARY, LINKS, Case as Base  # noqa: E402
@@ -57,7 +59,7 @@ class DocsOfTheBrowser(Case):
             rows = real(root, resolve)
             self.link(self.plan)
             return rows
-        with mock.patch.object(dashboard, 'list_plans', listing):
+        with mock.patch.object(dashboard, 'list_plans', listing), mock.patch.object(plan_docs, 'list_plans', listing):
             report = self.status()
         self.assertNotIn(CANARY, self.everything(report))
 
@@ -130,7 +132,12 @@ class ReadFromTheHandle(Case):
                 if len(seen) == nth:
                     change()
             return real(target, *args, **kwargs)
-        return mock.patch.object(dashboard, 'read_masked', reading)
+        @contextlib.contextmanager
+        def patched():   # M3: `doctext` (the attribute `plan_fresh` reads) and `plan_docs` read their own names
+            with mock.patch.object(dashboard, 'read_masked', reading), mock.patch.object(doctext, 'read_masked', reading), \
+                    mock.patch.object(plan_docs, 'read_masked', reading):
+                yield
+        return patched()
 
     def reads_of_the_light_check(self, path, nth=1, limit=None):
         board = srv.Board(self.root, prototype_port=1)
@@ -138,8 +145,8 @@ class ReadFromTheHandle(Case):
         seen = []
         real_header, real_log = dashboard.parse_header, dashboard.parse_checkpoints
         with self.before_read(path, lambda: self.link(path), nth, limit), \
-                mock.patch.object(dashboard, 'parse_header', lambda text: (seen.append(text), real_header(text))[1]), \
-                mock.patch.object(dashboard, 'parse_checkpoints', lambda text: (seen.append(text), real_log(text))[1]):
+                mock.patch.object(dashboard, 'parse_header', lambda text: (seen.append(text), real_header(text))[1]), mock.patch.object(plan_docs, 'parse_header', lambda text: (seen.append(text), real_header(text))[1]), mock.patch.object(plan_text, 'parse_header', lambda text: (seen.append(text), real_header(text))[1]), \
+                mock.patch.object(dashboard, 'parse_checkpoints', lambda text: (seen.append(text), real_log(text))[1]), mock.patch.object(checkpoint_log, 'parse_checkpoints', lambda text: (seen.append(text), real_log(text))[1]):
             board.light_waiting(None)
         self.assertTrue(self.fired, 'control: the change ran')
         return seen
@@ -225,7 +232,12 @@ class WaitingWithoutTheStatus(Case):
         def parse(text):
             seen.append(text)
             return real(text)
-        return seen, mock.patch.object(dashboard, 'parse_header', parse)
+        @contextlib.contextmanager
+        def patched():   # M3: `plan_text` (the attribute `plan_fresh` reads) and `plan_docs` read their own names
+            with mock.patch.object(dashboard, 'parse_header', parse), mock.patch.object(plan_docs, 'parse_header', parse), \
+                    mock.patch.object(plan_text, 'parse_header', parse):
+                yield
+        return seen, patched()
 
     @LINKS
     def test_a_plan_swapped_for_a_link_is_not_read_by_light_waiting(self):
@@ -237,7 +249,7 @@ class WaitingWithoutTheStatus(Case):
             self.link(self.plan)
             return rows
         seen, parse = self.texts_parsed()
-        with mock.patch.object(dashboard, 'list_plans', listing), parse:
+        with mock.patch.object(dashboard, 'list_plans', listing), mock.patch.object(plan_docs, 'list_plans', listing), parse:
             board.light_waiting(None)
         self.assertFalse(any(CANARY in text for text in seen))
 
@@ -249,7 +261,7 @@ class WaitingWithoutTheStatus(Case):
             rows = real(root, resolve)
             self.delete(self.plan)
             return rows
-        with mock.patch.object(dashboard, 'list_plans', listing):
+        with mock.patch.object(dashboard, 'list_plans', listing), mock.patch.object(plan_docs, 'list_plans', listing):
             self.assertIn(board.light_waiting(None), (True, False))
 
     def test_a_plan_that_cannot_be_opened_is_not_counted_in_the_history(self):
@@ -266,7 +278,7 @@ class WaitingWithoutTheStatus(Case):
             for path in (self.plan, self.root / 'docs' / 'plans' / '2025-11-01-szkic.md', finished):
                 path.unlink()
             return rows
-        with mock.patch.object(dashboard, 'list_plans', listing):
+        with mock.patch.object(dashboard, 'list_plans', listing), mock.patch.object(plan_docs, 'list_plans', listing):
             board.light_waiting(None)
         self.assertEqual((before, board.history_count), (1, 0))
 
@@ -281,7 +293,7 @@ class WaitingWithoutTheStatus(Case):
 
     def test_the_plans_that_came_back_are_the_ones_counted(self):
         board = self.board()
-        with mock.patch.object(dashboard, 'list_plans', wraps=dashboard.list_plans) as listing:
+        with mock.patch.object(dashboard, 'list_plans', wraps=dashboard.list_plans) as listing, mock.patch.object(plan_docs, 'list_plans', listing):
             board.light_waiting(None)
         self.assertEqual(listing.call_count, 1, 'light_waiting asks for the list once')
 

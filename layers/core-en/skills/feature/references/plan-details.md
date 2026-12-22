@@ -236,7 +236,7 @@ PR: #123 (link: https://example.com/pr/123)
   ticking the step or a line in the plan extinguishes nothing. `closure` and `acceptance` do not occur at once: first the closing (`in_progress` or `approved` with finished work, all `[x]`),
   then `acceptance` (`done`). Findings from the acceptance return as new plan steps, not as consent.
 - Phases are headings of level 3 or lower; a level-2 heading closes the `Progress` section.
-- The line `PR: #<n> (link: <url>)` starts a row (it is not a list item or a quote) and stands under `## Progress`; the optional `Ticket: <KEY> (link: <url>)` carries a Jira key, e.g. `ABC-123`.
+- The line `PR: #<n> (link: <url>)` starts a row (it is not a list item or a quote) and stands under `## Progress`; the optional `Ticket: <KEY> (link: <url>)` carries a Jira key, e.g. `ABC-123`; a plan from a backlog file has `Backlog: <KEY> (file: <path>)` instead ([ticket-intake](ticket-intake.md)).
 - A `draft` plan must have `## Progress` by the time of "GO implement" (rule F4); older `approved` and later plans without `Progress` are valid and need no migration; the optional run to a PR is described by [pr-run](../../pr-run/SKILL.md).
 
 ## Result: template

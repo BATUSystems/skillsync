@@ -13,7 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from skillsync_workflow import dashboard_token, servers  # noqa: E402
+from skillsync_workflow.dashboard import token as dashboard_token, servers  # noqa: E402
 
 SERVER_CMD = 'python -m skillsync_workflow dashboard serve --port 5100'
 PROTO_CMD = 'skillsync prototype serve --port 4100'

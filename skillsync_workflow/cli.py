@@ -18,7 +18,7 @@ import yaml
 from . import boundary, claude_manifest, filestate, guardhook, hooksync
 from .fsutil import ensure_utf8_streams, isabs, rmtree_force
 from .common import (CONDITIONAL_SKILL_ALIASES, append_missing_lines, checked_out_link, conditional_skill_alias, detect_eol, discover_excludes,
-                     file_lines, is_excluded)
+                     file_lines, is_excluded, redact_env_names)
 from .common import load_yaml as parse_yaml
 
 STATE_FILE = Path(".github") / ".skillsync-state.json"
@@ -114,8 +114,9 @@ def load_config(optional: bool = False) -> dict:
 def discover_manifests(config: dict) -> list[Path]:
     """Manifests under `discover_paths`, without projects equal to or under a `discover_exclude` path.
 
-    A bad `discover_exclude` is a `ValueError` with a fixed message (`main` prints it, exit 2)."""
+    A bad `discover_exclude` or a bad `redact.env` is a `ValueError` with a fixed message (`main` prints it, exit 2); `redact` itself never raises on the latter."""
     excludes = discover_excludes(config)
+    redact_env_names(config)   # the entry of the sync commands without a path checks `redact.env` as it checks `discover_exclude`
     manifests = []
     for root in config.get("discover_paths", []):
         root_path = Path(root).expanduser()
@@ -4952,18 +4953,48 @@ def cmd_skills_index(args) -> int:
 
 
 def cmd_identity_show(args) -> int:
-    from skillsync_workflow import identity
+    from skillsync_workflow.dashboard import identity
     return identity.cmd_show(args)
 
 
 def cmd_identity_unpair(args) -> int:
-    from skillsync_workflow import identity
+    from skillsync_workflow.dashboard import identity
     return identity.cmd_unpair(args)
 
 
 def cmd_identity_pair(args) -> int:
-    from skillsync_workflow import identity
+    from skillsync_workflow.dashboard import identity
     return identity.cmd_pair(args)
+
+
+def cmd_identity_ca_init(args) -> int:
+    from skillsync_workflow.dashboard import team
+    return team.cmd_ca_init(args)
+
+
+def cmd_identity_init(args) -> int:
+    from skillsync_workflow.dashboard import team
+    return team.cmd_init(args)
+
+
+def cmd_identity_sign(args) -> int:
+    from skillsync_workflow.dashboard import team
+    return team.cmd_sign(args)
+
+
+def cmd_identity_export(args) -> int:
+    from skillsync_workflow.dashboard import team
+    return team.cmd_export(args)
+
+
+def cmd_identity_server_cert(args) -> int:
+    from skillsync_workflow.dashboard import team
+    return team.cmd_server_cert(args)
+
+
+def cmd_identity_team(args) -> int:
+    from skillsync_workflow.dashboard import registry
+    return registry.cmd_team(args)
 
 
 class _TopParser(argparse.ArgumentParser):
@@ -5171,6 +5202,95 @@ def main() -> None:
     identity_pair_parser.add_argument("--port", type=int, default=None,
                                       help="The port of the status page to pair with (default: the default page port, else the lowest)")
     identity_pair_parser.set_defaults(func=cmd_identity_pair)
+    identity_ca_parser = identity_subparsers.add_parser(
+        "ca-init", help="Create the certificate authority (CA) of a team (terminal only)",
+        description="Create the team CA with openssl: an EC P-256 key encrypted with a password typed twice (it never appears in an "
+                    "argument), a self-signed certificate with CRITICAL name constraints (give at least one permitted name, address "
+                    "range or e-mail domain), valid 10 years by default. The default directory is team-ca beside the identity store "
+                    "(mode 700). An existing CA is never overwritten. Needs a terminal and the openssl command.")
+    identity_ca_parser.add_argument("--name", required=True, help="Common name of the CA")
+    identity_ca_parser.add_argument("--permitted-dns", action="append", default=[], metavar="DOMAIN",
+                                    help="Permitted DNS domain (repeatable); a domain covers its subdomains")
+    identity_ca_parser.add_argument("--permitted-ip", action="append", default=[], metavar="CIDR",
+                                    help="Permitted address range, e.g. 10.20.0.0/16 (repeatable)")
+    identity_ca_parser.add_argument("--permitted-email", action="append", default=[], metavar="DOMAIN",
+                                    help="Permitted e-mail domain (repeatable)")
+    identity_ca_parser.add_argument("--days", type=int, default=3650, help="Validity in days (default 3650)")
+    identity_ca_parser.add_argument("--dir", default=None, help="Directory of the CA (default: team-ca beside the identity store)")
+    identity_ca_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_ca_parser.set_defaults(func=cmd_identity_ca_init)
+    identity_init_parser = identity_subparsers.add_parser(
+        "init", help="Create the key of a team member and a certificate request",
+        description="Create an EC P-256 key (mode 600, in the identity directory, never overwritten) and a certificate request for "
+                    "the owner of the team CA. Prints the path of the request and the first 16 characters of the key fingerprint. "
+                    "Needs the openssl command.")
+    identity_init_parser.add_argument("--name", required=True, help="Name of the member (the common name of the certificate)")
+    identity_init_parser.add_argument("--email", default=None, help="E-mail address to put in the certificate")
+    identity_init_parser.add_argument("--dir", default=None, help="Directory of the key (default: the identity directory)")
+    identity_init_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_init_parser.set_defaults(func=cmd_identity_init)
+    identity_sign_parser = identity_subparsers.add_parser(
+        "sign", help="Sign the certificate request of a member with the team CA (terminal only)",
+        description="The owner of the team CA signs a request: client authentication only, not a CA, the name of the request, "
+                    "valid 365 days by default (825 at most). Extensions asked for in the request are ignored. Prints the SHA-256 "
+                    "digest of the certificate (the registry entry). Needs a terminal (the CA key password) and the openssl command.")
+    identity_sign_parser.add_argument("csr", help="The certificate request of the member")
+    identity_sign_parser.add_argument("--days", type=int, default=365, help="Validity in days (default 365, at most 825)")
+    identity_sign_parser.add_argument("--ca-dir", default=None, help="Directory of the CA (default: team-ca beside the identity store)")
+    identity_sign_parser.add_argument("--out", default=None, help="Certificate file to write (default: <name>.pem beside the request)")
+    identity_sign_parser.add_argument("--email", default=None, help="E-mail address for the certificate (default: the one in the request)")
+    identity_sign_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_sign_parser.set_defaults(func=cmd_identity_sign)
+    identity_export_parser = identity_subparsers.add_parser(
+        "export", help="Export the key and certificate of a member as a .p12 file (terminal only)",
+        description="Make a .p12 file with the member key, the certificate and the CA certificate, protected by a password typed twice "
+                    "(asked again only when the file is imported into a browser). The file is mode 600 and never overwritten. "
+                    "Needs a terminal and the openssl command.")
+    identity_export_parser.add_argument("--cert", default=None, help="Certificate of the member (default: the only .pem in the identity directory besides ca.pem)")
+    identity_export_parser.add_argument("--ca-cert", default=None, help="CA certificate (default: ca.pem in the identity directory)")
+    identity_export_parser.add_argument("--out", default=None, help="The .p12 file to write (default: beside the certificate)")
+    identity_export_parser.add_argument("--dir", default=None, help="Directory of the member key (default: the identity directory)")
+    identity_export_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_export_parser.set_defaults(func=cmd_identity_export)
+    identity_server_parser = identity_subparsers.add_parser(
+        "server-cert", help="Issue the TLS certificate of the Kokpit server with the team CA (terminal only)",
+        description="The owner of the team CA issues a certificate for the Kokpit server: a new EC P-256 key (mode 600, not encrypted, "
+                    "so the server starts without a person), server authentication only, not a CA, the given names and addresses in "
+                    "the subject alternative name, valid 365 days by default (825 at most). The result is checked under the CA "
+                    "(including its name constraints) before anything is written; a name outside them is refused and nothing is "
+                    "written. Writes server.pem (certificate, then the CA certificate) and server.key to the output directory "
+                    "(default: server beside the identity store); existing files are never overwritten. Needs a terminal (the CA key "
+                    "password) and the openssl command.")
+    identity_server_parser.add_argument("--host", action="append", default=[], metavar="NAME",
+                                        help="DNS name of the server (repeatable; `*.` allowed only as the first label)")
+    identity_server_parser.add_argument("--ip", action="append", default=[], metavar="ADDRESS", help="IP address of the server (repeatable)")
+    identity_server_parser.add_argument("--days", type=int, default=365, help="Validity in days (default 365, at most 825)")
+    identity_server_parser.add_argument("--ca-dir", default=None, help="Directory of the CA (default: team-ca beside the identity store)")
+    identity_server_parser.add_argument("--out-dir", default=None, help="Directory for server.pem and server.key (default: server beside the identity store)")
+    identity_server_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_server_parser.set_defaults(func=cmd_identity_server_cert)
+    identity_team_parser = identity_subparsers.add_parser(
+        "team", help="List the team registry of the organisation layer or check a certificate against it (read-only)",
+        description="The registry of the team is identity/team.yaml in the organisation layer. It counts only as committed in the layer "
+                    "repository (HEAD): a file that differs from the commit, a layer that is no git checkout or a damaged file gives no "
+                    "members. `list` shows the members and the state of the registry (approved, dirty, missing, invalid, no-git); "
+                    "`check` tells whether a fingerprint (64 hex digits) or a certificate file (PEM) is in the approved registry. "
+                    "Members are added or removed by a commit of that file in the layer; nothing here writes it.")
+    identity_team_subparsers = identity_team_parser.add_subparsers(dest="team_command", required=True)
+    identity_team_list_parser = identity_team_subparsers.add_parser(
+        "list", help="Show the members and the state of the registry",
+        description="Show the members of the registry of the organisation layer and its state. Read-only.")
+    add_layer_flag(identity_team_list_parser)
+    identity_team_list_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_team_list_parser.set_defaults(func=cmd_identity_team)
+    identity_team_check_parser = identity_team_subparsers.add_parser(
+        "check", help="Tell whether a fingerprint or a certificate file is in the approved registry",
+        description="Exit 0 when the SHA-256 fingerprint (64 hex digits, any letter case) or the certificate file (PEM) is a member in the committed "
+                    "registry, 1 when it is not, 2 when the registry is not approved (dirty, missing, invalid, no git) or the input is bad.")
+    identity_team_check_parser.add_argument("subject", metavar="FINGERPRINT-OR-PEM", help="A SHA-256 fingerprint (64 hex digits) or a certificate file")
+    add_layer_flag(identity_team_check_parser)
+    identity_team_check_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_team_check_parser.set_defaults(func=cmd_identity_team)
 
     # One command needs only its own module: parse first, import later (the full tree is built for `--help`, `completion`
     # and unknown commands, where the help and the error text list every command).

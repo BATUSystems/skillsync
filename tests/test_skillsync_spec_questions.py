@@ -6,7 +6,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from skillsync_workflow import dashboard, spec_questions  # noqa: E402
+from skillsync_workflow import spec_questions  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 
 
 def spec(*lines, heading="## Pytania otwarte"):

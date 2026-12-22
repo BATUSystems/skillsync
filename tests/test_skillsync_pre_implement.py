@@ -353,7 +353,8 @@ class ReadinessLanguage(WorkflowFixture):
         return (descend(self.root, path)).read_text(encoding='utf-8')
 
     def test_written_in_the_language_of_the_machine_and_read_by_the_dashboard(self):
-        from skillsync_workflow import dashboard, quality
+        from skillsync_workflow import quality
+        from skillsync_workflow.dashboard import core as dashboard
         plan = self.write('plan.md', '# P\n')
         config = self.base / 'language.yaml'
         read = {}

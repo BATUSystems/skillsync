@@ -9,7 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
-from skillsync_workflow import dashboard, i18n, status  # noqa: E402
+from skillsync_workflow import i18n, status  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 from tests.test_skillsync_dashboard_i18n import ProjectCase  # noqa: E402
 
 

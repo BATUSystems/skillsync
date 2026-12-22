@@ -13,7 +13,10 @@
       "flags": [
         "ignorecase"
       ],
-      "regex": "[G]enerated (?:with|by) \\[?[C]laude"
+      "regex": "[G]enerated (?:with|by) \\[?[C]laude",
+      "prefilter": [
+        "generated "
+      ]
     },
     {
       "id": "attr-ai-tool-footer",
@@ -22,7 +25,10 @@
       "flags": [
         "ignorecase"
       ],
-      "regex": "[G]enerated (?:with|by) \\[?(?:[C]odex|[C]opilot|[C]ursor|[G]emini|[C]hat ?GPT|[W]indsurf|[D]evin)(?=\\]|\\)|\\s*[.!]?\\s*$|\\s*[<(])"
+      "regex": "[G]enerated (?:with|by) \\[?(?:[C]odex|[C]opilot|[C]ursor|[G]emini|[C]hat ?GPT|[W]indsurf|[D]evin)(?=\\]|\\)|\\s*[.!]?\\s*$|\\s*[<(])",
+      "prefilter": [
+        "generated "
+      ]
     },
     {
       "id": "attr-made-with",
@@ -31,7 +37,10 @@
       "flags": [
         "ignorecase"
       ],
-      "regex": "[M]ade with \\[?(?:[C]ursor|[C]laude|[C]opilot|[C]odex)(?=\\]|\\)|\\s*[.!]?\\s*$|\\s*[<(])"
+      "regex": "[M]ade with \\[?(?:[C]ursor|[C]laude|[C]opilot|[C]odex)(?=\\]|\\)|\\s*[.!]?\\s*$|\\s*[<(])",
+      "prefilter": [
+        "made with"
+      ]
     },
     {
       "id": "attr-tool-link",
@@ -40,7 +49,10 @@
       "flags": [
         "ignorecase"
       ],
-      "regex": "[c]laude\\.com/claude-code"
+      "regex": "[c]laude\\.com/claude-code",
+      "prefilter": [
+        "claude.com/claude"
+      ]
     },
     {
       "id": "attr-session-trailer",
@@ -49,7 +61,10 @@
       "flags": [
         "ignorecase"
       ],
-      "regex": "^[C]laude-[S]ession:\\s*\\S"
+      "regex": "^[C]laude-[S]ession:\\s*\\S",
+      "prefilter": [
+        "claude-session:"
+      ]
     },
     {
       "id": "attr-coauthor-name",
@@ -58,7 +73,10 @@
       "flags": [
         "ignorecase"
       ],
-      "regex": "^(?:[C]o-[A]uthored|[A]ssisted|[G]enerated)-[B]y:\\s*(?:[C]laude\\s+(?:[C]ode|[O]pus|[S]onnet|[H]aiku|[F]able|\\d)|[C]odex|[C]opilot|[C]ursor|[G]emini|[C]hat ?GPT|GPT|[W]indsurf|[A]ider|[O]penAI|[A]nthropic)\\b"
+      "regex": "^(?:[C]o-[A]uthored|[A]ssisted|[G]enerated)-[B]y:\\s*(?:[C]laude\\s+(?:[C]ode|[O]pus|[S]onnet|[H]aiku|[F]able|\\d)|[C]odex|[C]opilot|[C]ursor|[G]emini|[C]hat ?GPT|GPT|[W]indsurf|[A]ider|[O]penAI|[A]nthropic)\\b",
+      "prefilter": [
+        "-by:"
+      ]
     },
     {
       "id": "attr-coauthor-address",
@@ -67,7 +85,10 @@
       "flags": [
         "ignorecase"
       ],
-      "regex": "^(?:[C]o-[A]uthored|[A]ssisted|[G]enerated)-[B]y:.*<[^<>]*(?:@(?:[a]nthropic\\.com|[o]penai\\.com|[c]ursor\\.(?:com|sh))|[d]evin-ai-integration|(?:[c]laude|[c]opilot|[c]ursoragent|[c]odex|[g]emini|[a]ider)[^<>@]*@(?:users\\.)?noreply\\.github\\.com)[^<>]*>"
+      "regex": "^(?:[C]o-[A]uthored|[A]ssisted|[G]enerated)-[B]y:.*<[^<>]*(?:@(?:[a]nthropic\\.com|[o]penai\\.com|[c]ursor\\.(?:com|sh))|[d]evin-ai-integration|(?:[c]laude|[c]opilot|[c]ursoragent|[c]odex|[g]emini|[a]ider)[^<>@]*@(?:users\\.)?noreply\\.github\\.com)[^<>]*>",
+      "prefilter": [
+        "-by:"
+      ]
     }
   ]
 }
