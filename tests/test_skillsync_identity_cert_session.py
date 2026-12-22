@@ -13,7 +13,9 @@ import socket
 import subprocess
 import sys
 import threading
+import tempfile
 import time
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -585,7 +587,7 @@ class ApprovalByCertificate(PageCase):
         self.assertGreaterEqual(reads, 2, "the write path reads the registry again after the gate (the memo of the request is dropped)")
 
 
-class RecheckDropsTheMemoOfTheRequest(CertSessionCase):
+class RecheckDropsTheMemoOfTheRequest(unittest.TestCase):   # no openssl, no TLS: the same bytes of logic on every machine
     """`TlsHandler._consent_recheck` (review r3 F2) drops the memo of the registry read of the request before the checks of the base class."""
 
     def test_the_memo_is_gone_when_the_base_recheck_runs_and_its_answer_is_returned(self):
@@ -611,9 +613,18 @@ class RecheckDropsTheMemoOfTheRequest(CertSessionCase):
         self.assertEqual(len(calls), 1, "control: the memo works between the rechecks")
 
 
-class OwnerCookieOnTheLoopbackSocket(CertSessionCase):
+class OwnerCookieOnTheLoopbackSocket(unittest.TestCase):   # no openssl, no TLS: a stub of the handler and a real store of sessions
     """`Handler._identity_lookup` (context `local`, review r3 F1): only a session whose source is `owner` is the owner of this computer; the
     session of a certificate (its token is no secret from the member's own browser) must not ride on the `skillsync_id_<serverId>` cookie."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        directory = Path(self._tmp.name) / "identity"
+        directory.mkdir(mode=0o700)
+        self.store = ds.IdentitySessionStore(identity.IdentityStore(directory), "0123456789abcdef")
+        self.tabs = SimpleNamespace(server_id=self.store.server_id)
+        self.fingerprint = "ab" * 32   # the fingerprint of a certificate that this store knows only as 64 hex characters
 
     def stub(self, token, site="same-origin"):
         from email.message import Message
@@ -621,12 +632,12 @@ class OwnerCookieOnTheLoopbackSocket(CertSessionCase):
         headers["Cookie"] = f"{self.store.cookie_name}={token}"
         headers["Sec-Fetch-Site"] = site
         return SimpleNamespace(
-            headers=headers, tabs=self.board._tabs, _context=lambda: "local", _identity_possible=lambda: True, _identity_logged_out=lambda: False,
+            headers=headers, tabs=self.tabs, _context=lambda: "local", _identity_possible=lambda: True, _identity_logged_out=lambda: False,
             _identity_sessions=lambda: self.store, _cookie_values=lambda name: srv.Handler._cookie_values(handler_of(headers), name))
 
     def test_the_cookie_of_the_owner_is_honoured_and_a_certificate_session_in_it_is_not(self):
         owner = self.store.create("a" * 12, "owner")
-        cert = self.store.create(ds.CERT_PAIRING, "cert", fingerprint=der_fingerprint(base.PKI.member))
+        cert = self.store.create(ds.CERT_PAIRING, "cert", fingerprint=self.fingerprint)
         self.assertIsNotNone(self.store.lookup(cert.token), "the certificate session itself is alive in the store")
         with mock.patch.object(self.store, "pairing_alive", return_value=True):   # the pairing of the owner exists on this machine
             found = srv.Handler._identity_lookup(self.stub(owner.token))
