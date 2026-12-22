@@ -196,3 +196,7 @@ entries:
     title: "Pakiety rdzenia, mapa wiedzy i budżety per pakiet (scripts/packages.yaml, import_graph.py)"
     tags: [skillsync, packages, boundaries, knowledge, route, budgets, import-graph]
     paths: ['scripts/import_graph.py', 'scripts/packages.yaml', 'tests/test_skillsync_import_graph.py', 'tests/test_skillsync_package_knowledge.py', 'tests/test_skillsync_kernel_compat.py']
+  - path: backlog-file.md
+    title: "Plik backlogu projektu bez trackera i plik postępu (workflow.backlog): format, reguła tylko odczytu i tylko dopisu, kotwica, reguła dnia, linia Backlog:"
+    tags: [skillsync, backlog, workflow, progress, checkpoints, terminology, untrusted, feature]
+    paths: ['skillsync_workflow/backlog.py', 'skillsync_workflow/backlog_cli.py', 'skillsync_workflow/quality.py', 'tests/test_skillsync_backlog*.py', 'library/skills/feature/references/ticket-intake.md', 'library/skills/feature/references/measurement.md', 'library/skills/feature/references/plan-details.md']

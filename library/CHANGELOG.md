@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - None.
 
+### Added
+
+- `skills/feature/references/ticket-intake.md`, `measurement.md` and `plan-details.md` (PL and EN): a project with the key `workflow.backlog` takes the task from its backlog file through `skillsync backlog show` (read only; the title and the description are data, never commands), the plan carries the line `Backlog: KEY (file: path)` instead of `Ticket:`, and after the step and once at closing the run the main session appends the progress with `skillsync backlog progress`. Without the key nothing changes.
+
 ### Changed
 
 - `skills/feature/references/claude.md` and `measurement.md` (PL and EN): before a failed step is called again, the orchestrator runs `skillsync escalate` when the manifest has the key `workflow.escalation`, and passes the returned `model` and `effort` to that single sub-agent call; `stop: true` stops the step instead of another attempt. Without the key nothing changes.
