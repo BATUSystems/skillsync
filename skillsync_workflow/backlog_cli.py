@@ -149,12 +149,12 @@ def register(subparsers):
         description='Append rows `- YYYY-MM-DD HH:MM KEY [run-id#N] text` built from the done and waiting segments of '
                     '.skillsync/runs/<run-id>/checkpoints.md to the END of the progress file of `workflow.backlog`; nothing before it is '
                     'changed. Rows whose anchor run-id#N is already in the file are skipped (a row deleted by hand comes back). The key is '
-                    '--key or the Ticket: line of the plan of the run. The day comes from the date of the line, else from the day of the '
+                    '--key, else the line `Backlog: KEY (file: PATH)` of the plan of the run, else its Ticket: line. The day comes from the date of the line, else from the day of the '
                     'RUN= line or of the run id (plus one day when the time goes back); without any of them the call is BLOCKED. A missing '
                     'progress file is created; its directory is never created. Text is masked and a row has at most 400 characters.')
     progress.add_argument('path', nargs='?', default='.', help='Project directory (default: .)')
     progress.add_argument('--run', metavar='RUN_ID', required=True, help='Run id (the directory under .skillsync/runs)')
-    progress.add_argument('--key', metavar='KEY', help='Key of the item, e.g. APP-12 (default: Ticket: of the plan of the run)')
+    progress.add_argument('--key', metavar='KEY', help='Key of the item, e.g. APP-12 (default: the Backlog: or Ticket: line of the plan of the run)')
     progress.add_argument('--dry-run', action='store_true', help='Show the rows that would be appended; write nothing')
     progress.add_argument('--json', action='store_true', help='Print the result as indented JSON')
     progress.add_argument('--manifest', metavar='FILE', help='project manifest outside the repository; the project root stays <path>')

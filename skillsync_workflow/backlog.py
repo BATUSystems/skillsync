@@ -453,8 +453,14 @@ def _parent_ok(root, rel):
     return True
 
 
+# The line of a plan started from the backlog file (`ticket-intake`): `Backlog: KEY (file: PATH)`, the path may hold spaces. Not `Ticket:`:
+# a plan with `Ticket:` and no `PR:` waits for a pull request on the status page, and a backlog has no tracker and maybe no PR.
+PLAN_LINE_RE = re.compile(r'^Backlog:[ \t]*(\S+)[ \t]*\(file:[ \t]*([^\r\n]+?)\)[ \t]*$', re.MULTILINE)
+
+
 def resolve_key(root, run_id, key):
-    """`(key, source)`: the `--key` argument, or the `Ticket:` line of the plan whose `Przebieg:` names the run (the reader of `status`)."""
+    """`(key, source)`: the `--key` argument, else the `Backlog:` line of the plan whose `Przebieg:` names the run, else its `Ticket:` line
+    (the reader of `status`)."""
     if key is not None:
         if re.fullmatch(KEY_PATTERN, key) is None:
             raise BacklogError('KEY must look like APP-12 (capital letters or digits, a hyphen, digits)')
@@ -465,11 +471,12 @@ def resolve_key(root, run_id, key):
     found = test_gate.plan_for_run(root, run_id)
     if found is None:
         raise BacklogError('no --key and no plan in docs/plans names this run')
-    match = status._TICKET.search(mask_fenced(found[1]))
+    text = mask_fenced(found[1])
+    match = PLAN_LINE_RE.search(text) or status._TICKET.search(text)
     if match is None:
-        raise BacklogError('no --key and the plan of the run has no line `Ticket: KEY (link: URL)`')
+        raise BacklogError('no --key and the plan of the run has no line `Backlog: KEY (file: PATH)` or `Ticket: KEY (link: URL)`')
     if re.fullmatch(KEY_PATTERN, match.group(1)) is None:
-        raise BacklogError('the Ticket: key of the plan does not look like APP-12')
+        raise BacklogError('the key of the Backlog: or Ticket: line of the plan does not look like APP-12')
     return match.group(1), 'plan'
 
 

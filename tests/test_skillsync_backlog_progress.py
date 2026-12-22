@@ -200,6 +200,28 @@ class WriteTests(ProgressFixture):
         self.assertEqual((data['status'], data['key'], data['key_source']), ('PASS', 'APP-12', 'plan'))
         self.assertIn(' APP-12 [', data['added'][0])
 
+    def plan(self, *lines):
+        self.write('docs/plans/2026-12-19-demo.md', '\n'.join(['# Plan', '', 'Status: in_progress', f'Przebieg: {RUN}', *lines, '']))
+
+    def test_key_from_the_backlog_line_with_spaces_in_the_path(self):
+        self.plan('Backlog: APP-12 (file: docs/my backlog.md)')
+        data = self.progress()
+        self.assertEqual((data['status'], data['key'], data['key_source']), ('PASS', 'APP-12', 'plan'))
+
+    def test_backlog_line_wins_over_the_ticket_line(self):
+        self.plan('Ticket: OTHER-1 (link: https://example.test/OTHER-1)', 'Backlog: APP-12 (file: docs/backlog.md)')
+        self.assertEqual(self.progress('--dry-run')['key'], 'APP-12')
+
+    def test_backlog_line_in_a_code_block_does_not_count(self):
+        self.plan('```', 'Backlog: OTHER-1 (file: docs/x.md)', '```', 'Backlog: APP-12 (file: docs/backlog.md)')
+        self.assertEqual(self.progress('--dry-run')['key'], 'APP-12')
+
+    def test_bad_key_of_the_backlog_line_is_blocked(self):
+        self.plan('Backlog: app-12 (file: docs/backlog.md)')
+        data = self.progress(code=2)
+        self.assertIn('Backlog: or Ticket: line', data['reason'])
+        self.assertFalse(self.target().exists())
+
     def test_secret_is_masked_in_the_file(self):
         self.log(f'RUN=2026-12-19T09:00:00+01:00\n- 09:10 zrobione: token {SECRET} and more\n')
         self.progress('--key', 'APP-12')
@@ -250,11 +272,11 @@ class BlockedTests(ProgressFixture):
 
     def test_plan_without_ticket(self):
         self.write('docs/plans/2026-12-19-demo.md', f'# Plan\n\nStatus: in_progress\nPrzebieg: {RUN}\n')
-        self.blocked(expect='no line `Ticket: KEY (link: URL)`')
+        self.blocked(expect='no line `Backlog: KEY (file: PATH)` or `Ticket: KEY (link: URL)`')
 
     def test_ticket_line_without_link_names_the_expected_shape(self):
         self.write('docs/plans/2026-12-19-demo.md', f'# Plan\n\nStatus: in_progress\nPrzebieg: {RUN}\nTicket: APP-12\n')
-        self.blocked(expect='`Ticket: KEY (link: URL)`')
+        self.blocked(expect='`Backlog: KEY (file: PATH)` or `Ticket: KEY (link: URL)`')
 
     def test_bad_run_is_cleaned_in_the_result(self):
         data = self.blocked('--key', 'APP-12', run='x\u202ey\x1b', expect='--run')
@@ -303,6 +325,26 @@ class BlockedTests(ProgressFixture):
         self.target().write_bytes(b'x' * (backlog.FILE_LIMIT + 1))
         data = self.progress('--key', 'APP-12', code=2)
         self.assertIn('1 MiB', data['reason'])
+
+
+class PlanStatusTests(ProgressFixture):
+    """The `Backlog:` line of a plan (decision of 22.12 13:27): no `Ticket:`, so no false "waiting for the pull request"."""
+
+    def text(self, line):
+        return '\n'.join(['# Plan', '', 'Status: in_progress', f'Przebieg: {RUN}', line, '', '## Progress', '', '- [x] S1', '- [x] S2', ''])
+
+    def test_backlog_plan_with_all_steps_checked_waits_for_closure_not_a_pull_request(self):
+        from skillsync_workflow import status
+        self.assertEqual(status.plan_text_needs_human('in_progress', self.text('Backlog: APP-12 (file: docs/backlog.md)')), ['closure'])
+        self.assertEqual(status.plan_text_needs_human('in_progress', self.text('Ticket: APP-12 (link: https://example.test/APP-12)')),
+                         ['pull_request'])   # the contrast: the tracker line still waits for the PR
+
+    def test_doctor_does_not_ask_for_a_pr_line(self):
+        from skillsync_workflow import quality
+        self.write('docs/plans/2026-12-19-demo.md', self.text('Backlog: APP-12 (file: docs/backlog.md)'))
+        found = quality.plan_closure_findings(self.root)
+        self.assertTrue(any('still in_progress' in reason for _path, reason in found), found)
+        self.assertFalse(any('PR:' in reason or 'pull request' in reason for _path, reason in found), found)
 
 
 class HookTests(ProgressFixture):

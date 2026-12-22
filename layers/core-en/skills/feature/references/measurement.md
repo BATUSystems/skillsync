@@ -85,12 +85,24 @@ The record is written by the orchestrator, not in parallel, after every step res
 - Known numbers, increment in this record: `--denied <n>` (rejected actions), `--inherited <n>` (inherited failures).
 - Closing: a separate step `final` with the log of the final checks and `--status PASS --final`, on re-closing `final-2`. A repeated step is a problem, and a record after `--final` reopens the run. Without closing the run has the class `incomplete`.
 - A step that ends `NOT_RUN` or `BLOCKED` stays so: do not change it to `PASS`. The run stays `incomplete`; give the reason in the "Result".
+- A project with `workflow.backlog`: after the step record with `--note` also `backlog progress` (below, “Backlog progress file”).
 - Do not put secrets or session content in `--step`, `--cause-key` or the evidence name: these fields go into the report.
 
 Recording only `PASS` gives a false "clean": the tool does not detect a failure without a record.
 A checkpoint that cannot be made (no CLI or manifest): `NOT_RUN` in the "Result" with a reason; in dispatch `REPORT BLOCKED`.
 
 Project without `.github/.skillsync.yaml` in the working directory: `checkpoint` and `test-run` accept `--manifest <file>`, while `dashboard metrics` does not have this option and ends with `BLOCKED`. Record the estimates in the "Result" as `NOT_RUN` with a reason then, and add the deviation to `checkpoints.md` (`checkpoint --note` with a step record).
+
+## Backlog progress file (`workflow.backlog`)
+
+A project with `workflow.backlog` (a task list in a file, no tracker) has a progress report in a separate file (`workflow.backlog.progress`,
+by default `<file without .md>.progress.md`). After the step record with `--note` and once at the closing of the run (after `final`) the main
+session calls `skillsync backlog progress <project> --run <run-id>` (the key from the `Backlog:` line of the plan, else `Ticket:`, or `--key <KEY>`; `--dry-run`
+shows the rows without writing). The command appends rows `- YYYY-MM-DD HH:MM <KEY> [<run-id>#<n>] <text>` from the `done:` and `waiting:`
+segments (without `in progress:` and `eta:`, with secrets masked) at the end of the file and changes no earlier row. The anchor `<run-id>#<n>`
+(the line number in `checkpoints.md`) skips rows already there; a row removed by hand comes back. Exit codes: 0 `PASS` or `NOT_RUN` (nothing
+new), 2 `BLOCKED` (nothing written: report the reason, do not work around it). Commit the progress file with the step, by an explicit path.
+Do not call the command from a sub-agent or a hook, and not at all without `workflow.backlog`.
 
 ## Self-improvement loop (at closing, mandatory)
 
