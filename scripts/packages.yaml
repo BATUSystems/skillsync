@@ -29,6 +29,7 @@ packages:
       - i18n
       - lazymod
       - limits
+      - linesieve         # the optional native line sieve of the leak scanner; imports only the standard library (lazily `skillsync_native`)
       - locks             # file locks and `retry_transient`; `prototype_server` carries a generated copy for its standalone form
       - machine_config
       - netaddr           # addresses of this machine (bounded name lookup); moved from `dashboard_ports` and `dashboard_http` in M3

@@ -3,6 +3,7 @@
 # Tylko część ogólna i publiczna. Jawne tożsamości żyją wyłącznie w lokalnych plikach
 # `identity.yaml`. Wzorce śladów zapisane klasami znaków, żeby plik nie zawierał
 # dosłownego śladu. Plik jest wyłączony ze skanu treści po dokładnej ścieżce i walidacji.
+# `prefilter` (tylko w tym pliku): litery małe ASCII, z których co najmniej jeden jest w KAŻDYM dopasowaniu reguły (sito linii `linesieve`).
 # Format (schema 1): regex w składni Pythona `re`, bez flag inline, dopasowywany do
 # każdej linii osobno; `allow` wyłącza trafienie tylko, gdy mieści się ono w całości
 # w dopasowaniu `allow` (ta sama linia, plik, powierzchnia).
@@ -12,32 +13,40 @@ patterns:
     category: d27
     regex: '(?<![A-Za-z0-9])[o]pen[ _-]?[m]ercato(?![A-Za-z0-9])'
     flags: [ignorecase]
+    prefilter: ['ercato']
   - id: d27-skill-names
     category: d27
     regex: '(?<![A-Za-z0-9])[o]m-(mockup|spec|auto|brainstorm|pre-implement|code-review|troubleshooter|integration|judge|evolve|create-skill|setup|app-spec|pipeline|review)[\w-]*'
     flags: [ignorecase]
+    prefilter: ['om-']
   - id: d27-person
     category: d27
     regex: '(?<![A-Za-z0-9])[c]ezar(a|ze|owi|em|u)?(?![A-Za-z0-9])'
     flags: [ignorecase]
+    prefilter: ['ceza']
   - id: d27-icons-a
     category: d27
     regex: '(?<![A-Za-z0-9])[l]ucide(?![A-Za-z0-9])'
     flags: [ignorecase]
+    prefilter: ['ucide']
   - id: d27-icons-b
     category: d27
     regex: '(?<![A-Za-z0-9])[f]eather(?![A-Za-z0-9])'
     flags: [ignorecase]
+    prefilter: ['feathe']
   - id: home-linux
     category: owner-path
     regex: '/home/[\w<>-]+(?:\.[\w<>-]+)*'
+    prefilter: ['/home/']
   - id: home-windows
     category: owner-path
     regex: '\b[a-z]:(?:\\{1,2}|/)users(?:\\{1,2}|/)[\w<>-]*(?:\.[\w<>-]+)*'
     flags: [ignorecase]
+    prefilter: ['users']
   - id: email
     category: email
     regex: '(?<![\w.+-])(?!git@)[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}\b'
+    prefilter: ['@']
 allow:
   - id: home-placeholders
     regex: '/home/(?:user|<user>|runner)(?![\w<>-])'

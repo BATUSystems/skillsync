@@ -36,9 +36,10 @@ Instalacja deweloperska: `uv tool install -e .`. Jeśli `~/.local/bin/skillsync`
 
 ## Moduł natywny (`rust/`)
 
-`rust/` to osobny pakiet `skillsync-native` z modułem `skillsync_native` (PyO3, abi3 od Pythona 3.11). Moduł jest pusty: sprawdza
-tor budowania przed przeniesieniem pierwszych funkcji do Rusta. Pakiet `skillsync` go nie importuje, nie zależy od niego
-i nie zabiera go do sdist ani koła; do pracy nad generatorem i do testów Rust nie jest potrzebny.
+`rust/` to osobny pakiet `skillsync-native` z modułem `skillsync_native` (PyO3, abi3 od Pythona 3.11). Moduł ma jedną funkcję,
+`sieve(text, spec)` (sito linii skanera wycieków, opis niżej), i stałą `ABI_VERSION`. Pakiet `skillsync` nie zależy od modułu,
+nie zabiera go do sdist ani koła i nie instaluje go; do pracy nad generatorem i do testów Rust nie jest potrzebny, a bez modułu
+skaner daje ten sam wynik, tylko wolniej.
 
 Narzędzia (instalacje w katalogu użytkownika):
 
@@ -66,8 +67,45 @@ Na Windows ten sam blok jest przeznaczony dla Git Bash (niesprawdzone lokalnie),
 zamiast `bin/` w venv i katalogami venv pod `$TEMP` zamiast `/tmp`. `rust/target/` i `rust/dist/` są ignorowane przez git.
 
 Reguły: `Cargo.lock` jest śledzony, a build idzie z `--locked`; zmiana wersji PyO3, maturina lub toolchaina to jawny commit
-(`tests/test_skillsync_native_scaffold.py` trzyma wartości). Gdy produkt zacznie używać modułu, import musi mieć zapasową
-implementację w Pythonie i test różnicowy obu; wtedy zmienia się też kontrola braku importu w tym teście.
+(`tests/test_skillsync_native_scaffold.py` trzyma wartości). Każde użycie modułu w produkcie ma zapasową implementację w Pythonie
+i test różnicowy obu; moduł importuje się tylko leniwie, w jednym miejscu (`skillsync_workflow/linesieve.py`).
+
+### Sito linii skanera wycieków
+
+`skillsync_workflow/linesieve.py` łączy skaner (`security/leakguard.py`) z modułem. Sito dostaje tekst i listę literałów (ASCII, bez
+rozróżniania wielkości liter) i zwraca numery linii, które mogą zawierać trafienie; o trafieniu nadal decyduje `re` na każdej takiej
+linii. Sito niczego więc nie rozstrzyga, tylko pomija linie bez żadnego literału: skan daje ten sam wynik z modułem i bez niego.
+
+- Literały: wbudowane reguły (`leakguard-patterns.yaml`, `attribution-patterns.json`) mają pole `prefilter`: literał, który jest podciągiem
+  każdego trafienia reguły. Literały tożsamości (`TermMatcher.sieve_literals`) wyprowadza kod. Sito działa na sumie literałów wszystkich
+  reguł; reguła bez `prefilter` (wzorzec projektu albo celu, pole jest czytane tylko z plików generatora) wyłącza sito dla całego skanu.
+- Linia z jakimkolwiek znakiem spoza ASCII zawsze przechodzi dalej (sito nie składa wielkości liter Unicode). Odpowiedź modułu jest
+  sprawdzana przed użyciem (wersja `ABI_VERSION`, zakres i porządek numerów); skan samych commitów sita nie buduje.
+- `SKILLSYNC_NATIVE`: puste albo brak (auto) = sito, gdy moduł jest zainstalowany i pasuje, a każda awaria cicho wraca do pełnego
+  skanu; `0` = bez sita; `1` = moduł wymagany: brak, zła wersja, wyjątek albo odpowiedź niepoprawna to `BLOCKED` (nie ciche
+  wycofanie); inna wartość to też `BLOCKED`. `1` obowiązuje tylko tam, gdzie sito da się zbudować.
+- Moduł instaluje się do tego samego środowiska co `skillsync` (`pip install` koła z `rust/dist/`, patrz wyżej); `skillsync` go nie
+  instaluje ani nie aktualizuje.
+
+### CI modułu (workflow `rust-wheel`)
+
+Workflow buduje, nic nie publikuje i nie jest wymaganą kontrolą. Działa w pull requestach i po pushu do `main` przy zmianie
+`paths`: `rust/**`, samego workflow, `skillsync_workflow/linesieve.py`, `skillsync_workflow/security/**`, obu plików wzorców i testów
+sita (`tests/test_skillsync_native_sieve.py`, `tests/test_skillsync_linesieve*.py`); tagi `v*` uruchamiają go zawsze, bo GitHub nie
+liczy filtrów ścieżek dla tagów. Joby:
+
+- `wheel (<system>)`: format i lint (`cargo fmt --check`, `cargo clippy -D warnings`), `cargo test`, koło (`maturin build`),
+  instalacja w czystym venv i `import skillsync_native`; koło jest artefaktem `rust-wheel-<system>`;
+- `differential (<system>, Python <wersja>)`: to samo koło obok produktu, testy sita z `SKILLSYNC_NATIVE=1` (`test_skillsync_native_sieve`,
+  `test_skillsync_linesieve`, `test_skillsync_linesieve_native`), trzy systemy i Python 3.11 oraz 3.13; **zero pominiętych testów**
+  jest warunkiem zaliczenia (kontrola w osobnej linii kroku, a `tests/test_skillsync_native_scaffold.py` pilnuje, żeby nie zniknęła);
+- `checksums (<system>)`: sumy SHA256 kół (z LF, jeden plik na system, artefakt `rust-wheel-sha256-<system>`), do dołączenia do wydania
+  przez właściciela; sumy są bez podpisu, więc dowodzą tylko, że pobrane koło jest tym z CI.
+
+Koło nie trafia do wydania samo; załączenie go i sum to osobny krok właściciela.
+
+Po zmianie wzorców wbudowanych kopia skryptu hooka w projekcie jest nieaktualna: `doctor` ostrzega „differ from the generator data
+(outdated copy)” i podaje `skillsync link`; ostrzeżenie znika po `link`, a kopia z dawnej wersji nie osłabia wtedy zakazu.
 
 ## Testy
 
