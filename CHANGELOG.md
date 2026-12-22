@@ -27,6 +27,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **`cargo test` runs: ignored tests are skipped tests.** `skillsync test-run` now counts the `I ignored` of every `test result:` line of `cargo test` as skipped,
   on every path (adapter, no adapter, `--format lines`). A run with `#[ignore]` tests and exit code 0 therefore ends `BLOCKED`
   ("Skipped tests require explicit disposition") unless `--allow-skips` is given; before, those tests were not counted and the run passed.
+  The same rule holds for `skillsync validate --run` and `skillsync smart-test --run`: a check that runs `cargo test` with ignored tests now ends `BLOCKED`
+  unless the check sets `allow_skips: true` (see docs/domain/statuses-and-exit-codes.md).
 
 ### Fixed
 

@@ -532,3 +532,7 @@ lessons:
     title: "Nazwa *.localhost: każda przeglądarka rozwiązuje ją po swojemu, a Chrome idzie najpierw na [::1]"
     tags: [skillsync, dashboard, identity, localhost, ipv6, browser, safari, cookies]
     paths: ['skillsync_workflow/identity.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/prototype_server.py']
+  - path: liczniki-cargo-test-suma-po-binarkach.md
+    title: "Liczniki `cargo test`: suma linii `test result:` po wszystkich binarkach, nie pierwsze trafienie `N passed`"
+    tags: [skillsync, testing, test-run, cargo, rust, counts, adapters]
+    paths: ['skillsync_workflow/quality.py', 'skillsync_workflow/testing/test_run.py', 'skillsync_workflow/testing/test_adapters/rust.py', 'tests/test_skillsync_cargo_totals.py', 'tests/test_skillsync_adapter_rust.py']

@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import adapter_replay as ar  # noqa: E402
 from test_skillsync_test_run import Base  # noqa: E402
 
 from skillsync_workflow import quality  # noqa: E402
@@ -56,6 +57,45 @@ class TheReaders(unittest.TestCase):
         self.assertIsNone(quality._cargo_totals('running 3 tests\nall fine\n'))
 
 
+# Recorded workspaces (cargo / rustc 1.97.1): four binaries with 0+2+3+1 and 1+2+3+0 tests, and the same workspace with `-- -q` (no names of tests)
+WORKSPACES = ('rust-workspace-first-empty.jsonl', 'rust-workspace-last-empty.jsonl', 'rust-workspace-quiet.jsonl')
+
+
+def recorded(name):
+    """`(command, text)` of a recorded run: every chunk in the order read, stdout and stderr merged (the cargo adapter does not depend on the stream)."""
+    meta, chunks = ar.load(name)
+    return meta['command'], ''.join(chunk['data'] for chunk in chunks)
+
+
+def header(label, digest):
+    return f'     Running tests/{label}.rs (/x/deps/{label}-{digest})\n'
+
+
+class OneRuleForTheAdapterAndTheReader(unittest.TestCase):
+    """The adapter (`rust.py` SUMMARY) and the reader of the output (`quality._CARGO_RESULT`) read the same `test result:` lines to the same sums."""
+
+    def adapter_sums(self, text, argv=('cargo', 'test')):
+        adapter = ar.replay('cargo-test', ar.chunks_from_text(text, size=13), argv=list(argv), tool='cargo', exit_code=0)[1]
+        return tuple(sum(column) for column in zip(*adapter.summaries)) if adapter.summaries else None
+
+    def test_the_recorded_workspaces(self):
+        for name in WORKSPACES:
+            with self.subTest(fixture=name):
+                argv, text = recorded(name)
+                self.assertEqual(quality._cargo_totals(text), (6, 0, 0))
+                self.assertEqual(self.adapter_sums(text, argv), quality._cargo_totals(text))
+                self.assertEqual(quality._test_counts(text), (6, 0))
+
+    def test_failed_ignored_and_coloured_summaries(self):
+        texts = (header('a', '0123456789abcdef') + 'test x ... ok\ntest y ... FAILED\ntest z ... ignored\n' + result(1, 1, 1) + '\n',
+                 header('a', '0123456789abcdef') + 'test x ... ok\ntest result: \x1b[32mok\x1b[0m. 1 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out\n'
+                 + header('b', 'fedcba9876543210') + 'test result: \x1b[31mFAILED\x1b[0m. 3 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out\n')
+        for text in texts:
+            with self.subTest(text=text[-60:]):
+                self.assertIsNotNone(quality._cargo_totals(text))
+                self.assertEqual(self.adapter_sums(text), quality._cargo_totals(text))
+
+
 def script(text, code=0):
     return f"import sys; sys.stdout.write({text!r}); sys.exit({code})"
 
@@ -89,6 +129,51 @@ class Runs(Base):
         done, state = self.run_text(output((0,), (5,)), 0, '--format', 'lines')
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(state.counts['total'], 5, state.end)
+
+    def test_mixed_output_counts_the_cargo_summaries(self):
+        # a script that runs pytest and then cargo test: the cargo summaries win over the first `N passed` (quality._test_counts)
+        text = '==== 3 passed, 1 skipped in 0.20s ====\n' + output((0,), (5,))
+        self.assertEqual(quality._test_counts(text), (5, 0))
+        done, state = self.run_text(text)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual((state.end['status'], state.counts['total'], state.counts['skipped']), ('PASS', 5, 0), state.end)
+
+    def test_coloured_summaries_through_the_cli(self):
+        text = ('test result: \x1b[32mok\x1b[0m. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n'
+                'test result: \x1b[32mok\x1b[0m. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n')
+        done, state = self.run_text(text)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual((state.end['status'], state.counts['total'], state.counts['passed']), ('PASS', 4, 4), state.end)
+
+    # CORE-2110-CARGO-COUNTS C4: the recorded workspaces through the real CLI and recorder, with the adapter named as for a script (`--format cargo-test`)
+    def replay_run(self, n, name, *extra):
+        _, text = recorded(name)
+        done = self.run_cli('--step', 'F1.1', '--format', 'cargo-test', *extra, '--', sys.executable, '-c', script(text, 0))
+        return done, self.attempt(n=n)
+
+    def test_a_complete_recorded_workspace_is_counted_by_the_adapter(self):
+        for n, name in enumerate(WORKSPACES[:2], 1):
+            with self.subTest(fixture=name):
+                done, state = self.replay_run(n, name)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertEqual((state.end['status'], state.end['source'], state.counts['total'], state.counts['passed']), ('PASS', 'adapter', 6, 6), state.end)
+
+    def test_a_quiet_recorded_workspace_is_counted_by_the_summaries(self):
+        done, state = self.replay_run(1, WORKSPACES[2])
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual((state.end['status'], state.end['source'], state.counts['total'], state.counts['passed']), ('PASS', 'regex', 6, 6), state.end)
+
+    def test_three_binaries_with_one_label_and_one_test_name(self):
+        # two crates with tests/integration.rs and a third binary of that label: the third `works` has no id of its own, so the stream is not
+        # complete and the counters come from the summaries (3), not from the two ids the adapter could keep apart
+        text = ''.join(header('integration', digest) + 'test works ... ok\n' + result(1) + '\n'
+                       for digest in ('0123456789abcdef', 'fedcba9876543210', '00112233445566aa'))
+        rec, adapter, _, complete = ar.replay('cargo-test', ar.chunks_from_text(text, size=9), argv=['cargo', 'test'], tool='cargo', exit_code=0)
+        self.assertFalse(complete)
+        self.assertEqual(adapter.summaries, [(1, 0, 0)] * 3)
+        done, state = self.run_text(text, 0, '--format', 'cargo-test')
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual((state.end['status'], state.end['source'], state.counts['total']), ('PASS', 'regex', 3), state.end)
 
     # C2b: a failed binary behind exit code 0 (`cargo test || true`, a wrapper) is not a PASS on any path that reads the summaries
     HIDDEN = (('auto', ()), ('lines', ('--format', 'lines')), ('cargo-test quiet', ('--format', 'cargo-test')))
