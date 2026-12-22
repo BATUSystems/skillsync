@@ -779,7 +779,7 @@ Kod 0 zdejmują tylko `--allow-no-count <powód>` (brak liczników) i `--allow-s
   od `test result:`, kolor wokół `ok`/`FAILED` jest dozwolony), nie nazwa narzędzia, więc działa też bez adaptera, z `--format lines`, w `cargo make test` i w skrypcie.
   Gdy wyjście zawiera takie linie, liczby wykonanych i pominiętych pochodzą tylko z nich: podsumowanie innego narzędzia w tym samym wyjściu (np. `cargo test && pytest`)
   nie jest doliczane. Adaptery `cargo-test` i `cargo-test-serial` uznają zapis pojedynczych testów za kompletny (liczniki ze stanów testów, `source: adapter`)
-  tylko przy kodzie 0, gdy suma `ΣP + ΣF + ΣI` równa się liczbie testów z wynikiem; inaczej (`-q` bez nazw testów, ta sama nazwa w dwóch binarkach, obcięty strumień)
+  tylko przy kodzie 0, gdy suma `ΣP + ΣF + ΣI` równa się liczbie testów z wynikiem; inaczej (`-q` bez nazw testów, ta sama nazwa dwa razy w jednej binarce albo w trzeciej binarce o tej samej etykiecie, obcięty strumień)
   liczniki idą z sumy linii (`source: regex`). Przy liczeniu z sumy linii (`source: regex`) linia `test result: FAILED` przy kodzie 0 (`cargo test || true`,
   opakowanie) daje `BLOCKED` „kod 0, ale wyjście raportuje niezaliczone”; adapter `cargo-test` z nazwami testów zgłasza je sam. Gdy liczniki daje inny
   adapter (np. `lines`, który przeczytał w tym samym wyjściu linie `PASS`/`FAIL`), linie cargo nie są czytane jako ukryte porażki.

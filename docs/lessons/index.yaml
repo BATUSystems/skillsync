@@ -548,3 +548,7 @@ lessons:
     title: "Porównanie Kokpitu na żywo dwóch wersji: serwer rodzaju `project` z warstwą z `SKILLSYNC_CONFIG`, bo `--layer` i `--port` dają serwer standalone bez Historii"
     tags: [testing, dashboard, verification, chrome, cdp, process]
     paths: ['skillsync_workflow/dashboard/token.py', 'skillsync_workflow/dashboard/core.py', 'skillsync_workflow/dashboard/http.py']
+  - path: liczniki-cargo-test-suma-po-binarkach.md
+    title: "Liczniki `cargo test`: suma linii `test result:` po wszystkich binarkach, nie pierwsze trafienie `N passed`"
+    tags: [skillsync, testing, test-run, cargo, rust, counts, adapters]
+    paths: ['skillsync_workflow/quality.py', 'skillsync_workflow/testing/test_run.py', 'skillsync_workflow/testing/test_adapters/rust.py', 'tests/test_skillsync_cargo_totals.py', 'tests/test_skillsync_adapter_rust.py']
