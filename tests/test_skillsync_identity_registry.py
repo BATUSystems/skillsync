@@ -13,6 +13,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,14 @@ COMMITTER = ('-c', 'user.name=Test Committer', '-c', 'user.email=committer' + ch
 POSIX = os.name != 'nt'
 
 
+def drop_tree(path):
+    """Remove a tree with a git repository: Git for Windows writes its objects read-only, and `shutil.rmtree` stops at the first one."""
+    def writable(function, name, _error):
+        os.chmod(name, stat.S_IWRITE)
+        function(name)
+    shutil.rmtree(path, **({'onexc': writable} if sys.version_info >= (3, 12) else {'onerror': writable}))
+
+
 def print_of(word):
     return hashlib.sha256(('registry-test-' + word).encode()).hexdigest()
 
@@ -57,7 +66,7 @@ def document(*members, extra=''):
 class RegistryCase(unittest.TestCase):
     def setUp(self):
         self.temp = Path(tempfile.mkdtemp(prefix='registry-test-'))
-        self.addCleanup(shutil.rmtree, self.temp, True)
+        self.addCleanup(drop_tree, self.temp)
         home = self.temp / 'home'
         home.mkdir()
         patcher = mock.patch.dict(os.environ, {'HOME': str(home), 'USERPROFILE': str(home), 'GIT_CONFIG_GLOBAL': os.devnull,
@@ -78,7 +87,7 @@ class RegistryCase(unittest.TestCase):
     def write(self, text, relative='identity/team.yaml', base=None):
         target = (base or self.layer) / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding='utf-8')
+        target.write_bytes(text.encode('utf-8'))   # LF on every system: `write_text` would write CRLF on Windows
 
     def commit(self, message='registry', base=None):
         self.git('add', '-A', cwd=base)
@@ -102,6 +111,70 @@ class ApprovedRegistryTest(RegistryCase):
         self.assertEqual(registry.find_member(result, ALA)['name'], 'Ala Kowalska')
         self.assertIsNone(registry.find_member(result, STRANGER))
         self.assertIsNone(registry.find_member(result, ALA[:-1]))   # control: a prefix is not the fingerprint
+
+    def test_a_working_tree_with_crlf_line_endings_holds_the_committed_text(self):
+        # Git for Windows (`core.autocrlf`) commits LF and checks out CRLF: the line ending alone is no edit, a changed member is
+        text = document(('Ala Kowalska', ALA))
+        self.committed(text)
+        (self.layer / 'identity' / 'team.yaml').write_bytes(text.replace('\n', '\r\n').encode('utf-8'))
+        self.assertEqual(self.read()['state'], 'approved')
+        (self.layer / 'identity' / 'team.yaml').write_bytes(document(('Ala Kowalska', ALA), ('Bob Nowak', BOB)).replace('\n', '\r\n').encode('utf-8'))
+        result = self.read()
+        self.assertEqual((result['state'], result['reason']), ('dirty', 'differs-from-commit'))   # control: a real change is still refused
+
+    def test_only_a_line_ending_is_forgiven_every_other_difference_of_the_tree_is_dirty(self):
+        # the comparison forgives `\r\n` against `\n` and nothing else: the members come from the COMMITTED bytes, the tree is only asked "is it the same text"
+        text = document(('Ala Kowalska', ALA))
+        self.committed(text)
+        target = self.layer / 'identity' / 'team.yaml'
+        base = text.encode('utf-8')
+        variants = {
+            'a lone CR inside a value': base.replace(b'Kowalska', b'Kowal\rska'),
+            'a CR before the CRLF of a line': base.replace(b'\n', b'\r\r\n', 1),
+            'a CR at the end of the file': base + b'\r',
+            'a byte order mark': b'\xef\xbb\xbf' + base,
+            'a trailing space': base.replace(b'schema: 1\n', b'schema: 1 \n', 1),
+            'a tab': base.replace(b'  - name', b'\t- name', 1),
+            'an extra empty line': base + b'\n',
+            'another member': base + b'  - name: Bob\n    fingerprint: ' + BOB.encode() + b'\n    added: 2026-12-22\n',
+            'another fingerprint behind CRLF': base.replace(ALA.encode(), STRANGER.encode()).replace(b'\n', b'\r\n'),
+        }
+        for name, content in variants.items():
+            with self.subTest(name):
+                target.write_bytes(content)
+                result = self.read()
+                self.assertEqual((result['state'], result['reason']), ('dirty', 'differs-from-commit'), name)
+                self.assertEqual(result['members'], [], name)   # nobody is let in by a dirty tree
+                self.assertIsNone(registry.find_member(result, ALA), name)
+        for name, content in {'CRLF': base.replace(b'\n', b'\r\n'), 'mixed line endings': base.replace(b'\n', b'\r\n', 2)}.items():
+            with self.subTest(name):   # control: the same text with other line endings is the committed registry
+                target.write_bytes(content)
+                result = self.read()
+                self.assertEqual(result['state'], 'approved', name)
+                self.assertEqual([member['name'] for member in result['members']], ['Ala Kowalska'])   # the members of the commit
+
+    def test_a_commit_with_crlf_against_a_tree_with_lf_is_the_same_registry(self):
+        # the other direction (`core.autocrlf=input`, `eol=lf`): the blob keeps CRLF, the tree holds LF
+        self.init()
+        text = document(('Ala Kowalska', ALA))
+        target = self.layer / 'identity' / 'team.yaml'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(text.replace('\n', '\r\n').encode('utf-8'))
+        self.git('-c', 'core.autocrlf=false', 'add', '-A')
+        self.git('-c', 'core.autocrlf=false', 'commit', '-q', '-m', 'registry')
+        (self.layer / 'identity' / 'team.yaml').write_bytes(text.encode('utf-8'))
+        self.assertEqual(self.read()['state'], 'approved')
+
+    def test_the_members_come_from_the_commit_not_from_the_tree_even_with_crlf(self):
+        self.committed(document(('Ala Kowalska', ALA)))
+        (self.layer / 'identity' / 'team.yaml').write_bytes(document(('Ala Kowalska', ALA)).replace('\n', '\r\n').encode('utf-8'))
+        with mock.patch.object(registry, 'parse_registry', wraps=registry.parse_registry) as parse:
+            result = self.read()
+        parse.assert_called_once()
+        self.assertNotIn(b'\r', parse.call_args[0][0])   # the parser got the committed (LF) bytes, not the tree
+        self.assertEqual(result['state'], 'approved')
+        self.assertIsNotNone(registry.find_member(result, ALA))
+        self.assertIsNone(registry.find_member(result, STRANGER))
 
     def test_the_letter_case_of_a_fingerprint_is_normalised_in_the_file_and_in_the_question(self):
         self.committed(document(('Ala Kowalska', ALA.upper())))
@@ -221,17 +294,17 @@ class RefusedRegistryTest(RegistryCase):
     def test_a_wrong_fingerprint_is_refused(self):
         for bad in (ALA[:-1], ALA + '0', 'g' * 64, ALA[:32] + ':' + ALA[33:], ''):
             with self.subTest(bad=bad):
-                shutil.rmtree(self.layer)
+                drop_tree(self.layer)
                 self.layer.mkdir()
                 self.refused('schema: 1\nmembers:\n  - name: Ala\n    fingerprint: "' + bad + '"\n    added: 2026-12-22\n', 'fingerprint')
-        shutil.rmtree(self.layer)
+        drop_tree(self.layer)
         self.layer.mkdir()
         self.committed(document(('Ala', ALA)))   # control: the right length and hex pass
         self.assertEqual(self.read()['state'], 'approved')
 
     def test_a_member_named_by_cn_without_a_fingerprint_is_refused(self):
         self.refused('schema: 1\nmembers:\n  - name: Ala\n    cn: Ala\n    added: 2026-12-22\n', 'unknown key')
-        shutil.rmtree(self.layer)
+        drop_tree(self.layer)
         self.layer.mkdir()
         self.refused('schema: 1\nmembers:\n  - name: Ala\n    fingerprint: Ala Kowalska\n    added: 2026-12-22\n', 'a name is not accepted')
 
@@ -240,7 +313,7 @@ class RefusedRegistryTest(RegistryCase):
 
     def test_duplicate_fingerprints_and_names_are_refused(self):
         self.refused(document(('Ala', ALA), ('Bob', ALA.upper())), 'repeats')
-        shutil.rmtree(self.layer)
+        drop_tree(self.layer)
         self.layer.mkdir()
         self.refused(document(('Ala', ALA), ('ALA', BOB)), 'repeats')
 
@@ -262,7 +335,7 @@ class RefusedRegistryTest(RegistryCase):
         for extra in ('    added: 2026-12-22\n    roles: [admin]\n', '    added: soon\n', '    added: 2026-12-22\n    account: "A B"\n',
                       '    added: 2026-13-45\n'):
             with self.subTest(extra=extra):
-                shutil.rmtree(self.layer)
+                drop_tree(self.layer)
                 self.layer.mkdir()
                 self.refused(base + extra)
 
@@ -416,11 +489,11 @@ class AccountsOfMembersTest(RegistryCase):
 
     def test_two_members_with_the_same_login_after_slugging_and_cutting_are_refused(self):
         self.refused(document(('Ala Kowalska', ALA), ('Ala-Kowalska', BOB)), 'login of the member')   # a space and a hyphen give one slug
-        shutil.rmtree(self.layer)
+        drop_tree(self.layer)
         self.layer.mkdir()
         long_a, long_b = 'x' * 32 + ' one', 'x' * 32 + ' two'   # the same first 32 characters
         self.refused(document((long_a, ALA), (long_b, BOB)), 'login of the member')
-        shutil.rmtree(self.layer)
+        drop_tree(self.layer)
         self.layer.mkdir()
         self.committed(document(('Ala Kowalska', ALA), ('Bob Nowak', BOB)))   # control: different logins
         self.assertEqual(self.read()['state'], 'approved')

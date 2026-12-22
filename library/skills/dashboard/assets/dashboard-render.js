@@ -2802,7 +2802,7 @@
         const roles = roleList(s);
         account.push(h("span", { class: "account-name", "data-session-state": "user" }, s.owner === true ? tr("ui.session.owner") : fbLine(s.name)),
           s.owner === true ? h("span", { class: "chip s-done", "data-session-owner": "" }, tr("ui.session.ownerChip")) : null,
-          s.cert === true ? h("span", { class: "chip s-done", "data-session-cert": "", title: fbLine(s.login) }, tr("ui.session.certChip") + ": " + fbLine(s.login)) : null,
+          s.cert === true ? h("span", { class: "chip s-done", "data-session-cert": "" }, tr("ui.session.certChip") + ": " + fbLine(s.login)) : null,
           roles.map((role) => h("span", { class: `chip ${role === "approver" ? "s-active" : "s-planned"}`, "data-role": role }, role)),
           offersPassword(s) ? sessionButton("ui.session.changePassword", () => openPassword(), { "data-session": "password" }) : null,
           typeof actions.logout === "function" ? sessionButton("ui.session.logout", () => logout(), { "data-session": "logout" }) : null);
