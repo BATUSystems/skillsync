@@ -253,5 +253,44 @@ class NoWriteTests(ShowFixture):
         self.assertFalse((self.root / '.skillsync').exists())
 
 
+class SecretsScopeTests(ShowFixture):
+    """The command, not the parser, opens `common.secrets_scope`: the environment secrets are read once per call however many tasks the
+    file has, and a secret of the environment is still masked (CI of PR #124: the scope may only be opened by a one-shot command)."""
+
+    def run_show(self, key):
+        import argparse
+        import contextlib
+        import io
+        from unittest import mock
+        from skillsync_workflow import backlog_cli, common
+        out = io.StringIO()
+        with mock.patch.object(common, '_environment_secrets', wraps=common._environment_secrets) as reads, contextlib.redirect_stdout(out):
+            code = backlog_cli.cmd_show(argparse.Namespace(path=str(self.root), key=key, manifest=None, json=True))
+        return code, json.loads(out.getvalue()), reads.call_count
+
+    def test_the_environment_is_read_once_for_a_file_of_many_tasks(self):
+        self.write(FILE, '# Backlog\n\n' + ''.join(f'- [ ] APP-{n} Task {n}\n  line of task {n}\n' for n in range(1, 401)))
+        code, data, reads = self.run_show('APP-400')
+        self.assertEqual((code, data['status'], data['found']), (0, 'PASS', True))
+        self.assertEqual(reads, 1)
+
+    def test_a_secret_of_the_environment_is_masked_inside_the_scope(self):
+        from unittest import mock
+        secret = 'env' + 'Secret' + 'Value' * 3
+        self.write(FILE, f'# Backlog\n\n- [ ] APP-1 Title {secret}\n  text {secret}\n')
+        with mock.patch.dict(os.environ, {'MY_SERVICE_TOKEN': secret}):
+            code, data, reads = self.run_show('APP-1')
+        self.assertEqual((code, reads), (0, 1))
+        self.assertNotIn(secret, json.dumps(data))
+        self.assertIn('[REDACTED]', data['item']['title'])
+
+    def test_the_parser_alone_opens_no_scope(self):
+        from unittest import mock
+        from skillsync_workflow import common
+        with mock.patch.object(common, 'secrets_scope', side_effect=AssertionError('the parser opened the scope')):
+            parsed = backlog.parse_backlog('- [ ] APP-1 Title\n')
+        self.assertEqual([item['key'] for item in parsed['items']], ['APP-1'])
+
+
 if __name__ == '__main__':
     unittest.main()

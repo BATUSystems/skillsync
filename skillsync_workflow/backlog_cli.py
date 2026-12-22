@@ -98,6 +98,12 @@ def cmd_progress(args):
 
 
 def cmd_show(args):
+    from .common import secrets_scope
+    with secrets_scope():   # one-shot command: `redact` reads the environment once per call, not once per title (a file of 1 MiB holds ~95 000 tasks)
+        return _show(args)
+
+
+def _show(args):
     from . import backlog
     from .common import read_project
     valid_key = re.fullmatch(backlog.KEY_PATTERN, args.key) is not None
