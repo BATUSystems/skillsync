@@ -27,6 +27,7 @@ for _entry in (str(ROOT), str(HERE)):
 
 from openssl_helpers import SECRET_VARIABLE, make_csr, make_key, needs_openssl, openssl, supports_validity_dates, text_of  # noqa: E402
 from skillsync_workflow.dashboard import team  # noqa: E402
+from tmp_paths import child  # noqa: E402
 
 CA_PASSWORD = '-'.join(('pw', 'zebra', '4821', 'quartz'))
 P12_PASSWORD = '-'.join(('p12', 'lantern', '5530'))
@@ -105,7 +106,7 @@ class TeamCase(unittest.TestCase):
 
     def issue_directly(self, name, extensions, days=30, extra=()):
         """A leaf issued straight with the CA key (the signing command would refuse some of these): returns the certificate path."""
-        key, csr, cert, ext = (self.tmp / (name + suffix) for suffix in ('.key', '.csr', '.pem', '.ext'))
+        key, csr, cert, ext = (child(self.tmp, name + suffix) for suffix in ('.key', '.csr', '.pem', '.ext'))
         make_key(key)
         make_csr(key, csr, name)
         ext.write_text(extensions, encoding='ascii')

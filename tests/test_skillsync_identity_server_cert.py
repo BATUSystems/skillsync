@@ -27,6 +27,7 @@ for _entry in (str(ROOT), str(HERE)):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
 
+from tmp_paths import child  # noqa: E402
 from openssl_helpers import SECRET_VARIABLE, make_csr, make_key, needs_openssl, openssl, supports_validity_dates, text_of  # noqa: E402
 from skillsync_workflow.dashboard import team  # noqa: E402
 from test_skillsync_identity_team import CA_PASSWORD, POSIX, Passwords, Spy, Terminal, der_digest  # noqa: E402
@@ -67,7 +68,7 @@ class ServerCertCase(unittest.TestCase):
 
     def issue_directly(self, name, extensions, key_mode=0o600, extra=(), days=30):
         """A leaf issued straight with the CA key (the command would never make these): returns (certificate, key)."""
-        key, csr, cert, ext = (self.tmp / (name + suffix) for suffix in ('.key', '.csr', '.pem', '.ext'))
+        key, csr, cert, ext = (child(self.tmp, name + suffix) for suffix in ('.key', '.csr', '.pem', '.ext'))
         make_key(key)
         os.chmod(key, key_mode)
         make_csr(key, csr, name)

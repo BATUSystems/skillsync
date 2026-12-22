@@ -28,6 +28,7 @@ for _entry in (str(ROOT), str(HERE)):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
 
+from tmp_paths import child  # noqa: E402
 from skillsync_workflow import dashboard_listen  # noqa: E402
 from skillsync_workflow import layers  # noqa: E402
 from skillsync_workflow.dashboard import http as dashboard_http  # noqa: E402
@@ -454,7 +455,7 @@ class OrganisationLayerOfTheProjectTest(RegistryCase):
     """THE organisation layer of the SERVED project, through the production path of the handler (`_team_registry` -> `_org_layer`), no provider."""
 
     def make_org(self, name, text):
-        directory = self.temp / name
+        directory = child(self.temp, name)
         directory.mkdir()
         self.git('init', '-q', cwd=directory)
         self.write(text, base=directory)
