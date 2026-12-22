@@ -25,17 +25,21 @@ def ascii_lower(text):
 
 
 class FakeNative:
-    """The contract of the native module in pure Python; `answer` overrides the result and `raises` the exception, to test the validation."""
+    """The contract of the native module in pure Python; `answer` overrides the result and `raises` the exception, to test the validation.
+    The probe of `LineSieve.create` gets the right answer (not counted in `calls`) unless `probe_ok` is False: then `answer`/`raises` apply to it too."""
     ABI_VERSION = linesieve.ABI_VERSION
 
     class Sieve:
         def __init__(self, literals, pass_chars='', pass_all=False):
             self.literals = list(literals)
 
-    def __init__(self, answer=None, raises=None, abi=linesieve.ABI_VERSION):
-        self.answer, self.raises, self.ABI_VERSION, self.calls = answer, raises, abi, 0
+    def __init__(self, answer=None, raises=None, abi=linesieve.ABI_VERSION, probe_ok=True):
+        self.answer, self.raises, self.ABI_VERSION, self.calls, self.probe_ok, self.probes = answer, raises, abi, 0, probe_ok, 0
 
     def sieve(self, text, spec):
+        if text == linesieve._PROBE_TEXT and self.probe_ok:
+            self.probes += 1
+            return [n for n, line in enumerate(text.splitlines()) if any(lit in ascii_lower(line) for lit in spec.literals)]
         self.calls += 1
         if self.raises is not None:
             raise self.raises
@@ -283,6 +287,111 @@ class PrefilterDataTests(unittest.TestCase):
             self.assertIsNone(scanner._sieve())
 
 
+def _parser():
+    try:
+        import re._parser as parser   # Python 3.11+
+    except ImportError:   # pragma: no cover - older Pythons
+        import sre_parse as parser
+    return parser
+
+
+def generated_matches(pattern):
+    """Texts built from the parse tree of `pattern` that together take every branch of every alternation and every optional part both
+    ways (a set of a class: its first member, a repeat: its minimum, at least once). Lookarounds and anchors add nothing; a text that the
+    whole pattern then does not match is left out by the caller."""
+    parser = _parser()
+    constants = parser if hasattr(parser, 'LITERAL') else __import__('re._constants', fromlist=['LITERAL'])
+    category_chars = {constants.CATEGORY_DIGIT: '1', constants.CATEGORY_WORD: 'a', constants.CATEGORY_SPACE: ' ',
+                      constants.CATEGORY_NOT_DIGIT: 'a', constants.CATEGORY_NOT_WORD: ' ', constants.CATEGORY_NOT_SPACE: 'a'}
+
+    def one_of(items):
+        negate = any(op is constants.NEGATE for op, _ in items)
+        if negate:
+            banned = {chr(value) for op, value in items if op is constants.LITERAL}
+            return next(c for c in 'xq1 ' if c not in banned)
+        for op, value in items:
+            if op is constants.LITERAL:
+                return chr(value)
+            if op is constants.RANGE:
+                return chr(value[0])
+            if op is constants.CATEGORY:
+                return category_chars.get(value, 'a')
+        return 'a'
+
+    def options(tree):
+        """Every option of a sequence: the i-th text takes the i-th option of each part (or its last), so each option of each part occurs."""
+        parts = []
+        for op, value in tree:
+            if op is constants.LITERAL:
+                parts.append([chr(value)])
+            elif op is constants.NOT_LITERAL:
+                parts.append(['x' if value != ord('x') else 'q'])
+            elif op is constants.ANY:
+                parts.append(['x'])
+            elif op is constants.IN:
+                parts.append([one_of(value)])
+            elif op is constants.BRANCH:
+                parts.append([text for branch in value[1] for text in options(branch)])
+            elif op is constants.SUBPATTERN:
+                parts.append(options(value[-1]))
+            elif op in (constants.MAX_REPEAT, constants.MIN_REPEAT, getattr(constants, 'POSSESSIVE_REPEAT', None)):
+                low, high, body = value
+                inner = options(body)
+                count = max(low, 1)
+                texts = [text * count for text in inner] if high else ['']
+                if low == 0 and high:
+                    texts.append('')
+                parts.append(texts)
+            else:   # AT, ASSERT, ASSERT_NOT, GROUPREF...: no text of their own
+                parts.append([''])
+        width = max((len(part) for part in parts), default=1)
+        return [''.join(part[min(i, len(part) - 1)] for part in parts) for i in range(width)]
+
+    texts = options(parser.parse(pattern.pattern, pattern.flags))
+    return texts + [text.swapcase() for text in texts]
+
+
+class PrefilterGenericTests(unittest.TestCase):
+    """R1 S6 review m3: the prefilter of each builtin rule against matches generated from the rule itself (every branch of every alternation),
+    not only against hand-picked samples; and the mutation that the check must catch."""
+
+    def rules(self):
+        return leakguard.load_patterns().patterns
+
+    def matches(self, rule):
+        found = []
+        for text in generated_matches(rule.compiled):
+            for line in text.splitlines() or [text]:
+                match = rule.compiled.search(line)
+                if match:
+                    found.append(match.group(0))
+        return found
+
+    def test_every_generated_match_holds_the_prefilter(self):
+        for rule in self.rules():
+            matches = self.matches(rule)
+            with self.subTest(rule=rule.id):
+                self.assertTrue(matches, 'the generator must reach the rule')
+                for match in matches:
+                    self.assertTrue(any(literal in ascii_lower(match) for literal in rule.prefilter), (rule.id, match))
+
+    def test_every_branch_of_an_alternation_is_generated(self):
+        rules = {rule.id: rule for rule in self.rules()}
+        for rule_id, words in (('d27-person', ['ceza' + 'rowi', 'ceza' + 'rem']), ('d27-skill-names', ['om-' + 'judge', 'om-' + 'evolve']),
+                               ('attr-ai-tool-footer', ['windsurf', 'devin']), ('attr-made-with', ['copilot'])):
+            joined = ' '.join(ascii_lower(match) for match in self.matches(rules[rule_id]))
+            for word in words:
+                with self.subTest(rule=rule_id, word=word):
+                    self.assertIn(word, joined)
+
+    def test_a_wrong_literal_is_caught(self):
+        """Mutation: a literal that is not in every match (a letter more, or the literal of another rule) fails the same check."""
+        for rule in self.rules():
+            for wrong in (rule.prefilter[0] + 'q', '/home/' if rule.prefilter[0] != '/home/' else 'users'):
+                with self.subTest(rule=rule.id, wrong=wrong):
+                    self.assertFalse(all(wrong in ascii_lower(match) for match in self.matches(rule)))
+
+
 class ScanEquivalenceTests(unittest.TestCase):
     """K1: with the sieve and without it the scan reports the same findings (every mode, folded and accented spellings)."""
 
@@ -343,12 +452,39 @@ class ScanEquivalenceTests(unittest.TestCase):
             self.assertIn('qwertyuiop', scanner._sieve()._spec.literals)
 
     def test_a_sieve_that_loses_a_line_is_caught_by_this_test(self):
-        """Mutation: a native answer with no candidates hides the finding; the equivalence test above would fail on it."""
+        """Mutation: a native answer with no candidates hides the finding; the equivalence test above would fail on it. (A module that
+        answers the probe right and loses lines only on real texts: the probe cannot see it, this test can.)"""
         text = f'x\nsee {HOME}/alice/x\n'
         with mock.patch.dict('os.environ', {linesieve.ENV: ''}), patched(FakeNative(answer=[])):
             hidden = leakguard.scan_texts([('docs/a.md', text)], leakguard.prepare(target=None))
         self.assertEqual(hidden['status'], 'PASS')
         self.assertEqual(self.scan(text, {linesieve.ENV: '0'})['status'], 'FAIL')
+
+    def test_a_module_that_answers_the_probe_wrong_is_never_trusted(self):
+        """R1 S6 review m1: a module with the right ABI and an answer of the right shape but the wrong meaning (an old prototype wheel, a
+        foreign module, `[]` for everything) falls back to the full scan in auto mode and is BLOCKED with `SKILLSYNC_NATIVE=1`."""
+        text = f'x\nsee {HOME}/alice/x\n'
+        for answer in ([], [0], [1, 3, 5, 7]):
+            with self.subTest(answer=answer):
+                with mock.patch.dict('os.environ', {linesieve.ENV: ''}), patched(FakeNative(answer=answer, probe_ok=False)):
+                    self.assertIsNone(linesieve.LineSieve.create(['users'], {}))
+                    self.assertEqual(leakguard.scan_texts([('docs/a.md', text)], leakguard.prepare(target=None))['status'], 'FAIL')
+                with patched(FakeNative(answer=answer, probe_ok=False)):
+                    with self.assertRaises(linesieve.SieveError) as raised:
+                        linesieve.LineSieve.create(['users'], {linesieve.ENV: '1'})
+                self.assertIn('wrong answer to a known text', str(raised.exception))
+        with patched(FakeNative(raises=RuntimeError('boom'), probe_ok=False)):
+            self.assertIsNone(linesieve.LineSieve.create(['users'], {}))
+            with self.assertRaises(linesieve.SieveError):
+                linesieve.LineSieve.create(['users'], {linesieve.ENV: '1'})
+
+    def test_the_probe_covers_every_line_break_and_a_capital_letter(self):
+        lines = linesieve._PROBE_TEXT.splitlines()
+        for separator in ('\r\n', '\n', '\r', '\x0b', '\x0c', '\x1c', '\x85', '\u2028', '\u2029'):
+            self.assertIn(separator, linesieve._PROBE_TEXT)
+        self.assertIn('', lines)
+        self.assertIn('B', lines)
+        self.assertEqual(linesieve._PROBE_ANSWER, [1, 3, 5, 7, 9])
 
     def test_without_the_union_of_non_ascii_lines_a_folded_spelling_would_be_lost(self):
         with patched(FakeNative()):

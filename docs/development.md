@@ -80,10 +80,12 @@ linii. Sito niczego więc nie rozstrzyga, tylko pomija linie bez żadnego litera
   każdego trafienia reguły. Literały tożsamości (`TermMatcher.sieve_literals`) wyprowadza kod. Sito działa na sumie literałów wszystkich
   reguł; reguła bez `prefilter` (wzorzec projektu albo celu, pole jest czytane tylko z plików generatora) wyłącza sito dla całego skanu.
 - Linia z jakimkolwiek znakiem spoza ASCII zawsze przechodzi dalej (sito nie składa wielkości liter Unicode). Odpowiedź modułu jest
-  sprawdzana przed użyciem (wersja `ABI_VERSION`, zakres i porządek numerów); skan samych commitów sita nie buduje.
+  sprawdzana przed użyciem (wersja `ABI_VERSION`, zakres i porządek numerów), a przy budowie sita moduł odpowiada na znane pytanie (tekst
+  ze wszystkimi rodzajami końca linii, pustą linią i wielką literą; zła odpowiedź = moduł nie pasuje); skan samych commitów sita nie buduje.
 - `SKILLSYNC_NATIVE`: puste albo brak (auto) = sito, gdy moduł jest zainstalowany i pasuje, a każda awaria cicho wraca do pełnego
   skanu; `0` = bez sita; `1` = moduł wymagany: brak, zła wersja, wyjątek albo odpowiedź niepoprawna to `BLOCKED` (nie ciche
-  wycofanie); inna wartość to też `BLOCKED`. `1` obowiązuje tylko tam, gdzie sito da się zbudować.
+  wycofanie); inna wartość to też `BLOCKED`. `1` obowiązuje tylko tam, gdzie sito da się zbudować, więc samo `1` nie dowodzi użycia modułu
+  (dowodzą tego testy z kołem, np. `test_the_required_mode_builds_a_sieve`).
 - Moduł instaluje się do tego samego środowiska co `skillsync` (`pip install` koła z `rust/dist/`, patrz wyżej); `skillsync` go nie
   instaluje ani nie aktualizuje.
 
@@ -91,7 +93,8 @@ linii. Sito niczego więc nie rozstrzyga, tylko pomija linie bez żadnego litera
 
 Workflow buduje, nic nie publikuje i nie jest wymaganą kontrolą. Działa w pull requestach i po pushu do `main` przy zmianie
 `paths`: `rust/**`, samego workflow, `skillsync_workflow/linesieve.py`, `skillsync_workflow/security/**`, obu plików wzorców i testów
-sita (`tests/test_skillsync_native_sieve.py`, `tests/test_skillsync_linesieve*.py`); tagi `v*` uruchamiają go zawsze, bo GitHub nie
+sita (`tests/test_skillsync_native_sieve.py`, `tests/test_skillsync_linesieve*.py`) i strażnika (`tests/test_skillsync_leakguard*.py`,
+`tests/test_skillsync_leakcheck_text.py`); tagi `v*` uruchamiają go zawsze, bo GitHub nie
 liczy filtrów ścieżek dla tagów. Joby:
 
 - `wheel (<system>)`: format i lint (`cargo fmt --check`, `cargo clippy -D warnings`), `cargo test`, koło (`maturin build`),
@@ -99,6 +102,9 @@ liczy filtrów ścieżek dla tagów. Joby:
 - `differential (<system>, Python <wersja>)`: to samo koło obok produktu, testy sita z `SKILLSYNC_NATIVE=1` (`test_skillsync_native_sieve`,
   `test_skillsync_linesieve`, `test_skillsync_linesieve_native`), trzy systemy i Python 3.11 oraz 3.13; **zero pominiętych testów**
   jest warunkiem zaliczenia (kontrola w osobnej linii kroku, a `tests/test_skillsync_native_scaffold.py` pilnuje, żeby nie zniknęła);
+  wcześniej w tym jobie zestawy strażnika (`test_skillsync_leakguard_differential`, `test_skillsync_leakguard`, `_cli`, `_reader`, `_smoke`,
+  `test_skillsync_leakcheck_text`) biegną z kołem (`1`) i bez niego (`0`): oba przebiegi zielone i te same pominięte testy (pominięcia są
+  tam systemowe: brak zsh, brak dowiązań), inaczej job pada; timeout jobu 40 min;
 - `checksums (<system>)`: sumy SHA256 kół (z LF, jeden plik na system, artefakt `rust-wheel-sha256-<system>`), do dołączenia do wydania
   przez właściciela; sumy są bez podpisu, więc dowodzą tylko, że pobrane koło jest tym z CI.
 

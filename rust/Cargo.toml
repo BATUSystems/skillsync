@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 license = "MIT"
-description = "Optional native module of skillsync (prototype of the line sieve, not used by the product)."
+description = "Optional native line sieve of the skillsync leak scanner (skillsync_native.sieve); the product falls back to Python without it."
 
 [lib]
 name = "skillsync_native"

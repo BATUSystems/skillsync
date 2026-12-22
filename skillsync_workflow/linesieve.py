@@ -8,7 +8,7 @@ through the sieve), and the answer of the native module is validated before it i
 
 `SKILLSYNC_NATIVE`: not set or empty (auto): the sieve is used when the module is installed and fits, and any failure falls back silently to the
 full scan (the same result). `0`: never used. `1`: the module is required: a missing module, a wrong `ABI_VERSION`, an exception of `sieve()`
-or an answer that fails the validation is a `SieveError` (the caller reports it as BLOCKED), never a silent fall back. Any other value is a
+an answer that fails the validation or a wrong answer to the known probe text is a `SieveError` (the caller reports it as BLOCKED), never a silent fall back. Any other value is a
 `SieveError` too. `1` binds a sieve that is built: a scan that cannot be sieved at all (a pattern of a project or of a target has no
 `prefilter`, so there are no literals) runs in full whatever the value, and a scan of commits only never builds one. The module is imported only
 here, lazily, in `_load`; it imports nothing of the package (kernel module).
@@ -19,6 +19,11 @@ ENV = 'SKILLSYNC_NATIVE'
 ABI_VERSION = 1
 _RETHROWN = (KeyboardInterrupt, SystemExit, GeneratorExit)
 _SEPARATORS = '\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029'
+# A known question asked of every module before it is trusted: an answer of the right shape but the wrong meaning (an old prototype wheel, a
+# foreign module of that name, `[]` for everything) would hide findings silently. Every kind of line break, an empty line, a capital letter.
+_PROBE_LITERALS = ('b',)
+_PROBE_TEXT = 'a\r\nB\n\u2028b\x85x\x0bB\x1cq\x0cab\rc\u2029b'
+_PROBE_ANSWER = [n for n, line in enumerate(_PROBE_TEXT.splitlines()) if 'b' in line.lower()]
 
 
 class SieveError(ValueError):
@@ -89,6 +94,8 @@ class LineSieve:
             if getattr(native, 'ABI_VERSION', None) != ABI_VERSION:
                 raise SieveError(f'{ENV}=1 but skillsync_native has another ABI version than this generator ({ABI_VERSION})')
             spec = native.Sieve(sorted(set(check_literals(list(literals), empty=True))))
+            if native.sieve(_PROBE_TEXT, native.Sieve(list(_PROBE_LITERALS))) != _PROBE_ANSWER:
+                raise SieveError(f'{ENV}=1 but skillsync_native gives a wrong answer to a known text')
         except BaseException as error:
             if isinstance(error, _RETHROWN):
                 raise

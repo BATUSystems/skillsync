@@ -16,6 +16,8 @@ on:
       - 'skillsync_workflow/data/attribution-patterns.json'
       - 'tests/test_skillsync_native_sieve.py'
       - 'tests/test_skillsync_linesieve*.py'
+      - 'tests/test_skillsync_leakguard*.py'
+      - 'tests/test_skillsync_leakcheck_text.py'
   push:
     branches: [main]
     tags: ['v*']
@@ -100,7 +102,7 @@ jobs:
     name: differential (${{ matrix.os }}, Python ${{ matrix.python }})
     needs: wheel
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -129,6 +131,19 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then py="$RUNNER_TEMP/venv/Scripts/python.exe"; else py="$RUNNER_TEMP/venv/bin/python"; fi
           "$py" -m pip install "${wheels[0]}" "PyYAML==6.0.2"
           echo "PY=$py" >> "$GITHUB_ENV"
+      # The suites of the leak scanner itself (corpus and mutants against the frozen scanner, every mode of leakcheck, the reader, the CLI)
+      # with the wheel and without it: both green and the same skipped tests (the skips there are of the system: no zsh, no symlinks).
+      - name: Leak scanner suites with the wheel and without it (the same results, the same skipped tests)
+        env:
+          PYTHONPATH: tests
+        run: |
+          set -o pipefail
+          suites="tests.test_skillsync_leakguard_differential tests.test_skillsync_leakguard tests.test_skillsync_leakguard_cli tests.test_skillsync_leakguard_reader tests.test_skillsync_leakguard_smoke tests.test_skillsync_leakcheck_text"
+          SKILLSYNC_NATIVE=1 "$PY" -m unittest -v $suites 2>&1 | tee "$RUNNER_TEMP/guard-1.log"
+          SKILLSYNC_NATIVE=0 "$PY" -m unittest -v $suites 2>&1 | tee "$RUNNER_TEMP/guard-0.log"
+          { grep -E '\.\.\. skipped' "$RUNNER_TEMP/guard-1.log" || true; } | sort > "$RUNNER_TEMP/guard-skips-1.txt"
+          { grep -E '\.\.\. skipped' "$RUNNER_TEMP/guard-0.log" || true; } | sort > "$RUNNER_TEMP/guard-skips-0.txt"
+          if ! diff -u "$RUNNER_TEMP/guard-skips-0.txt" "$RUNNER_TEMP/guard-skips-1.txt"; then echo "::error::the wheel changed the skipped tests of the leak scanner"; exit 1; fi
       - name: Tests of the sieve with the wheel (SKILLSYNC_NATIVE=1, no skipped test)
         env:
           SKILLSYNC_NATIVE: '1'
