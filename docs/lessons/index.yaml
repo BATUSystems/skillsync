@@ -536,3 +536,11 @@ lessons:
     title: "Nazwa *.localhost: każda przeglądarka rozwiązuje ją po swojemu, a Chrome idzie najpierw na [::1]"
     tags: [skillsync, dashboard, identity, localhost, ipv6, browser, safari, cookies]
     paths: ['skillsync_workflow/dashboard/identity.py', 'skillsync_workflow/dashboard/http.py', 'skillsync_workflow/prototype_server.py']
+  - path: alarm-stanu-w-pelnym-biegu-sprawca-po-root-rejestru.md
+    title: "Alarm „touched real Skillsync state dirs” w pełnym biegu: sprawcę ustal po polu `root` rejestru serwera i logu startu, nie po zbieżności czasu"
+    tags: [testing, guard, dashboard, flaky, process, evidence]
+    paths: ['tests/layers_helpers.py', 'skillsync_workflow/dashboard/token.py', 'skillsync_workflow/dashboard/detach.py']
+  - path: porownanie-kokpitu-na-zywo-serwer-projektu-bez-layer.md
+    title: "Porównanie Kokpitu na żywo dwóch wersji: serwer rodzaju `project` z warstwą z `SKILLSYNC_CONFIG`, bo `--layer` i `--port` dają serwer standalone bez Historii"
+    tags: [testing, dashboard, verification, chrome, cdp, process]
+    paths: ['skillsync_workflow/dashboard/token.py', 'skillsync_workflow/dashboard/core.py', 'skillsync_workflow/dashboard/http.py']
