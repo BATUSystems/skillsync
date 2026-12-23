@@ -3,16 +3,16 @@
 import sys
 
 # Generator version (SemVer, K12): `core_min` of layers is compared with it.
-__version__ = "2.10.0"
+__version__ = "2.11.0"
 
 
 # Modules that lay next to this file and moved to a subpackage: old name -> new name below this package. The old names of `testing` (moved in
-# 2.6.0) work in all of 2.6.x and 2.7.x (removal in 2.8.0 at the earliest), those of `security` (moved in 2.8.0) in all of 2.8.x, 2.9.x and 2.10.x
-# (removal in 2.11.0 at the earliest), those of the Cockpit (moved in 2.11.0 to `dashboard`, where they lost the `dashboard_` prefix) in all of
-# 2.11.x and 2.12.x (removal in 2.13.0 at the earliest); each gives the SAME module object as the new name. The former module `dashboard` has
-# no old name: `skillsync_workflow.dashboard` is the package now, its code is `dashboard.core`. A name in `_MOVED_PACKAGES` is a prefix: it
-# covers every module below it, also one added later. `tests/test_skillsync_testing_aliases.py` pins the table and keeps the code of the
-# repository off the old names.
+# 2.6.0) work in all of 2.6.x and 2.7.x (removal in 2.8.0 at the earliest), those of `security` (moved in 2.8.0) in all of 2.8.x, 2.9.x,
+# 2.10.x and 2.11.x (removal in 2.12.0 at the earliest), those of the Cockpit (moved in 2.11.0 to `dashboard`, where they lost the
+# `dashboard_` prefix) in all of 2.11.x and 2.12.x (removal in 2.13.0 at the earliest); each gives the SAME module object as the new name. The
+# former module `dashboard` has no old name: `skillsync_workflow.dashboard` is the package now, its code is `dashboard.core`. A name in
+# `_MOVED_PACKAGES` is a prefix: it covers every module below it, also one added later. `tests/test_skillsync_testing_aliases.py` pins the
+# table and keeps the code of the repository off the old names.
 _MOVED_TO = {"test_run": "testing.test_run", "test_gate": "testing.test_gate", "test_events": "testing.test_events",
              "test_reports": "testing.test_reports", "test_adapters": "testing.test_adapters",
              "attribution": "security.attribution", "leakguard": "security.leakguard", "winacl": "security.winacl",

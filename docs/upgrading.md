@@ -34,7 +34,10 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 
 ## Przejście 2.10.0 → 2.11.0
 
-Wydanie MINOR (sekcja **Breaking** to „None.”).
+Wydanie MINOR (sekcja **Breaking** to „None.”). Warstwy `core` i `core-en` 2.11.0 mają nadal `core_min: 2.10.0`: nowe komendy, z których korzystają skille
+(`escalate`, `backlog`), działają tylko przy kluczach manifestu nowych w 2.11.0. Stare nazwy importu modułów `security`
+(`skillsync_workflow.attribution`, `skillsync_workflow.leakguard`, `skillsync_workflow.winacl`) działają także w 2.11.x; usunięte zostaną
+najwcześniej w 2.12.0.
 
 Zmiany, po których operator musi coś zrobić, są na górze listy i oznaczone **Krok**; reszta jest opcjonalna albo niewidoczna.
 

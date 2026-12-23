@@ -8,6 +8,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - None.
 
+## [2.11.0] - 2026-12-23
+
+### Breaking
+
+- None.
+
 ### Added
 
 - **`pre-implement` report line `Zastępuje:` / `Supersedes:` (CORE-2110-PREIMPL-SUPERSEDE).** A `pre-implement*.md` report may name an older report of the same run

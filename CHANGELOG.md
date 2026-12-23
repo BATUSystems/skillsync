@@ -16,6 +16,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+## [2.11.0] - 2026-12-23
+
+### Breaking
+
+- None.
+
 ### Security
 
 - **Secret mask (`common.redact`): tokens by shape, private key blocks, invisible characters, `redact.env`, Windows variable names (CORE-2110-MASK5).**
