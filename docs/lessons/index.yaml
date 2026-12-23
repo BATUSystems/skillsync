@@ -564,3 +564,7 @@ lessons:
     title: "Licznik `escalate` liczy rekordy problemu kroku, nie jedną usterkę: rundy review pod jedną nazwą kroku szybko dają `stop`"
     tags: [skillsync, workflow, escalation, checkpoint, review, orchestrator]
     paths: ['skillsync_workflow/escalation.py', 'skillsync_workflow/runs.py', 'library/skills/feature/references/claude.md', 'layers/core-en/skills/feature/references/claude.md']
+  - path: zmiana-renderera-puszczaj-straznikow-hover-aliasy-okno-zgody.md
+    title: "Zmiana renderera chipów, pakietu dashboard albo okna zgody: selekcja kroku musi zawierać strażników hover, aliasów i okna zgody"
+    tags: [skillsync, dashboard, testy, selekcja, renderer, strażniki]
+    paths: ['library/skills/dashboard/assets/dashboard-render.js', 'skillsync_workflow/dashboard/*', 'tests/test_skillsync_dashboard_hover.py', 'tests/test_skillsync_testing_aliases.py', 'tests/test_skillsync_unified_consent_window.py']
