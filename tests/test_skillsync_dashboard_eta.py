@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from skillsync_workflow import dashboard  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard  # noqa: E402
 
 START = '2026-11-13T09:00:00+01:00'
 

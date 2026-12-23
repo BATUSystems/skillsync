@@ -116,8 +116,9 @@ def problems_job_names(ci, smoke):
 
 
 # Time limits of the `test` jobs: Windows 75, macOS 60, Ubuntu 45 minutes (about 1.4-1.6 times the longest job of five runs); the job names stay.
-# Windows and Python 3.14 are informational: the aggregate job `tests` relies on this exact expression (a failed cell reports success of its job).
-TEST_CONTINUE_ON_ERROR = "${{ matrix.os == 'windows-latest' || matrix.python == '3.14' }}"
+# A cell is informational (CORE-2110-CI-MAC) when the plan says so: scripts/ci_plan.py `informational` (Windows, Python 3.14 and every macOS cell but 3.13 copy).
+# The aggregate job `tests` relies on this exact expression (a failed cell reports success of its job).
+TEST_CONTINUE_ON_ERROR = "${{ matrix.informational }}"
 # A new push cancels the jobs of a pull request only; main, the nightly run and a manual start are never cancelled by a newer run.
 CANCEL_IN_PROGRESS = "${{ github.event_name == 'pull_request' }}"
 TEST_TIMEOUT = "${{ matrix.os == 'windows-latest' && 150 || matrix.os == 'macos-latest' && 90 || 90 }}"
@@ -140,16 +141,16 @@ def problems_matrix(ci, cells=None):
     if any(c[0] == "windows-latest" and c[2] == "symlink" for c in cells):
         errs.append("kombinacja windows x symlink nie jest wykluczona")
     keys = {(c[0], str(c[1]), c[2]) for c in cells}
-    # 3.13 blocks like 3.11 and 3.12 on every system; 3.14 is informational and runs on Ubuntu only (both modes).
+    # The full matrix keeps every combination; which of them block is decided by `informational` of the plan (the test below), not by this set.
     want = ({(o, p, m) for o in ("ubuntu-latest", "macos-latest") for p in ("3.11", "3.12", "3.13") for m in ("symlink", "copy")}
             | {("windows-latest", p, "copy") for p in ("3.11", "3.12", "3.13")}
             | {("ubuntu-latest", "3.14", m) for m in ("symlink", "copy")})
     if keys != want:
         errs.append(f"zbiór kombinacji różni się od oczekiwanego: brak {sorted(want - keys)}, nadmiar {sorted(keys - want)}")
-    if not set(ci_plan.release_cells()) <= set(cells) or len(ci_plan.release_cells()) != 10:
+    if not set(ci_plan.release_cells()) <= set(cells) or len(ci_plan.release_cells()) != 6:
         errs.append(f"release matrix: {ci_plan.release_cells()}")
-    if set(ci_plan.SHARDS_BY_OS) != {"ubuntu-latest", "windows-latest", "macos-latest"} or ci_plan.SHARDS_BY_OS["macos-latest"] > 2:
-        errs.append(f"shards per system: {ci_plan.SHARDS_BY_OS} (the macOS pool is about 5 jobs)")
+    if set(ci_plan.SHARDS_BY_OS) != {"ubuntu-latest", "windows-latest", "macos-latest"} or ci_plan.SHARDS_BY_OS["macos-latest"] > 3:
+        errs.append(f"shards per system: {ci_plan.SHARDS_BY_OS} (the macOS pool is about 5 jobs, a release has one macOS cell)")
     if job.get("timeout-minutes") != TEST_TIMEOUT:
         errs.append(f"timeout test: {job.get('timeout-minutes')}")
     if ci["jobs"].get("e2e", {}).get("timeout-minutes") != 60:
@@ -597,8 +598,16 @@ class MutationTests(unittest.TestCase):
         self.assertEqual(len(ci_plan.full_cells()), 17)
         self.assertEqual(len(expand_matrix({"os": ["a", "b"], "mode": ["x"], "exclude": [{"os": "b"}], "include": [{"os": "c"}]})), 2)
 
-    def test_python_314_is_informational_and_the_other_pythons_are_not(self):
-        self.assertIn("matrix.python == '3.14'", self.ci["jobs"]["test"]["continue-on-error"])
+    def test_the_informational_cells_come_from_the_plan_and_the_expression_is_exact(self):
+        self.assertEqual(self.ci["jobs"]["test"]["continue-on-error"], TEST_CONTINUE_ON_ERROR)
+        self.assertEqual({c for c in ci_plan.full_cells() if not ci_plan.informational(c) and c[0] != "ubuntu-latest"}, {("macos-latest", "3.13", "copy")})
+        self.assertTrue(all(ci_plan.informational(c) for c in ci_plan.full_cells() if c[0] == "windows-latest" or c[1] == "3.14"))
+        ci, _ = self.mut()
+        ci["jobs"]["test"]["continue-on-error"] = "${{ matrix.os == 'windows-latest' || matrix.python == '3.14' }}"   # the old expression: macOS cells would block
+        self.assertTrue(problems_matrix(ci))
+        ci, _ = self.mut()
+        ci["jobs"]["test"]["continue-on-error"] = False
+        self.assertTrue(problems_matrix(ci))
 
     def test_drop_matrix_combination(self):
         ci, _ = self.mut()

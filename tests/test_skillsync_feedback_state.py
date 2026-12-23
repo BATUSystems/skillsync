@@ -25,9 +25,9 @@ from tests.test_skillsync_feedback_dashboard import DashboardCase
 from tests.test_skillsync_dashboard_ports import two_ports
 from tests.test_skillsync_dashboard_server import ACCEPTOR_LOGIN, APPROVER_LOGIN, COMMENTER_LOGIN, SESSION_PW_COMMENTER, SessionKit
 from tests.test_skillsync_workflow import CLI
-from skillsync_workflow import dashboard as engine
-from skillsync_workflow import dashboard_http as srv
-from skillsync_workflow import dashboard_ports as ports
+from skillsync_workflow.dashboard import core as engine
+from skillsync_workflow.dashboard import http as srv
+from skillsync_workflow.dashboard import ports
 from skillsync_workflow import feedback
 
 TOKEN = 'unit-test-token-0123456789abcdef'

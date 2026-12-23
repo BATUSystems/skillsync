@@ -178,6 +178,103 @@ def has_private_key(text):
     return any('PRIVATE KEY' in found.group(1) for found in _PRIVATE_KEY.finditer(text))
 
 
+PRIVATE_KEY_WINDOW = 65536   # a private key block is masked up to its END line, or at most this far from its header (a block that is cut off)
+
+
+def mask_private_key_blocks(text, mask='[REDACTED]'):
+    """`text` with every block `-----BEGIN ... PRIVATE KEY...-----` up to the closing `-----END ...-----` masked as a whole. A block without an END
+    line within `PRIVATE_KEY_WINDOW` characters of its header is masked up to that limit (or to the end of the text). Linear: one pass over the
+    headers, one `find` per header, and a header inside a masked block is skipped."""
+    if '-----BEGIN' not in text:
+        return text
+    pieces, done = [], 0
+    for found in _PRIVATE_KEY.finditer(text):
+        if found.start() < done or 'PRIVATE KEY' not in found.group(1):
+            continue
+        limit = min(len(text), found.start() + PRIVATE_KEY_WINDOW)
+        end_line = text.find('-----END', found.end(), limit)
+        end = limit
+        if end_line >= 0:
+            closing = text.find('-----', end_line + 8, limit)
+            end = closing + 5 if closing >= 0 else limit
+        pieces += [text[done:found.start()], mask]
+        done = end
+    return ''.join(pieces) + text[done:] if pieces else text
+
+
+# The shapes of tokens that carry no name: `(literals, pattern)`. A pattern runs only when the text holds one of its literals (a sieve, much cheaper
+# than the search; the literals are looked for in the text as it is, the patterns have no `(?i)`). A boundary is a fixed-width lookbehind at the start
+# of the pattern, so that a prefix inside a longer run (`xghp_...`, `ghp_ghp_...`) is neither a start nor a quadratic retry. Minimum lengths follow
+# the measurement of MASK-5 (no false hit on the docs and the runs of all repositories); the bare `sk-` takes alphanumerics only (a language code
+# such as `sk-SK-ViktoriaNeural` is not a token).
+# A token may follow an escape of serialized text (`\\n`, `\\u0027`, `%20`), whose last character is a letter or a digit: the plain boundary
+# would not let it start there. Every branch of a lookbehind has a fixed width. A terminal colour sequence (CSI) has no fixed width: see `mask_token_shapes`.
+_ESCAPES = r'(?<=\\[nrtfv])|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})'
+_LEFT = r'(?:(?<![A-Za-z0-9])|' + _ESCAPES + ')'
+TOKEN_SHAPES = (
+    (('ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'), re.compile(_LEFT + r'gh[pousr]_[A-Za-z0-9_-]{8,}')),
+    (('github_pat_',), re.compile(_LEFT + r'github_pat_[A-Za-z0-9_-]{8,}')),
+    (('glpat-',), re.compile(_LEFT + r'glpat-[A-Za-z0-9_-]{8,}')),
+    (('xoxa-', 'xoxb-', 'xoxp-', 'xoxr-', 'xoxs-'), re.compile(_LEFT + r'xox[abprs]-[A-Za-z0-9_-]{8,}')),
+    (('sk-ant-', 'sk-proj-', 'sk-svcacct-'), re.compile(_LEFT + r'sk-(?:ant|proj|svcacct)-[A-Za-z0-9_-]{8,}')),
+    (('sk-',), re.compile(_LEFT + r'sk-[A-Za-z0-9]{20,}')),
+    (('k_live_', 'k_test_'), re.compile(_LEFT + r'[spr]k_(?:live|test)_[A-Za-z0-9]{8,}')),
+    (('AKIA', 'ASIA'), re.compile(r'(?:AKIA|ASIA)[0-9A-Z]{16}')),
+    (('AIza',), re.compile(_LEFT + r'AIza[0-9A-Za-z_-]{30,}')),
+    (('npm_',), re.compile(_LEFT + r'npm_[A-Za-z0-9]{30,}')),
+    (('eyJ',), re.compile(r'(?:(?<![A-Za-z0-9_-])|' + _ESCAPES + r')eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{5,}')),
+    (('hooks.slack.com/services/',), re.compile(r'hooks\.slack\.com/services/[A-Z0-9]+/[A-Z0-9]+/[A-Za-z0-9]+')),
+)
+
+
+# What the scan of the outgoing feedback (`feedback.py`) always found without a left boundary and with its own minimum lengths (20 / 15): a prefix inside a longer run
+# (`xghp_...`) is still a finding there. `has_token_shape(text, loose=True)` adds these to the shapes above, so the scan loses no hit it had.
+LOOSE_SHAPES = (
+    (('ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'), re.compile(r'gh[pousr]_[A-Za-z0-9]{20,}')),
+    (('github_pat_',), re.compile(r'github_pat_[A-Za-z0-9_]{20,}')),
+    (('glpat-',), re.compile(r'glpat-[A-Za-z0-9_-]{15,}')),
+)
+
+# The prefixes of tokens that the scan of the retro records takes whole (`retro.py`: a run of word characters behind the prefix, whatever its length).
+TOKEN_PREFIX_PATTERN = r'sk-(?:ant|proj|svcacct)-|gh[pousr]_|github_pat_|glpat-|xox[abprs]-'
+
+
+def has_token_shape(text, loose=False):
+    """True when `text` holds a token of a shape of `TOKEN_SHAPES` (a sieve of literals first); `loose` also takes the shapes of `LOOSE_SHAPES`.
+    The scans of `feedback`, `prototype` and the mask of `common.redact` read one list of shapes."""
+    shapes = TOKEN_SHAPES + LOOSE_SHAPES if loose else TOKEN_SHAPES
+    return any(any(literal in text for literal in literals) and pattern.search(text) is not None for literals, pattern in shapes)
+
+
+_CSI = re.compile(r'(?:\x1b|\\(?:x1[bB]|u001[bB]|033|e))\[[0-9;:<=>?]*[ -/]*[@-~]')   # a terminal control sequence, also as it stands in serialized text
+_CSI_MARKS = ('\x1b[', '\\x1b[', '\\x1B[', '\\u001b[', '\\u001B[', '\\033[', '\\e[')
+_SEPARATOR_RANGES = (range(0xE000, 0xF900), range(0xF0000, 0xFFFFE))   # private use characters
+
+
+def _mask_shapes(text, mask):
+    for literals, pattern in TOKEN_SHAPES:
+        if any(literal in text for literal in literals):
+            text = pattern.sub(mask, text)
+    return mask_private_key_blocks(text, mask)
+
+
+def mask_token_shapes(text, mask='[REDACTED]'):
+    """`text` with every token of a known shape (`TOKEN_SHAPES`) and every private key block masked, whatever name stands before it.
+
+    A colour sequence (`ESC[01;31m`, `ESC[38;5;208m`, `ESC[K`) ends in a letter, so a token right behind it would fail the left boundary, and the
+    sequence has no fixed width for a lookbehind. The plain masking runs first (it also catches a token that a sequence of its own letters would
+    swallow, `ESC[` + `ghp_...`). Then, in a text that holds a sequence, a character that is no part of the text is put behind each sequence for a
+    second masking and taken out again afterwards. Not covered: `ESC(B`, the sequences of other kinds than CSI, the one-byte CSI (`\\x9b`), a sequence without its final letter,
+    and a text that holds every private use character (the second pass is skipped, only the plain one runs)."""
+    text = _mask_shapes(text, mask)
+    if any(mark in text for mark in _CSI_MARKS):
+        used = set(text)
+        separator = next((char for chars in _SEPARATOR_RANGES for char in map(chr, chars) if char not in used), None)
+        if separator is not None:
+            return _mask_shapes(_CSI.sub(lambda found: found.group() + separator, text), mask).replace(separator, '')
+    return text
+
+
 def has_jwt(text):
     """True when `text` holds a token of the shape `eyJ<10+>.<10+>.<5+>` that begins at a word boundary."""
     return any(_JWT_HEAD.search(text, _run_start(text, found.start(), _JWT_CHAR), max(0, found.start() - 10)) is not None

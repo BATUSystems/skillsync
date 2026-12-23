@@ -16,6 +16,120 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+## [2.11.0] - 2026-12-23
+
+### Breaking
+
+- None.
+
+### Security
+
+- **Secret mask (`common.redact`): tokens by shape, private key blocks, invisible characters, `redact.env`, Windows variable names (CORE-2110-MASK5).**
+  Tokens of known shapes are masked without a name before them (`ghp_`, `github_pat_`, `glpat-`, `xox[abprs]-`, `sk-ant-`/`sk-proj-`/`sk-svcacct-`,
+  bare `sk-` with 20+ alphanumerics, Stripe, `AKIA`/`ASIA`, `AIza`, `npm_`, JWT, Slack webhook), and a whole private key block from its header to
+  `-----END` (without it up to 64 KiB). Characters that hide a key or a value are read without them: the Cf format characters plus the invisible ones
+  outside Cf (U+034F, Hangul fillers, variation selectors, tag characters). A new key `redact.env` of the machine config lists variables whose values
+  are always masked (8+ characters, case-insensitive); a wrong value stops `link`, `instructions`, `pull`, `push` and `watch` without a path, and `retro --all`, with a fixed message (exit 2), while
+  `redact` itself never raises on it. On Windows the variable names are read from the process environment block (`GetEnvironmentStringsW`), so
+  `githubPat` is a secret there as it is elsewhere. The scans of `feedback` and `prototype question` read the same list of shapes, the scan of `retro` its list of prefixes (a bare
+  `sk-` followed by `-` or `_`, such as a language code, is no longer a shape; the minimum after a prefix is 8 characters, so `feedback send` also refuses
+  shorter tokens and ones with `_` or `-` inside than before).
+- Known limitations of the team identity (details in [docs/team-identity.md](docs/team-identity.md)): signing out does not stop the browser from
+  presenting the same certificate again (clear the certificate choice in the browser); at most 32 TLS handshakes run at once with no limit per
+  address (a denial of service on the local network is a residual risk); a CA without an e-mail list does not restrict e-mail addresses (identity
+  comes from the fingerprint only); no HSTS; the certificate prompt of a browser lists all certificates of the user, because the server does not send
+  the CA names; Windows and macOS (ACL, LibreSSL, Keychain import of a `.p12` made by OpenSSL 3) are not verified.
+
+### Added
+
+- **`pre-implement` report line `Zastępuje:` / `Supersedes:` (CORE-2110-PREIMPL-SUPERSEDE).** A `pre-implement*.md` report may name an older report of the same run
+  (`Supersedes: pre-implement.md`, among the first 20 non-empty lines, after `Verdict:`; one name per line, several lines allowed). A superseded report no
+  longer counts towards the worst verdict, so the warning after `NEEDS_CHANGES` or `BLOCKED` disappears after a repeated gate and a new report, without
+  deleting the history. Ignored: a name outside `pre-implement*.md` or with `/`, `\`, `..`, a target without a valid verdict, a symlink, a report that
+  names itself, and every edge of a cycle; a chain leaves the first report only; a superseding report with `NEEDS_CHANGES`/`BLOCKED` still warns.
+  Without the line nothing changes; the fields of `status --json` `preImplement` are the same.
+- **Team identity by client certificate (NOPASS part B).** A team member signs in to the Cockpit of a shared computer with a client certificate, without
+  a password or an account in `users.json`; the role `approver` (GO, CP, READY) belongs only to the members the team registry names that way.
+  New commands (they need the `openssl` command): `skillsync identity ca-init` (team CA: EC P-256 key encrypted with a password, certificate with
+  critical name constraints), `identity init` (member key and certificate request), `identity sign` (the CA signs: `clientAuth` only),
+  `identity export` (`.p12` for a browser), `identity server-cert` (server certificate from the same CA) and `identity team list|check`.
+  The registry is the file `identity/team.yaml` of the organisation layer, read only from the approved (committed) revision; the only identity of a
+  member is the SHA-256 fingerprint of the DER certificate, checked at every request. `skillsync dashboard serve` opens one more socket with TLS
+  (`dashboard.identity.tls` in the machine config: `cert`, `key`, `ca`, `port`, `bind`) when `dashboard.identity.team: true` is set in both the
+  project manifest and the machine config. The Cockpit page works over it with reads only for a live certificate session
+  (`POST /_identity/cert-session`); the login link, the frame, the session handover, the prototypes, the password and the stream `/events` are off there.
+  `skillsync doctor` warns (never an error) about the team setup: no `openssl`, a project manifest that asks for it while the machine config does not, server credentials,
+  the CA file, `ca_fingerprint` of the registry, a registry that is not `approved`, and a server or CA certificate that expires within 30 days (the certificates of the members are not watched). Only a project with `dashboard.identity.team: true` in its manifest gets these notes.
+  A server certificate made for an address alone has the fixed common name `skillsync-server` (an address as the common name was refused under the DNS name
+  constraints of the CA by OpenSSL 3.x), and a registry file in the working tree that differs from the committed one only in its line endings (`core.autocrlf`
+  of Git for Windows writes CRLF) is the committed registry; any other difference still makes it `dirty`, and the members always come from the committed revision.
+  See [docs/team-identity.md](docs/team-identity.md), [docs/security.md](docs/security.md) and [docs/dashboard-contract.md](docs/dashboard-contract.md).
+- **Optional native line sieve of the leak scanner (CORE-2900-R1).** `skillsync_native.sieve` (Rust, in `rust/`, a separate package that `skillsync` does not install) lets the scanner of `leakcheck`, the git hooks and `leakguard` skip lines that hold none of the literals of the patterns and identities; `re` still decides on every line that passes, so the result is the same with and without the module. Built-in patterns carry a `prefilter` literal (read only from the generator's own files; a pattern of a project or target switches the sieve off for the scan), a line with a non-ASCII character always passes, and the answer of the module is validated (its shape on every call, and a known answer to a probe text with every kind of line break before the module is used: a module of the right version that answers wrong is not used). `SKILLSYNC_NATIVE`: empty = used when installed and fitting (any failure falls back to the full scan), `0` = off, `1` = required (a missing or failing module is BLOCKED) wherever the scan can be sieved (a scan of commits only, or one with a project or target pattern, runs in full whatever the value). Measured on the repository tree: 11.4 s → 2.5 s on Windows (same findings).
+- **Manifest key `workflow.escalation` and the read-only command `skillsync escalate` (CORE-2110-ESCALATE).** An opt-in list of rules in the project manifest tells the orchestrator which `model` and `effort` to use for the next sub-agent call of a step that failed again, by the number of failed attempts, optionally narrowed by `role` and `cause_key`. `skillsync escalate <path> --run <run-id> --step <step>` reads the records of the run and prints the rule that applies and whether the step should stop; with `--note` it appends one line to `checkpoints.md`. Without the key nothing changes. `doctor` reports an invalid key as an error (a `model` must match `[A-Za-z0-9._:/[]-]{1,100}`), and `escalate` then returns BLOCKED (exit 2); a `--note` line that is not written (a link, a UTF-16 file, a write error) is BLOCKED too. The command starts no sub-agent. See docs/manifest.md and docs/cli.md.
+- **Manifest key `workflow.backlog` and the commands `skillsync backlog show` and `skillsync backlog progress` (CORE-2110-BACKLOG-INTAKE).** An opt-in key names the backlog file of a project without a tracker (a Markdown checklist of `- [ ] KEY title` lines) and a progress file next to it. `backlog show` reads one item by its key (read only; the title and the description are untrusted data, the result carries a notice). `backlog progress` appends rows built from the done and waiting segments of the run checkpoints to the end of the progress file; each row has an anchor `run-id#n`, so a repeated call adds nothing new, and earlier bytes of both files are never changed. `doctor` checks the key. Without the key nothing changes. See docs/manifest.md, docs/cli.md and docs/workflow.md.
+
+### Changed
+
+- **Repository and CI (no change to the product code):** the workflow `rust-wheel` also runs the job `differential` (the wheel next to the product, the sieve tests with `SKILLSYNC_NATIVE=1`, three systems, Python 3.11 and 3.13, zero skipped tests; the suites of the leak scanner with the wheel and without it, both green with the same skipped tests) and the job `checksums` (SHA256 sums of the wheels); its `paths` include the sieve, the scanner and the pattern files. Nothing is published.
+- **CI of a release and of a selected pull request has one macOS cell and one Windows cell (CORE-2110-CI-MAC).** The `release` tier runs 6 cells (Ubuntu 3.11 and
+  3.14 in both modes, macOS 3.13 `copy`, Windows 3.13 `copy`) instead of 10, and `selected` runs macOS 3.13 `copy` and Windows 3.13 `copy` instead of macOS 3.13 `symlink`
+  and Windows 3.12 `copy`. The macOS cell blocks and has 3 shards (was 2); every other macOS cell, which only the `full` tier runs, and every Windows cell are informational.
+  Which cell does not block comes from the plan (`informational` in `scripts/ci_plan.py`, read by `continue-on-error` of `ci.yml`), so the tests and the YAML share one
+  source. Before READY of a release the full runs on macOS (both modes) and on Windows run locally on the sha of the candidate. The aggregate check `tests`, the ruleset,
+  `rust-wheel.yml` and `release-smoke.yml` are unchanged.
+- **The warning of the `pre-implement` verdict says how to clear it (PL and EN):** a new gate and a new report with the line `Supersedes: name-of-the-old-report`.
+  The skill `pre-implement` (PL and EN) and `docs/workflow-details.md` §8 describe the step.
+- **`doctor` after the attribution patterns changed:** the copy of the hook script that holds the attribution patterns differs from the generator data until `skillsync link` runs; `doctor` reports it with the existing warning "differ from the generator data (outdated copy)" and the step `skillsync link` (the new `prefilter` fields change that data). The copy stays at least as strict as before.
+- **Cockpit, the tab "Testy": a run that ended `BLOCKED` is "blocked", no longer "interrupted".** The attempt reader and the `tests` data of the page
+  give the new state `blocked` (PL "zablokowany", EN "blocked") when the recorded end is `BLOCKED`: the run ended without a trustworthy result
+  (the command did not run, hit its timeout or was stopped by a signal, or exited 0 without a positive test count or with failures in its output),
+  with its reason from `end.reason` in the body of the section. "Interrupted" stays for a run without a recorded end whose process is gone or has
+  been silent past the threshold, and for an end with a missing or unknown status. Same chip style as "interrupted"; the event file format (`v: 1`)
+  is unchanged, so older files read by the new rule. The test gate is unchanged: only `passed` is a proof. An older page shows no label for the new state.
+- **The Cockpit modules in their own package:** `skillsync_workflow/dashboard.py` is now `skillsync_workflow/dashboard/core.py`,
+  and `dashboard_agents`, `dashboard_attach`, `dashboard_detach`, `dashboard_estimates`, `dashboard_forecast`, `dashboard_http`, `dashboard_ports`,
+  `dashboard_sessions`, `dashboard_tests`, `dashboard_token`, `identity` and `servers` live in `skillsync_workflow/dashboard/` without the prefix
+  (`dashboard.http`, `dashboard.identity`, `dashboard.servers`, …). Their old names are deprecated: they keep working through 2.11.x and 2.12.x,
+  give the same module objects as the new names, and are removed in 2.13.0 at the earliest. The former module `skillsync_workflow.dashboard` has no
+  alias, because the name is now the package: reading an attribute of it (e.g. `dashboard.build_status`) raises `AttributeError` naming
+  `skillsync_workflow.dashboard.core`, while `from skillsync_workflow.dashboard import build_status` raises a plain `ImportError`
+  ("cannot import name") without it. Reading plans, checkpoints, documents and git moved out of the Cockpit into `doctext`, `gitread`, `netaddr`
+  (kernel), `plan_text`, `plan_docs` and `waiting`, so `status`, `plan-fresh`, `review-round` and `prototype` no longer import the status page.
+  Behaviour, CLI, JSON, formats and exit codes are unchanged. Stop `skillsync-ctl` and the servers before updating and start them again afterwards
+  (see [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.10.0 → 2.11.0").
+- For developers: the packages `dashboard` and `prototypes` have a strict boundary in `scripts/packages.yaml`; the only `compat` entry is
+  `quality` → `dashboard.identity` (`doctor` reads the owner identity on use). `_MOVED_TO` in `skillsync_workflow/__init__.py` maps an old name
+  to the full new one, and `scripts/merge_modules.py` counts a change of the former `dashboard.py` as a change of `dashboard.core` (`BECAME_PACKAGE`).
+  `py_compile` in CI and in the documented checks covers `skillsync_workflow/dashboard/*.py`.
+- **`cargo test` runs: ignored tests are skipped tests.** `skillsync test-run` now counts the `I ignored` of every `test result:` line of `cargo test` as skipped,
+  on every path (adapter, no adapter, `--format lines`). A run with `#[ignore]` tests and exit code 0 therefore ends `BLOCKED`
+  ("Skipped tests require explicit disposition") unless `--allow-skips` is given; before, those tests were not counted and the run passed.
+  The same rule holds for `skillsync validate --run` and `skillsync smart-test --run`: a check that runs `cargo test` with ignored tests now ends `BLOCKED`
+  unless the check sets `allow_skips: true` (see docs/domain/statuses-and-exit-codes.md).
+
+### Fixed
+
+- **`doctor`: the check `tests-reporter-missing` is still judged when `package.json` cannot be read.** A `package.json` that was deleted or swapped for a link between the check and the read used to end the check silently (no finding at all); now it counts as a `package.json` without a reporter, so the finding is kept for an Angular project that has none. Behaviour change: a `package.json` that is a link used to be read (its content could silence the finding); it is skipped now, as a link to `angular.json` already was.
+- **Reading files without following a link (CORE-2110-PLAN-READ-C), third part after 2.8.0 and 2.10.0.** Six more readers check a path and then open it by name; a link put in place after the check (or already there) let a file from outside the project be read. They now read through `doc_open`: the record of a run in the test gate (`waived_steps`, `passed_steps`: a record outside the project can no longer waive or pass a `[T]` step), `angular.json` and `package.json` in `doctor`, the branch from `.git/HEAD` and the `gitdir` of a worktree in the Cockpit, the stamp of the history list (`.git`, `commondir`) and the plan read by a status change (`archive`, `abandon`, `unarchive`). A deleted file is read as missing; the plan of a status change that vanished is `planGone`. No schema or field changes. Not covered: files of skill layers, readers of milestones, lists of directory names in the test gate.
+- **`test-run` counts every test binary of `cargo test`.** In a workspace with several test binaries (the library, `tests/*.rs`, the doc-tests) `test-run`
+  took the first `N passed` of the output: a first binary without tests gave `counts.total = 0` and `BLOCKED` "Zero executed tests" on a green run, and
+  the later binaries were left out of the total. The counters now add up every `test result: ok|FAILED. P passed; F failed; I ignored;` line (run `P + F`,
+  failed `F`, skipped `I`), recognised by the shape of the output, so also without an adapter, with `--format lines`, `cargo make test` or a script.
+  When the output has such lines, they alone give the run and skipped counts: a summary of another tool in the same output is not added.
+  The `cargo-test` and `cargo-test-serial` adapters report a complete stream (`source: adapter`) when those sums equal the tests they saw; otherwise
+  the counters come from the sums (`source: regex`). See [docs/cli.md](docs/cli.md), section "Adapter stanu pojedynczych testów".
+- **`test-run`: a failed `cargo test` binary behind exit code 0 is not a PASS.** With the counters read from the output (`source: regex`: no adapter,
+  `--format lines` without `PASS`/`FAIL` lines, `cargo-test` with `-q`), `cargo test || true` or a wrapper that hides the exit code ended PASS and counted the failed tests as
+  passed. The `F failed` of the `test result:` lines now counts as failures the exit code hides: the run ends `BLOCKED` ("the exit code is 0 but
+  the output reports N failed tests"), like the summaries of unittest, pytest, Playwright, Vitest and Jest.
+- **`test-run`: several `unittest` modules in one command are counted whole.** Modules run one after another in one command (a loop of `python -m unittest <module>`, the logs glued)
+  print one block each (`Ran N tests` and one `OK (...)` or `FAILED (...)` line), and the counters read the first block only, so a run of 1203 tests was recorded as 22
+  and a run of 418 as 2 (status and exit code were right; the counters had `source: regex`). The counters now sum every `Ran N tests` line and every `skipped=N` of a closing
+  `OK (...)` / `FAILED (...)` line, both read from the start of a line (a coloured closing line of Python 3.13 and a Windows console are read too), so a `-v` line that names `skipped=` in its text does not count; the failures of the blocks are summed too
+  (`FAILED (failures=…, errors=…, unexpected successes=…)`, `expected failures` do not count, also the failures that a clean exit code hides, and the pytest summaries). A run of one block reads as before. The defect is older
+  than 2.11.0 (2.10.0 reads the same way).
+
+
 ## [2.10.0] - 2026-12-19
 
 ### Breaking

@@ -33,7 +33,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
 from layers_helpers import guard_real_state  # noqa: E402
-from skillsync_workflow import dashboard_attach, dashboard_http, dashboard_token, i18n, status  # noqa: E402
+from skillsync_workflow import i18n, status  # noqa: E402
+from skillsync_workflow.dashboard import attach as dashboard_attach, http as dashboard_http, token as dashboard_token
 from tests.test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 from tests.test_skillsync_prototype import PrototypeFixture  # noqa: E402
 from tests.test_skillsync_prototype_chat_accept import ChatProject  # noqa: E402
@@ -103,7 +104,7 @@ class FieldInventory(unittest.TestCase):
     def test_an_allowed_literal_is_accepted_only_when_listed(self):
         text = 'port 5171 trzyma projekt other'
         self.assertEqual(polish_problems([text]), [text])
-        self.assertEqual(polish_problems([text], {('dashboard_token.py', 'port_owner', 'trzyma projekt')}), [])
+        self.assertEqual(polish_problems([text], {('dashboard/token.py', 'port_owner', 'trzyma projekt')}), [])
 
     def test_the_allowed_list_matches_the_source(self):
         for file, function, text in ALLOWED_POLISH:

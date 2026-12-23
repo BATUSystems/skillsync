@@ -1583,6 +1583,7 @@ function summary(m) {
         sec('GRN', 'passed', [att(1, 'passed', cnt({ total: 2, passed: 2 }), { exit: 0 })]),
         sec('RED', 'failed', [att(1, 'failed', cnt({ total: 3, passed: 2, failed: 1 }), { exit: 1 })]),
         sec('NOEX', 'interrupted', [att(1, 'interrupted', cnt({ total: 2, passed: 2 }), { exit: null })]),
+        sec('BLK', 'blocked', [att(1, 'blocked', cnt({ total: 0 }), { exit: 0, levels: 'command', reason: 'brak dodatniej liczby testów' })]),   // TESTLOG: koniec BLOCKED
         sec('RUN', 'running', [att(1, 'running', cnt({ total: 3, passed: 1, running: 1, waiting: 1 }), { exit: null })]),
         sec('HIST', 'failed', [att(2, 'failed', cnt({ total: 2, passed: 2 }), { exit: 3 }), att(1, 'passed', cnt({ total: 2, passed: 2 }), { exit: 0 })]),
         sec('LVC', 'failed', [att(1, 'failed', cnt({ total: 0 }), { exit: 1, levels: 'command', tool: 'make', command: 'make test' })]),   // poziom „polecenie”: bez wyników testów
@@ -1591,7 +1592,11 @@ function summary(m) {
       ];
       const m = mount(build(sections, 1), { now: NOW['plan-in-progress'] });
       const out = {};
-      for (const id of ['CMDF', 'PYT', 'TMO', 'GRN', 'RED', 'NOEX', 'RUN', 'HIST', 'LVC', 'NOC', 'STR']) out[id] = report(m, id);
+      for (const id of ['CMDF', 'PYT', 'TMO', 'GRN', 'RED', 'NOEX', 'BLK', 'RUN', 'HIST', 'LVC', 'NOC', 'STR']) out[id] = report(m, id);
+      const chipOf = (id) => { const n = m.root.querySelector('#tsec-' + id + ' .tsec-head .sum .chip'); return n ? { text: text(n), cls: n.getAttribute('class') } : null; };
+      out.chips = { BLK: chipOf('BLK'), NOEX: chipOf('NOEX') };
+      m.root.querySelector('#tsec-btn-BLK').click();
+      { const n = m.root.querySelector('#tsec-body-BLK .tlevel'); out.BLKlevel = n ? text(n) : null; }
       const FULL = 'wyniki ok dotyczą tylko testów, które zdążyły się wykonać';
       const bodyNote = (id) => { const n = m.root.querySelector('#tsec-body-' + id + ' .cmd-failed-note'); return n ? text(n) : null; };
       const bodyOf = (id) => m.root.querySelector('#tsec-body-' + id) !== null;
@@ -2848,6 +2853,17 @@ class RendererNodeTests(unittest.TestCase):
         self.assertIn("kod 3", s["HIST"]["head"])
         self.assertFalse(s["HISTold"]["inHead"])
         self.assertTrue(s["HISTnew"]["inHead"])
+
+    def test_testlog_blocked_section_has_its_own_label_with_the_warning_chip_and_reason(self) -> None:
+        # TESTLOG K1: a run that ended BLOCKED reads "zablokowany", not "przerwany"; same chip style as "przerwany" (Q4), reason in the body
+        s = self.out["extra"]["coreTap"]["states"]
+        self.assertEqual(s["chips"]["BLK"]["text"], "zablokowany")
+        self.assertEqual(s["chips"]["NOEX"]["text"], "przerwany")
+        self.assertEqual(s["chips"]["BLK"]["cls"], s["chips"]["NOEX"]["cls"])
+        self.assertIn("s-warn", s["chips"]["BLK"]["cls"])
+        self.assertNotIn("przerwany", s["BLK"]["head"])
+        self.assertFalse(s["BLK"]["inHead"], "exit 0: no 'command failed' chip")
+        self.assertIn("brak dodatniej liczby testów", s["BLKlevel"] or "")
 
     def test_core_tap_command_failed_state_levels_counts_and_exit_type(self) -> None:
         s = self.out["extra"]["coreTap"]["states"]

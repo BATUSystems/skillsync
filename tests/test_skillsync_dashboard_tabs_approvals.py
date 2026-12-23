@@ -35,8 +35,8 @@ from tmp_paths import descend  # noqa: E402
 from plan_gate_fixture import fit  # noqa: E402
 
 from layers_helpers import guard_real_state  # noqa: E402
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
-from skillsync_workflow import dashboard_ports as ports  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
+from skillsync_workflow.dashboard import ports  # noqa: E402
 from skillsync_workflow import dashboard_worktrees as dw  # noqa: E402
 from skillsync_workflow import feedback  # noqa: E402
 from skillsync_workflow import status as status_core  # noqa: E402

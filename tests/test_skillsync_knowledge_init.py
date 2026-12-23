@@ -6,7 +6,7 @@ import unittest
 
 import yaml
 
-from skillsync_workflow import dashboard
+from skillsync_workflow.dashboard import core as dashboard
 from tests.test_skillsync_workflow import CLI, WorkflowFixture
 import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402

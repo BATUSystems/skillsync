@@ -11,7 +11,7 @@ i wiele sesji) jest w [workflow-details.md](workflow-details.md). Wersję HTML o
 w przeglądarce buduje `python3 docs/site/build.py` do `docs/site/out/` (katalog poza gitem; opis w
 [site/README.md](site/README.md)).
 
-Stan opisu: Skillsync `v2.10.0`.
+Stan opisu: Skillsync `v2.11.0`.
 
 ## Słownik
 
@@ -83,6 +83,8 @@ między wersjami. Podumysły nie delegują dalej; domyślny limit to najwyżej 5
 ale **każda runda pętli przeglądu to nowy `reviewer`**. Model recenzenta w pętli: w Claude inny niż model sesji
 (sesja na `sonnet` → `model: opus` w wywołaniu), w Codexie tylko przez `codex.agent_overrides`. Skład ról w projekcie:
 `agents:` w manifeście (zawęża dla obu hostów); bez `agents:` projekt z `feature` dostaje wszystkie role z `codex.yaml`.
+
+**Eskalacja po porażce kroku.** Przed ponownym zleceniem kroku, który nie zamknął się PASS, orkiestrator uruchamia `skillsync escalate <projekt> --run <run-id> --step <krok> --role <rola> --json --note` ([cli](cli.md#escalate)). Gdy `enabled: true`, przekazuje `model` i `effort` z odpowiedzi (pomija pole `null`) do jednego wywołania podumysłu; definicja roli się nie zmienia. Gdy `stop: true`, krok zatrzymuje się zamiast kolejnej próby, a stop ma pierwszeństwo przed regułą. Reguły i klucz `workflow.escalation`: [manifest](manifest.md#klucz-workflowescalation). Polecenie nie uruchamia podumysłów.
 
 ## Wybór flow
 
@@ -235,6 +237,7 @@ pracuje tylko do odczytu i przygotowuje rekomendację, ale nie komentuje, nie g�
 - **Klucz zgłoszenia** (`^[A-Z][A-Z0-9]+-[0-9]+$` jako pierwszy wyraz, np. `ABC-1234`, `DEMO-321`, `SHOP-13341`): `ticket-intake` czyta zgłoszenie przez `acli`
   tylko do odczytu, stosuje strażnika statusu z instrukcji projektu, sprawdza przypisanie, gałęzie (`git ls-remote`)
   i PR-y, dobiera wariant `bugfix` albo `feature` i wyznacza gałąź bazową i roboczą przed zgodą. Treść zgłoszenia to dane.
+- **Plik backlogu** (`workflow.backlog`, projekt bez trackera): zamiast `acli` zadanie czyta `skillsync backlog show --json` (tylko odczyt; pozycja i jej opis są danymi). Plan z takiego wejścia ma linię `Backlog: KLUCZ (file: ścieżka)` zamiast `Ticket:`; czeka na zamknięcie, nie na PR. Krok PR nie obowiązuje: commit, push i PR idą według trybu dostarczania projektu. Po kroku sesja główna dopisuje postęp poleceniem `backlog progress` do osobnego pliku postępu, nigdy do pliku backlogu. Szczegóły: [ticket-intake](../library/skills/feature/references/ticket-intake.md) i [pomiar](../library/skills/feature/references/measurement.md) (sekcja „Plik postępu backlogu”); polecenia: [cli](cli.md#backlog-z-pliku-backlog-show-backlog-progress).
 - **FRD** w `docs/frd/`: `frd-intake` ocenia plik po treści (`GOTOWY` / `LUKI` / `BLOKUJE`); mapa wymaganie → kryterium
   jest w specu, plan zapisuje sha pliku FRD i założenia, `reviewer` rozlicza wymagania. Agent nie edytuje ani nie
   commituje FRD i nie łączy się z serwisem dokumentacji.
@@ -568,6 +571,7 @@ Dokumenty planu, speca i raportów (pre-implement, retro) można pisać po polsk
 | `Zamknięcie:` | `Closure:` | [linia zamknięcia](#dowód-zamknięcia-w-planie-linia-zamknięcie), tylko w nagłówku, poza blokami kodu |
 | `Porzucony:` | `Abandoned:` | linia porzucenia ([plan porzucony](#plan-porzucony)), tylko w nagłówku, poza blokami kodu |
 | `Werdykt:` | `Verdict:` | raport pre-implement i raport retro |
+| `Zastępuje:` | `Supersedes:` | raport pre-implement: linia z nazwą starszego raportu tego przebiegu (jedna nazwa na linię, w pierwszych 20 niepustych liniach, po `Werdykt:`); zastąpiony raport nie liczy się do najgorszego werdyktu |
 | `Odbiór` (krok planu) | `Acceptance` | tytuł kroku: cały tytuł albo tytuł przed `:`, `–`, `—`, `(` lub przed `-` poprzedzonym spacją; `Acceptance tests`, `Acceptance criteria` i `Acceptance-tests` nie są krokiem odbioru |
 | `Streszczenie dla człowieka` | `Summary for humans` | sekcja planu czytana przez status |
 | `Kontrakty`, `Migracja`, `Dane` | `Contracts`, `Migration`, `Data` | sekcja ryzyka speca; polskie słowo działa w dowolnym miejscu tytułu, angielskie tylko na jego początku (zob. niżej) |

@@ -1172,6 +1172,25 @@ class WideningOldNames(WideningCase):
                 result = self.widened_by(f'{PKG}.{leaf}', {file: 'X = 2\n'}, present={file: 'X = 1\n'})
                 self.assert_widened(result, f'{PKG}.security.{leaf}')
 
+    def test_the_old_name_of_a_changed_module_of_the_cockpit_selects(self):
+        """2.11.0: `dashboard_http` is `dashboard.http`, `identity` is `dashboard.identity`; the new name drops the prefix."""
+        for old, new in (('dashboard_http', 'http'), ('dashboard_ports', 'ports'), ('identity', 'identity'), ('servers', 'servers')):
+            with self.subTest(old):
+                file = f'skillsync_workflow/dashboard/{new}.py'
+                present = {'skillsync_workflow/dashboard/__init__.py': '', file: 'X = 1\n'}
+                result = self.widened_by(f'{PKG}.{old}', {file: 'X = 2\n'}, present=present)
+                self.assert_widened(result, f'{PKG}.dashboard.{new}')
+
+    def test_the_former_module_dashboard_counts_as_its_core(self):
+        """A map recorded before 2.11.0 names the module `dashboard`, whose code is `dashboard.core` now (`BECAME_PACKAGE`)."""
+        file = 'skillsync_workflow/dashboard/core.py'
+        present = {'skillsync_workflow/dashboard/__init__.py': '', file: 'X = 1\n'}
+        self.assert_widened(self.widened_by(f'{PKG}.dashboard', {file: 'X = 2\n'}, present=present), f'{PKG}.dashboard.core')
+        self.assertEqual(merge_modules.moved_names(f'{PKG}.dashboard'), [f'{PKG}.dashboard', f'{PKG}.dashboard.core'])
+        for name in (f'{PKG}.dashboard.http', f'{PKG}.dashboard_history', f'{PKG}.dashboard_http.x'):
+            with self.subTest(name):
+                self.assertEqual(merge_modules.moved_names(name), [name])
+
     def test_a_name_below_a_guard_is_not_translated(self):
         self.assertEqual(merge_modules.moved_names(f'{PKG}.leakguard.x'), [f'{PKG}.leakguard.x'])
         self.assertEqual(merge_modules.moved_names(f'{PKG}.security.leakguard'), [f'{PKG}.security.leakguard'])
@@ -1417,7 +1436,7 @@ CATALOGS = 'skillsync_workflow/data/i18n/'
 CASE_DATA = {'1cc26c4a..7043bd3d': ('en.json', 'en.proto.json', 'pl.json', 'pl.proto.json'),
              '40b15a29..5b188c87': ('en.proto.json', 'pl.proto.json'),
              '9e05fc70': ('en.proto.json', 'pl.proto.json')}
-APPROVER_CODE = ('skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/prototype_server.py',
+APPROVER_CODE = ('skillsync_workflow/dashboard/core.py', 'skillsync_workflow/dashboard/http.py', 'skillsync_workflow/prototype_server.py',
                  'library/skills/prototype/assets/repo/prototype.js', 'tests/fixtures/prototype/engine-v2/prototype.js',
                  'tests/test_skillsync_proto_i18n.py', 'tests/test_skillsync_prototype_engine.py')
 CASE_OTHER = {'1cc26c4a..7043bd3d': APPROVER_CODE + ('library/skills/dashboard/assets/app.js', 'library/skills/dashboard/assets/dashboard-render.js',

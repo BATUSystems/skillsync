@@ -669,14 +669,14 @@ class LogUnreadable(LogStateCase):
         self.put_plan()
         self.record()
         self.checkpoint('- 10:00 w toku: A-1')
-        real = plan_fresh.dashboard.read_text
+        real = plan_fresh.doctext.read_text
 
         def refuse(path, *args):
             if Path(path).name == 'checkpoints.md':
                 raise PermissionError('denied')
             return real(path, *args)
 
-        with mock.patch.object(plan_fresh.dashboard, 'read_text', refuse):
+        with mock.patch.object(plan_fresh.doctext, 'read_text', refuse):
             self.assertEqual(self.state(), ['checkpoints-unreadable'])
 
 

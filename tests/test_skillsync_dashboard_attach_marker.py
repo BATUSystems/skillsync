@@ -24,9 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from skillsync_workflow import dashboard_attach as attach_cmd  # noqa: E402
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
-from skillsync_workflow import dashboard_token as dt  # noqa: E402
+from skillsync_workflow.dashboard import attach as attach_cmd  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
+from skillsync_workflow.dashboard import token as dt  # noqa: E402
 from skillsync_workflow import dashboard_worktrees as dw  # noqa: E402
 from tests import test_skillsync_dashboard_observer as obs  # noqa: E402
 from tests import test_skillsync_dashboard_worktrees as wtt  # noqa: E402

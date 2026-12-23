@@ -11,8 +11,9 @@
 # `route` must return for it, `max_bytes` the budget of the records ONE module file of the package routes to (report only; the first value
 # is the measurement rounded up to 8 KiB). A new module needs no entry here; a record with its path in `paths` of the index covers it.
 version: 1
-strict: [kernel, security, testing]
-compat: []   # no exceptions: `security` imports only the kernel
+strict: [kernel, security, testing, prototypes, dashboard]
+compat:   # one exception (CORE-2110-M3 Q6): `doctor` reads the owner identity, imported on use only
+  - {from: quality, to: dashboard.identity}
 packages:
   - id: kernel
     modules:
@@ -21,13 +22,17 @@ packages:
       - checkpoint_log    # imports `re` and `common`; the readers of `checkpoints.md` for `test-run` and the status page
       - common
       - doc_open          # opens a project document without following a link; imports only the standard library, so `testing` may use it
+      - doctext           # reading project documents (plain, secrets masked, below a base); moved from `dashboard` in M3
       - filestate
       - fsutil
+      - gitread           # the project repository from its `.git` files; moved from `dashboard` in M3
       - i18n
       - lazymod
       - limits
+      - linesieve         # the optional native line sieve of the leak scanner; imports only the standard library (lazily `skillsync_native`)
       - locks             # file locks and `retry_transient`; `prototype_server` carries a generated copy for its standalone form
       - machine_config
+      - netaddr           # addresses of this machine (bounded name lookup); moved from `dashboard_ports` and `dashboard_http` in M3
       - oserrors
       - pathfmt
       - protocol_tokens
@@ -84,14 +89,20 @@ packages:
   - id: workflow
     modules:
       - agent_runs
+      - backlog
+      - backlog_cli
       - ceremony
       - claims
+      - dashboard_history     # plan status changes and their history (`status` → `abandon_plan`); a flat file in `workflow` since M3
+      - dashboard_listen      # the `dashboard` settings, validated outside the status page too (`milestone_source`, `quality`); since M3
+      - dashboard_worktrees   # worktree settings of the status page, read by `milestone_source`; since M3
       - delivery
       - delivery_mode
       - dispatch
       - dispatch_state
       - e2e
       - environment
+      - escalation
       - feedback
       - hostmetrics
       - knowledge
@@ -114,6 +125,7 @@ packages:
       - stopsignal
       - supersedes
       - tracker_http
+      - waiting           # what a session waits for and the expert questions; moved from `dashboard` in M3
     knowledge:
       sample: quality
       max_bytes: 196608
@@ -148,12 +160,10 @@ packages:
         - docs/domain/expert-questions.md
   - id: dashboard
     modules:
-      - dashboard
-      - dashboard_*
-      - identity          # the owner identity of the status page
-      - servers
+      - dashboard          # the package `skillsync_workflow/dashboard/` (since M3): `core`, `http`, `identity`, `servers` and the other parts
+      - dashboard.*
     knowledge:
-      sample: dashboard_http
+      sample: dashboard.http
       max_bytes: 114688
       expect:
         - docs/domain/dashboard-server.md

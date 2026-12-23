@@ -1,15 +1,27 @@
-# Builds the wheel of the optional native module (rust/) and imports it. It only builds: nothing is published, no release asset
-# is attached, and the jobs are not a required check. It runs when rust/ or this file changes and on a version tag (GitHub does
-# not evaluate path filters for tags). The product does not use the module. Guarded by tests/test_skillsync_native_scaffold.py.
+# Builds the wheel of the optional native module (rust/) and imports it (job wheel); installs that same wheel next to the product and runs the
+# tests of the line sieve with it, with no skipped test (job differential); and writes the SHA256 sums of the wheels (job checksums). It only
+# builds: nothing is published, no release asset is attached (that is a separate step by the owner, see docs/development.md), and the jobs are
+# not a required check. It runs when rust/, the sieve of the leak scanner or this file changes and on a version tag (GitHub does not evaluate
+# path filters for tags). Guarded by tests/test_skillsync_native_scaffold.py.
 name: rust-wheel
 
 on:
   pull_request:
-    paths: ['rust/**', '.github/workflows/rust-wheel.yml']
+    paths: &paths
+      - 'rust/**'
+      - '.github/workflows/rust-wheel.yml'
+      - 'skillsync_workflow/linesieve.py'
+      - 'skillsync_workflow/security/**'
+      - 'skillsync_workflow/data/leakguard-patterns.yaml'
+      - 'skillsync_workflow/data/attribution-patterns.json'
+      - 'tests/test_skillsync_native_sieve.py'
+      - 'tests/test_skillsync_linesieve*.py'
+      - 'tests/test_skillsync_leakguard*.py'
+      - 'tests/test_skillsync_leakcheck_text.py'
   push:
     branches: [main]
     tags: ['v*']
-    paths: ['rust/**', '.github/workflows/rust-wheel.yml']
+    paths: *paths
 
 permissions:
   contents: read
@@ -81,5 +93,105 @@ jobs:
         with:
           name: rust-wheel-${{ matrix.os }}
           path: rust/dist/*.whl
+          if-no-files-found: error
+          retention-days: 7
+
+  # The same wheel as above, installed into a venv next to the product (run from the checkout), on both Pythons and all three systems.
+  # The tests of the sieve must not skip: a skip would mean that the wheel was not used (the zero-skip rule of this job).
+  differential:
+    name: differential (${{ matrix.os }}, Python ${{ matrix.python }})
+    needs: wheel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.11', '3.13']
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      # Pinned by sha (v7.0.0).
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: rust-wheel-${{ matrix.os }}
+          path: wheel
+      - name: Install the wheel and PyYAML into a venv
+        run: |
+          wheels=(wheel/*.whl)
+          [ "${#wheels[@]}" = 1 ]
+          python -m venv "$RUNNER_TEMP/venv"
+          if [ "$RUNNER_OS" = Windows ]; then py="$RUNNER_TEMP/venv/Scripts/python.exe"; else py="$RUNNER_TEMP/venv/bin/python"; fi
+          "$py" -m pip install "${wheels[0]}" "PyYAML==6.0.2"
+          echo "PY=$py" >> "$GITHUB_ENV"
+      # The suites of the leak scanner itself (corpus and mutants against the frozen scanner, every mode of leakcheck, the reader, the CLI)
+      # with the wheel and without it: both green and the same skipped tests (the skips there are of the system: no zsh, no symlinks).
+      - name: Leak scanner suites with the wheel and without it (the same results, the same skipped tests)
+        env:
+          PYTHONPATH: tests
+        run: |
+          set -o pipefail
+          suites="tests.test_skillsync_leakguard_differential tests.test_skillsync_leakguard tests.test_skillsync_leakguard_cli tests.test_skillsync_leakguard_reader tests.test_skillsync_leakguard_smoke tests.test_skillsync_leakcheck_text"
+          SKILLSYNC_NATIVE=1 "$PY" -m unittest -v $suites 2>&1 | tee "$RUNNER_TEMP/guard-1.log"
+          SKILLSYNC_NATIVE=0 "$PY" -m unittest -v $suites 2>&1 | tee "$RUNNER_TEMP/guard-0.log"
+          { grep -E '\.\.\. skipped' "$RUNNER_TEMP/guard-1.log" || true; } | sort > "$RUNNER_TEMP/guard-skips-1.txt"
+          { grep -E '\.\.\. skipped' "$RUNNER_TEMP/guard-0.log" || true; } | sort > "$RUNNER_TEMP/guard-skips-0.txt"
+          if ! diff -u "$RUNNER_TEMP/guard-skips-0.txt" "$RUNNER_TEMP/guard-skips-1.txt"; then echo "::error::the wheel changed the skipped tests of the leak scanner"; exit 1; fi
+      - name: Tests of the sieve with the wheel (SKILLSYNC_NATIVE=1, no skipped test)
+        env:
+          SKILLSYNC_NATIVE: '1'
+          PYTHONPATH: tests
+        run: |
+          set -o pipefail
+          "$PY" -m unittest -v tests.test_skillsync_native_sieve tests.test_skillsync_linesieve tests.test_skillsync_linesieve_native 2>&1 | tee "$RUNNER_TEMP/sieve.log"
+          if grep -Eq '\.\.\. skipped|\(skipped=' "$RUNNER_TEMP/sieve.log"; then echo "::error::a test of the sieve was skipped"; exit 1; fi
+
+  # The SHA256 sum of the wheel of each system, as one artifact per system (rust-wheel-sha256-<os>). Nothing is attached to a release here: that is
+  # a separate step by the owner. A failed wheel job skips this job and the differential one on every system (they need the whole matrix).
+  checksums:
+    name: checksums (${{ matrix.os }})
+    needs: wheel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: rust-wheel-${{ matrix.os }}
+          path: wheel
+      - name: SHA256 of the wheel
+        working-directory: wheel
+        env:
+          SYSTEM: ${{ matrix.os }}
+        run: |
+          python - <<'PY'
+          import hashlib, os, pathlib
+          lines = [f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n' for path in sorted(pathlib.Path('.').glob('*.whl'))]
+          assert lines, 'no wheel'
+          # LF on every system: `sha256sum -c` reads a name with a trailing CR as another file
+          with open(f"SHA256SUMS-{os.environ['SYSTEM']}.txt", 'w', encoding='utf-8', newline='\n') as out:
+              out.writelines(lines)
+          print(''.join(lines), end='')
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-wheel-sha256-${{ matrix.os }}
+          path: wheel/SHA256SUMS-${{ matrix.os }}.txt
           if-no-files-found: error
           retention-days: 7

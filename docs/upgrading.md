@@ -32,6 +32,77 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.10.0 → 2.11.0
+
+Wydanie MINOR (sekcja **Breaking** to „None.”). Warstwy `core` i `core-en` 2.11.0 mają nadal `core_min: 2.10.0`: nowe komendy, z których korzystają skille
+(`escalate`, `backlog`), działają tylko przy kluczach manifestu nowych w 2.11.0. Stare nazwy importu modułów `security`
+(`skillsync_workflow.attribution`, `skillsync_workflow.leakguard`, `skillsync_workflow.winacl`) działają także w 2.11.x; usunięte zostaną
+najwcześniej w 2.12.0.
+
+Zmiany, po których operator musi coś zrobić, są na górze listy i oznaczone **Krok**; reszta jest opcjonalna albo niewidoczna.
+
+- **Krok: `cargo test` z testami `#[ignore]` kończy `test-run`, `validate --run` i `smart-test --run` jako `BLOCKED` (CARGO).** `skillsync test-run` liczy `I ignored`
+  z każdej linii `test result:` jako testy pominięte, na każdej ścieżce (adapter, brak adaptera, `--format lines`). Przebieg z testami `#[ignore]` i kodem wyjścia 0
+  kończy się teraz `BLOCKED` („Skipped tests require explicit disposition”), chyba że podasz `--allow-skips` (w `validate` i `smart-test` klucz `allow_skips: true` sprawdzenia).
+  Przejrzyj sprawdzenia z `cargo test` w manifestach projektów z Rustem: odblokuj ignorowane testy albo świadomie ustaw `allow_skips`. Zliczanie obejmuje też wszystkie binaria testowe
+  (biblioteka, `tests/*.rs`, doc-testy) i niepowodzenia ukryte za kodem 0 (`cargo test || true` kończy `BLOCKED`, nie PASS). Format plików i JSON bez zmian.
+- **Krok: po aktualizacji uruchom `skillsync link` w projektach (MASK-5, R1).** Wzorce zakazu atrybucji dostały pole `prefilter`, więc kopia skryptu haka różni się od danych
+  generatora, dopóki `link` nie przepisze jej; do tego czasu `doctor` ostrzega „differ from the generator data (outdated copy)” i podaje krok `skillsync link`. Kopia pozostaje
+  co najmniej tak surowa jak dotąd, więc nic nie jest odsłonięte w międzyczasie. Zob. też maska sekretów niżej.
+- **Maska sekretów `common.redact` (MASK-5).** Tokeny znanych kształtów (`ghp_`, `github_pat_`, `glpat-`, `xox…-`, `sk-ant-`, Stripe, `AKIA`, JWT i inne) i cały blok klucza prywatnego są maskowane
+  bez nazwy zmiennej przed nimi; znaki ukrywające klucz (Cf, U+034F i podobne) są pomijane przy czytaniu. Nowy, opcjonalny klucz `redact.env` configu maszyny wymienia zmienne, których wartości (8+ znaków)
+  są zawsze maskowane; zła wartość zatrzymuje `link`, `instructions`, `pull`, `push` i `watch` bez ścieżki oraz `retro --all` komunikatem i kodem 2 (sama `redact` nie rzuca). Skan `feedback` i `prototype question`
+  czyta tę samą listę kształtów, więc `feedback send` odrzuca też krótsze tokeny i takie z `_` lub `-` w środku niż dotąd; goły `sk-` po którym idzie `-` lub `_` (np. kod języka) nie jest już kształtem. Bez klucza `redact.env` nic więcej się nie zmienia. Rdzeń 2.10.0 nie zna klucza i ignoruje go bez ostrzeżenia (`doctor`, `link` i `dashboard serve` bez różnicy), więc maska tych zmiennych nie działa na maszynie ze starszym rdzeniem; dopisz go po aktualizacji maszyny.
+- **Odczyty plików bez podążania za dowiązaniem (PLAN-READ C).** Sześć kolejnych odczytów (zapis przebiegu w bramce testów, `angular.json` i `package.json` w `doctor`, gałąź z `.git/HEAD` i `gitdir` worktree w Kokpicie,
+  stempel listy historii, plan czytany przez `archive`, `abandon` i `unarchive`) czyta przez `doc_open`: dowiązanie podstawione po sprawdzeniu ścieżki nie wprowadzi pliku spoza projektu. Zapis przebiegu spoza projektu nie może już
+  zwolnić ani zaliczyć kroku `[T]`; brakujący plik jest czytany jak nieobecny. Brak zmian w schematach i polach; nie obejmuje plików warstw skilli, czytników milestone'ów ani list nazw katalogów bramki testów.
+  `package.json` będący dowiązaniem jest teraz pomijany (dawniej czytany), więc ostrzeżenie `tests-reporter-missing` w projekcie Angulara bez reportera pozostaje.
+- **Raport `pre-implement` może zastąpić starszy (PREIMPL-SUPERSEDE).** Linia `Zastępuje: pre-implement.md` (po angielsku `Supersedes:`; wśród pierwszych 20 niepustych linii, po `Werdykt:`) sprawia, że zastąpiony raport nie liczy się do najgorszego
+  werdyktu, więc ostrzeżenie po `NEEDS_CHANGES` lub `BLOCKED` znika po ponownej bramce i nowym raporcie, bez kasowania historii. Bez tej linii nic się nie zmienia; pola `status --json` `preImplement` są te same.
+- **Karta „Testy” Kokpitu: przebieg zakończony `BLOCKED` to „zablokowany”, nie „przerwany”.** Czytnik prób i dane `tests` strony dają nowy stan `blocked` (PL „zablokowany”, EN „blocked”) z powodem z `end.reason`;
+  „przerwany” zostaje dla przebiegu bez zapisanego końca, którego proces zniknął. Format pliku zdarzeń (`v: 1`) bez zmian, bramka testów bez zmian (dowodem jest tylko `passed`). Starsza strona nie pokazuje etykiety nowego stanu.
+- **Opcjonalne sito linii skanera wycieków (R1).** Pakiet `skillsync_native.sieve` (Rust, katalog `rust/`, osobny pakiet, którego `skillsync` nie instaluje) pozwala skanerowi `leakcheck`, haków gita i `leakguard` pomijać linie bez literałów wzorców;
+  wynik jest taki sam z modułem i bez niego. `SKILLSYNC_NATIVE`: pusty = użyty, gdy zainstalowany i pasujący (każda awaria wraca do pełnego skanu), `0` = wyłączony, `1` = wymagany (brak lub awaria modułu to BLOCKED).
+  Nic nie trzeba instalować; budowa i test różnicowy: [development](development.md).
+- **Reguły eskalacji modelu po porażce kroku (ESCALATE).** Opcjonalny klucz manifestu `workflow.escalation` i polecenie tylko do odczytu `skillsync escalate <projekt> --run <run-id> --step <krok>` podają model, effort i decyzję o zatrzymaniu następnego
+  wywołania podumysłu; `--note` dopisuje jedną linię do `checkpoints.md`. Polecenie nie uruchamia podumysłu. Bez klucza nic się nie zmienia; zły klucz to `error` w `doctor`, a `escalate` kończy się BLOCKED (2). Rdzeń 2.10.0 nie zna klucza ani polecenia `escalate` i **ignoruje klucz bez żadnego ostrzeżenia** (`doctor` i `route` dają ten sam wynik z kluczem i bez niego),
+  więc reguły nie działają na maszynie ze starszym rdzeniem; dopisz klucz dopiero, gdy wszystkie maszyny projektu mają 2.11.0. Zob. [manifest](manifest.md#klucz-workflowescalation) i [cli](cli.md#escalate).
+- **Backlog z pliku dla projektu bez trackera (BACKLOG).** Opcjonalny klucz `workflow.backlog` (plik Markdown z listą `- [ ] KLUCZ tytuł` i plik postępu obok) oraz `skillsync backlog show` i `skillsync backlog progress`. Tytuł i opis są danymi nieufnymi; `backlog progress` dopisuje wiersze
+  z kotwicą `run-id#n` na końcu pliku postępu (powtórne wywołanie nic nie dodaje, wcześniejsze bajty obu plików nie są zmieniane). Bez klucza nic się nie zmienia; rdzeń 2.10.0 nie zna klucza ani poleceń `backlog` i **ignoruje klucz bez ostrzeżenia** (sprawdzone: `doctor` i `route` bez różnicy), więc dopisz go po aktualizacji wszystkich maszyn projektu. Zob. [manifest](manifest.md#klucz-workflowbacklog), [cli](cli.md#backlog-z-pliku-backlog-show-backlog-progress).
+- **CI repozytorium rdzenia: jedna blokująca komórka macOS i jedna Windows (CI-MAC).** Dotyczy tylko CI tego repozytorium i wydań: `release` ma 6 komórek zamiast 10, a pełne biegi macOS (oba tryby) i Windows biegną lokalnie na sha kandydata przed READY.
+  Wymagany check `tests`, `rust-wheel.yml` i `release-smoke.yml` bez zmian. Nie wpływa na projekty użytkowników.
+
+- **Tożsamość zespołu certyfikatem klienta (NOPASS B).** Nowe i opcjonalne; bez nowych kluczy nic się nie zmienia. Polecenia `skillsync identity ca-init`,
+  `init`, `sign`, `export`, `server-cert` i `team list|check` (wymagają `openssl`), rejestr `identity/team.yaml` w warstwie organizacji i nasłuch TLS
+  Kokpitu. Nowe klucze: `dashboard.identity.team` (manifest i config maszyny; działa tylko, gdy `true` jest w obu) oraz `dashboard.identity.tls`
+  (`cert`, `key`, `ca`, `port`, opcjonalnie `bind`; tylko config maszyny, w manifeście błąd). Rdzeń 2.10.0 nie zna klucza `identity` w sekcji
+  `dashboard`. W manifeście `doctor` ostrzega „dashboard.identity: unknown key”, w configu maszyny nie ostrzega wcale, a `dashboard serve` bez `--port` (tryb domyślny i dwóch gniazd)
+  kończy się BLOCKED z nazwą klucza, w obu przypadkach (w trybie `--port N` startuje z ostrzeżeniem w logu i samą zakładką bieżącego katalogu); `link` nie reaguje. Dopisz
+  więc klucz dopiero, gdy wszystkie maszyny projektu mają 2.11.0. Nic się nie zmienia w istniejących formatach ani w kodach wyjścia. Opis i wdrożenie:
+  [team-identity](team-identity.md).
+
+- **Moduły Kokpitu w pakiecie `skillsync_workflow/dashboard/` (M3).** CLI, JSON, formaty, kody wyjścia i zachowanie są bez zmian.
+  `skillsync_workflow/dashboard.py` to teraz `skillsync_workflow/dashboard/core.py`, a `dashboard_agents`, `dashboard_attach`, `dashboard_detach`,
+  `dashboard_estimates`, `dashboard_forecast`, `dashboard_http`, `dashboard_ports`, `dashboard_sessions`, `dashboard_tests`, `dashboard_token`,
+  `identity` i `servers` leżą w `skillsync_workflow/dashboard/` bez przedrostka. Stare nazwy importu tych dwunastu modułów działają w 2.11.x
+  i 2.12.x i dają ten sam obiekt co nowe; usunięte zostaną najwcześniej w 2.13.0. Dawny moduł `skillsync_workflow.dashboard` aliasu nie ma,
+  bo ta nazwa jest teraz pakietem: odczyt jego atrybutu (np. `dashboard.build_status`) daje `AttributeError` ze wskazaniem nowej nazwy,
+  a `from skillsync_workflow.dashboard import build_status` ogólny `ImportError` („cannot import name …”) bez niej.
+  Własny kod w Pythonie przepnij, np.:
+
+  ```python
+  from skillsync_workflow.dashboard import core as dashboard
+  from skillsync_workflow.dashboard import http
+  ```
+
+1. **Zatrzymaj procesy na starym kodzie przed instalacją:** usługę watch (`skillsync-ctl stop`, Linux) i serwery (`skillsync servers stop --all`).
+   Proces na starym kodzie, który już po instalacji ładuje moduł przy pierwszym użyciu, dostałby pakiet `dashboard` zamiast dawnego modułu.
+2. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.11.0`, potem warstwy (`skillsync layers update core --ref v2.11.0`).
+3. Projekty: przeniesienie modułów nie zmienia wygenerowanych plików, haków ani manifestu, ale nowe pola wzorców zakazu atrybucji tak (kopia skryptu haka), więc uruchom `skillsync link` w każdym projekcie (bez ścieżki: we wszystkich) i sprawdź `skillsync doctor`.
+4. Uruchom ponownie zatrzymane procesy: `skillsync-ctl start` (Linux), `skillsync dashboard serve` i `skillsync prototype serve`, jeśli ich używasz.
+
+Cofnięcie: tag `v2.10.0` (`uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.10.0`); M3 i tożsamość zespołu nie zmieniają formatów danych. Klucze nowe w 2.11.0 nie blokują 2.10.0 (sprawdzone): `workflow.escalation`, `workflow.backlog` i `redact.env` są ignorowane bez ostrzeżenia, a `dashboard.identity` daje ostrzeżenie `doctor` (tylko w manifeście), a `dashboard serve` bez `--port` kończy się BLOCKED z nazwą klucza. Usuń z manifestu i configu maszyny `dashboard.identity` (`team`, `tls`) przed cofnięciem; pozostałe klucze możesz zostawić.
+
 ## Przejście 2.9.1 → 2.10.0
 
 Wydanie MINOR (sekcja **Breaking** to „None.”). Siedem paczek: LIBPRUNE, FIX-2A00, FLAKE-FILELOGIN, NOPASS A, KOKPIT-CLI, DEBT-2900

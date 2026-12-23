@@ -2,9 +2,10 @@
 
 No I/O and no decision: what a violation blocks is the business of the caller. Headings and tables count outside code blocks; the header of
 a plan is the part before its first `## ` heading, within the characters the tools read (`protocol_tokens.HEADER_LIMIT`). The readers
-of the other tools are reused (`status.status_word`, `protocol_tokens.RUN_LINE`, `plan_phases` tables, `dashboard.STEP_RE` and
-`parse_progress`), so a plan that passes is a plan they can read. `status` and `dashboard` are imported inside the functions: both may
-import this module.
+of the other tools are reused (`status.status_word`, `protocol_tokens.RUN_LINE`, `plan_phases` tables, `plan_text.STEP_RE` and
+`parse_progress`), so a plan that passes is a plan they can read. `status` and `plan_text` are imported inside the functions (`status`
+imports this module at its top); no module of the Cockpit package `dashboard` is imported here (`test_skillsync_plan_format` checks
+the module level).
 """
 import re
 
@@ -156,7 +157,7 @@ def _page_difference(steps, page, heading_line):
 def _read_by_the_known_limit(lines, sections, exact_start, page):
     """The limit of F4: an earlier heading that the page takes for the Progress section (it starts with `progress`) holds the steps the page
     shows. The rule of F4 names no such heading, so it is not reported."""
-    from .dashboard import STEP_RE
+    from .plan_text import STEP_RE
     for start, body in sections:
         if start >= exact_start:
             return False
@@ -168,7 +169,7 @@ def _read_by_the_known_limit(lines, sections, exact_start, page):
 
 
 def _progress_rule(text, lines, sections):
-    from .dashboard import STEP_RE, parse_progress
+    from .plan_text import STEP_RE, parse_progress
     from .status import _ITEM_BOX
     exact = [section for section in sections if lines[section[0]].rstrip() == PROGRESS_HEADING]
     if not exact:

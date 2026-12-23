@@ -27,8 +27,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
-from skillsync_workflow import dashboard as engine  # noqa: E402
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
+from skillsync_workflow.dashboard import core as engine  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
 from skillsync_workflow import milestone_cli  # noqa: E402
 from tests.test_skillsync_dashboard_renderer import NODE_MAJOR, fixture_files, ms  # noqa: E402
 from tests.test_skillsync_dashboard_renderer_i18n import HEAD, PAGE_MS_KEYS, POLISH, run_node, ui_catalog  # noqa: E402
