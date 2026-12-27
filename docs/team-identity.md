@@ -118,14 +118,25 @@ gniazda TLS „bez certyfikatu” nie ma: jeden port, jeden tryb.
 - **CA bez listy e-mail nie ogranicza adresów.** Tożsamość i tak wynika z odcisku w rejestrze, nie z adresu w certyfikacie.
 - **Limit handshake'ów: 32 równoległe, bez limitu na adres.** Klient w LAN może zająć sloty na 3 s (limit czasu handshake'u) i opóźniać innych;
   to przyjęte ryzyko rezydualne (DoS w sieci lokalnej). Limit nieudanych prób sesji jest osobny (na odcisk i na adres).
-- **`.p12` z OpenSSL 3** używa nowszych algorytmów; starszy Keychain macOS może go nie przyjąć (wymaga ręcznej kontroli i ewentualnie innych algorytmów
-  eksportu).
+- **Keychain macOS odrzuca `.p12` z `identity export`** (sprawdzone na macOS 15.8.5). Plik ma format OpenSSL 3 (PBES2, PBKDF2, AES-256-CBC, MAC SHA-256),
+  a `security import` i podwójne kliknięcie kończą się błędem „MAC verification failed during PKCS12 import” bez zaimportowanej tożsamości. Serwer
+  przyjmuje ten certyfikat poprawnie; problem dotyczy tylko importu na macOS. Obejście: przepakuj plik do starszego formatu poleceniem
+  `openssl pkcs12 -legacy` (OpenSSL 3). Hasło podaj przez zmienną środowiskową, nigdy w argumentach:
+
+  ```bash
+  read -rs P12_PASS && export P12_PASS
+  openssl pkcs12 -in member.p12 -nodes -passin env:P12_PASS \
+    | openssl pkcs12 -export -legacy -out member-legacy.p12 -passout env:P12_PASS
+  unset P12_PASS
+  ```
+
+  Klucz przechodzi tylko przez potok, bez zapisu na dysk. Zaimportuj `member-legacy.p12`, potem przenieś oba pliki do kosza. Poprawka eksportu: 2.11.1.
 - **Brak HSTS.** Odpowiedzi nie niosą `Strict-Transport-Security`: przeglądarka nie zapamiętuje, że ta nazwa ma być otwierana tylko przez https.
 - **`/events` jest wyłączony**: strona odpytuje co 5 s, bo strumień trzymałby sesję otwartą po usunięciu członka.
 - **Git przy każdym żądaniu.** Rejestr jest czytany z zatwierdzonej rewizji przy każdym żądaniu (limit 5 s wywołań gita); na wolnym dysku albo
   dużej warstwie kosztuje to opóźnienie. Rejestr w stanie innym niż `approved` odmawia wszystkim (403 `registry_unavailable`).
 - **Windows i macOS niesprawdzone**: listy ACL klucza serwera, LibreSSL (brak `-not_before` i `-not_after`, więc testy wygasłych certyfikatów się
-  pomijają), `.p12` w Keychain, okno wyboru certyfikatu.
+  pomijają), `.p12` w magazynie Windows, okno wyboru certyfikatu.
 - **Klucz serwera bez hasła** leży na dysku komputera z Kokpitem (0600): kto ma do niego dostęp, podszyje się pod serwer, ale nie pod członka.
 
 ## Co sprawdza człowiek przed wydaniem

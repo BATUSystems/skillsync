@@ -38,7 +38,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   presenting the same certificate again (clear the certificate choice in the browser); at most 32 TLS handshakes run at once with no limit per
   address (a denial of service on the local network is a residual risk); a CA without an e-mail list does not restrict e-mail addresses (identity
   comes from the fingerprint only); no HSTS; the certificate prompt of a browser lists all certificates of the user, because the server does not send
-  the CA names; Windows and macOS (ACL, LibreSSL, Keychain import of a `.p12` made by OpenSSL 3) are not verified.
+  the CA names; Windows and macOS (ACL, LibreSSL) are not verified. The macOS Keychain (checked on 15.8.5) rejects the `.p12` made by
+  `identity export` ("MAC verification failed during PKCS12 import"); repack it with `openssl pkcs12 -legacy`, passing the password through
+  `-passin env:`/`-passout env:` (command in docs/team-identity.md); the fix of the export follows in 2.11.1.
 
 ### Added
 
