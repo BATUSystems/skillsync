@@ -220,7 +220,7 @@ class SearchForm(unittest.TestCase):
         return ''.join(common._without_format_characters(text).translate(str.maketrans('', '', '`*_~<>')).split())
 
     def test_every_code_point(self):
-        """Every code point, each between two letters, in one text and alone."""
+        """Every code point, each between two letters, in one text; and a choice of them alone."""
         text = 'a'.join(chr(point) for point in range(0x110000))
         self.assertEqual(common._search_form(text), self.kept(text))
         self.assertEqual(self.positions(text), self.kept(text))
