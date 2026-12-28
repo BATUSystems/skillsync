@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from tests import test_skillsync_dashboard_history_page as history  # noqa: E402
+from tests import test_skillsync_dashboard_plans_page as plans_page  # noqa: E402
 from tests import test_skillsync_dashboard_tabs_page as tabs  # noqa: E402
 from tests import test_skillsync_milestone_page as milestones  # noqa: E402
 from tests.test_skillsync_dashboard_renderer import NODE_MAJOR, RENDERER  # noqa: E402
@@ -84,6 +85,23 @@ VIEWS_TAIL = r"""
     const view = R.createMilestoneView(root, { t, onOpenTab() {}, onOpenDoc() {}, onOpened() {} });
     view.update(input.milestones); keep('milestones', root);
   }
+  {
+    const root = mk();
+    const view = R.createPlanList(root, { t, onSelect() {}, onPin() {}, onFilter() {}, onQuery() {}, onToggleAll() {}, onDismiss() {}, onAction() {} });
+    view.update(input.plans); keep('plans', root);
+    view.update(Object.assign({}, input.plans, { showAll: true, filter: 'all' })); keep('plansAll', root);
+    const done = Object.assign({}, input.plans, { mode: 'done', items: input.plans.items.map((it, i) => Object.assign({}, it, { actions: [{ action: i ? 'unarchive' : 'archive', disabled: false }] })) });
+    view.update(done);
+    const button = root.querySelector('.pl-menu-btn'); if (button) button.click();
+    keep('plansDone', root);
+    view.destroy();
+    const bindRoot = mk();
+    const bind = R.createPlanBind(bindRoot, { t, mountHtml() {} });
+    const base = { lang: 'pl', title: 'T', state: 'linked', reason: 'newest', name: 'WT-A', branch: 'feat/a', candidates: ['WT-A', 'WT-B'], newest: true, readOnly: false, external: false, steps: { done: 1, total: 2 }, page: true, doc: null };
+    bind.update(base); keep('bindLinked', bindRoot);
+    bind.update(Object.assign({}, base, { page: false, state: 'linked-hidden', reason: 'inactive', doc: { state: 'ready', html: '' } })); keep('bindHidden', bindRoot);
+    bind.update(Object.assign({}, base, { page: false, readOnly: true, external: true, state: 'none', reason: 'no-directory' })); keep('bindReadOnly', bindRoot);
+  }
   if (input.plant) {
     const root = mk(), add = (tag, attrs) => { const e = doc.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); const box = mk(); box.appendChild(e); return scan(box).length; };
     runs.plant = input.plant.map(([tag, attrs]) => add(tag, attrs));
@@ -105,7 +123,7 @@ class NothingOnlyOnHover(unittest.TestCase):
         cls.page = run_with(RENDERER, HEAD + PAGE_TAIL, {"fixtures": {}, "now": {}, "scenarios": cls.items, "mutate": None, "withCurrentOnly": True, "catalogs": catalogs})
         history_model = json.loads(json.dumps(history.view_model()))
         cls.views = run_with(RENDERER, HEAD + VIEWS_TAIL, {"catalog": ui_catalog("pl"), "tabs": dict(tabs.MODEL, lang="pl"), "history": history_model,
-                                                          "milestones": milestones.view_model(), "plant": [[t, a] for t, a in PLANTED]})
+                                                          "milestones": milestones.view_model(), "plans": plans_page.view_model(), "plant": [[t, a] for t, a in PLANTED]})
 
     def test_no_state_of_the_page_holds_a_bubble(self):
         self.assertEqual(self.page["violations"], [])
@@ -115,11 +133,11 @@ class NothingOnlyOnHover(unittest.TestCase):
         self.assertGreater(self.page["found"]["elements"], 10000, "the search walked real pages")
         self.assertGreater(self.page["found"]["frames"], 0, "a scenario draws the frame of a prototype, so the exception is exercised")
 
-    def test_the_tab_bar_the_history_and_the_milestones_hold_no_bubble(self):
+    def test_the_tab_bar_the_plan_list_the_history_and_the_milestones_hold_no_bubble(self):
         self.assertEqual(self.views["violations"], [])
         runs = {name: bad for name, bad in self.views["runs"].items() if name != "plant"}
         self.assertEqual({name: bad for name, bad in runs.items() if bad}, {})
-        for name in ("tabs", "tabsAll", "history", "historyPreview00", "milestones"):
+        for name in ("tabs", "tabsAll", "history", "historyPreview00", "milestones", "plans", "plansAll", "plansDone", "bindLinked", "bindHidden", "bindReadOnly"):
             self.assertGreater(len(self.views["texts"][name]), 50, name)
 
     def test_the_search_reports_every_kind_of_bubble(self):

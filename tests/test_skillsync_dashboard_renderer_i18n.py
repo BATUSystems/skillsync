@@ -728,10 +728,12 @@ class EnglishRenderer(unittest.TestCase):
         # `ui.page.title` is the `<title>` of the page: the server writes it into `index.html` (`page_with_language`), the renderer never draws it
         # `ui.wt.*` are the texts of the bar of the tabs (`createTabBar`), not of the page of a tab: `test_skillsync_dashboard_tabs_page` draws every one of them in English
         # and checks both catalogs; `ui.history.*` are the texts of the History tab (`createArchiveView`), drawn in English by `test_skillsync_dashboard_history_page`; the scenarios here draw the page of one tab, which has no bar
+        # `ui.plans.*` are the texts of the list of plans (`createPlanList`) and of the line of the binding (`createPlanBind`), views beside the page of a plan:
+        # `test_skillsync_dashboard_plans_page` draws every one of them in English and checks both catalogs
         # `ui.ms.*` other than `PAGE_MS_KEYS` are the texts of the milestone view (`createMilestoneView`, CORE-2100): `test_skillsync_milestone_page` reaches every one in
         # English; the keys of `PAGE_MS_KEYS` are drawn by the page of a tab, so the scenarios here must reach them (`milestone_scenarios`)
         view = {key for key in self.en if key.startswith("ui.ms.")} - PAGE_MS_KEYS
-        unused = sorted(key for key in set(self.en) - used - view - {"ui.title.loading", "ui.page.title"} - set(COMPAT_KEYS) if not key.startswith(("ui.wt.", "ui.history.")))
+        unused = sorted(key for key in set(self.en) - used - view - {"ui.title.loading", "ui.page.title"} - set(COMPAT_KEYS) if not key.startswith(("ui.wt.", "ui.history.", "ui.plans.")))
         self.assertEqual(unused, [], "keys not reached by any scenario (add a scenario that shows them)")
         self.assertEqual(sorted(used - set(self.en)), [], "the renderer asked for a key that the catalog does not have")
 

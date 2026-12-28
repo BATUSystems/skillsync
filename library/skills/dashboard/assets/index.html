@@ -11,12 +11,20 @@
 </head>
 <body>
 <!-- Szkielet, sprite ikon i widok rysuje wspólny renderer (dashboard-render.js); app.js to adapter strony (HTTP, SSE, pamięć, motyw).
-     Pasek zakładek projektu (#wtabs) rysuje createTabBar z tego samego pliku; przy jednej zakładce zostaje ukryty.
-     Zakładkę „Historia” (#whistory, ukryta, dopóki nie jest wybrana) rysuje createArchiveView, pozycję projektu „Milestone’y” (#wmilestones) createMilestoneView. -->
+     Lewy panel #wplans (createPlanList) to lista planów serwera; nad stroną planu stoi wiersz powiązania #wbind (createPlanBind). Serwer bez /api/plans zostaje przy pasku
+     zakładek projektu #wtabs (createTabBar; przy jednej zakładce ukryty). Widok „Zakończone” (#whistory) rysuje createArchiveView, pozycję „Milestone’y” (#wmilestones) createMilestoneView. -->
 <div id="wtabs" hidden></div>
+<div class="pl-frame">
+<div class="pl-page">
+<aside id="wplans" class="pl-side" hidden></aside>
+<div class="pl-content">
+<div id="wbind" class="pl-bind" hidden></div>
 <div id="whistory" hidden></div>
 <div id="wmilestones" hidden></div>
 <div id="app"></div>
+</div>
+</div>
+</div>
 <script src="/assets/dashboard-render.js"></script>
 <script src="/assets/app.js"></script>
 </body>
