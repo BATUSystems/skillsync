@@ -725,6 +725,17 @@ class PlanPageAdapter(unittest.TestCase):
         plain = page(routes={"/api/plans": plans_route(REMOTE, LINKED)}, search="?p=" + IDS["f6"], steps=[{"op": "poll"}])
         self.assertEqual(len(self.fetches(plain, "/api/plan-doc")), 1, "a plan without a worktree has no run to follow: the document is read once")
 
+    def test_a_quiet_read_that_is_late_does_not_bring_back_the_document_of_a_plan_that_was_left(self):
+        linked_remote = pitem("f6", "Plan of another repository", "linked", "name", TAB_B, readOnly=True)
+        routes = {"/api/plans": plans_route(linked_remote, LINKED), "/api/plan-doc": {"hold": "doc"}}
+        run = {"id": "2026-12-23-run", "inProgress": [], "checkpoints": [], "checkpointsTotal": 0}
+        body = {"html": "<p>remote</p>", "run": run}
+        steps = [{"op": "release", "name": "doc", "body": body}, {"op": "poll"},
+                 {"op": "pl", "name": "onSelect", "args": [IDS["b2"]]}, {"op": "release", "name": "doc", "body": body},
+                 {"op": "pl", "name": "onSelect", "args": [IDS["f6"]]}]
+        out = page(routes=routes, search="?p=" + IDS["f6"], steps=steps)
+        self.assertEqual(len(self.fetches(out, "/api/plan-doc")), 3, "the late answer was dropped: choosing the plan again reads its document again")
+
     def test_an_address_that_names_a_plan_survives_a_list_that_comes_after_three_seconds(self):
         routes = {"/api/plans": {"hold": "plans"}}
         steps = [{"op": "timeouts"}, {"op": "release", "name": "plans", "body": plans_route(HIDDEN, LINKED)["body"]}]

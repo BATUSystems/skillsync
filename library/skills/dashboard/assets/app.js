@@ -696,7 +696,7 @@
   }
   // The new list against the page: a plan that is gone from the list closes its page of a document; one whose file changed reads the document again.
   function reconcilePlans() {
-    if (st.bind && !planOf(st.bind)) { st.bind = null; st.pdoc = null; showPanels(); }
+    if (st.bind && !planOf(st.bind)) { st.bind = null; st.pdoc = null; st.pdocSeq++; showPanels(); }
     if (st.p && !planOf(st.p)) st.p = null;
     const item = st.bind ? planOf(st.bind) : null;
     if (item) loadPlanDoc(item, { live: true });
@@ -749,7 +749,7 @@
     st.archive = false; st.ms = false; st.legacySel = null;
     if (board.closeDialogs) board.closeDialogs();
     if (onBoard(item)) {
-      st.bind = null; st.pdoc = null;
+      st.bind = null; st.pdoc = null; st.pdocSeq++;
       const tab = item.worktree.id;
       st.plan = item.path;
       if (tab === st.tab || (!st.multi && !held())) { store.set(planKey(), item.path); showPanels(); syncAddress({ push }); renderBar(); refresh(); return; }

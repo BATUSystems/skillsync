@@ -139,7 +139,7 @@ suite.add('HIS-8', 'wrogi tytuł planu w liście i podglądzie Historii nie wyko
 suite.add('HIS-9', 'wejścia do „Zakończonych”: pozycja listy planów, adres ?view=done, stary ?tab=history; ponowny klik wraca do planu', async (s) => {
   const p = await newPage(s.c, 'entries');
   const state = () => p.evaluate(`(() => { const vis = (e) => !!e && e.getClientRects().length > 0 && !e.closest('[hidden]'); const pin = ${PIN};
-    return { pin: vis(pin), active: !!pin && pin.getAttribute('aria-current') === 'true', done: vis(document.getElementById('whistory')), app: vis(document.getElementById('app')), search: location.search,
+    return { pin: vis(pin), active: !!pin && pin.getAttribute('aria-current') === 'true', done: vis(document.getElementById('whistory')), app: vis(document.getElementById('app')) || vis(document.getElementById('wbind')), search: location.search,   // the page of a plan: the status of a worktree (#app) or the document of a plan (#wbind)
       rows: document.querySelectorAll('#wplans .pl-row').length, bar: [...document.querySelectorAll('#wtabs [role=tab]')].some(vis) }; })()`);
   const rowsShown = (min) => p.waitFor(`document.querySelectorAll('#whistory [data-ah-focus^="row:"]').length >= ${min}`, 15000);
   await p.go(ctx.page + '/', 1500);

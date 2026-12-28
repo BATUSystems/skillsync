@@ -119,7 +119,11 @@ class MilestonePageBrowserTests(UnifiedCase):
         fixtures = HERE / "fixtures" / "dashboard_server"
         for rel, source in ((PLAN, "plan.md"), ("docs/specs/demo-etap-1.md", "spec.md"),
                             (f".skillsync/runs/{RUN_ID}/checkpoints.md", "checkpoints.md")):
-            write(descend(root, rel), (fixtures / source).read_text(encoding="utf-8"))
+            body = (fixtures / source).read_text(encoding="utf-8")
+            if rel == PLAN:   # the plan of the main directory: without `Katalog:` it is `none`, a page of a document; with it the list opens the page of the main checkout
+                body = body.replace("Status: in_progress\n", "Status: in_progress\nKatalog: główny\n", 1)
+                assert "Katalog: główny" in body
+            write(descend(root, rel), body)
         self.set_delivery(root, mode)
 
     def worktree(self, name: str, ref: str | None, *, plan: str = "plan-paczki", title: str = "Widok szczegolow", attach: bool = False,
@@ -527,6 +531,7 @@ suite('view', (s) => {
     const reached = await tabTo(page, `el.classList.contains('pl-row') && !!el.closest('#wplans')`, 40);
     const start = await navState(page);
     const first = await page.evaluate(`document.activeElement.getAttribute('data-pl-id')`);
+    const ids = start.rows.map((r) => r.id);   // the order of the list: End goes to its last row, Home to its first (the selected plan is not always the first)
     const indicatorRow = await (async () => { const during = await page.evaluate(`(() => { window.__r = document.activeElement.getAttribute('data-pl-id'); return (${STYLE})(document.activeElement); })()`);
       await page.key('Tab'); const after = await page.evaluate(`(() => { const el = ${PL}.querySelector('.pl-row[data-pl-id=' + CSS.escape(window.__r) + ']'); return (${STYLE})(el); })()`); await page.key('Tab', { shift: true }); return { during, after }; })();
     const at = () => page.evaluate(`document.activeElement.getAttribute('data-pl-id')`);
@@ -545,13 +550,13 @@ suite('view', (s) => {
     const toDone = await tabTo(page, `el.getAttribute('data-pl-pin') === 'done'`, 10);
     await page.key('Enter'); await sleep(1200); const done = await navState(page);
     await page.key('Enter'); await sleep(1200); const left = await navState(page);
-    const ok = reached && start.rows.length >= 2 && first === selected(start) && last !== first && home === first && down !== first && up === first && unchanged
+    const ok = reached && start.rows.length >= 2 && first === selected(start) && last === ids[ids.length - 1] && home === ids[0] && down === ids[1] && up === ids[0] && last !== home && unchanged
       && selected(chosen) === wtPlan && chosen.app && !chosen.ms && !chosen.done && chosen.search === '?p=' + wtPlan
       && toMs && on.pins.milestones.active && on.ms && !on.app && pinFocus === 'milestones' && on.search === '?view=milestones' && graph
       && toDone && done.pins.done.active && done.done && !done.ms && done.search === '?view=done' && !done.pins.milestones.active
       && !left.pins.done.active && left.app && !left.ms && !left.done && (left.search === '' || ADDRESS_P.test(left.search))
       && (indicatorRow.during.outline !== indicatorRow.after.outline || indicatorRow.during.shadow !== indicatorRow.after.shadow);
-    return { ok, reached, first, last, home, down, up, unchanged, chosen: selected(chosen), wtPlan, search: [chosen.search, on.search, done.search, left.search], toMs, toDone, indicatorRow };
+    return { ok, reached, first, last, home, down, up, ids, unchanged, chosen: selected(chosen), wtPlan, search: [chosen.search, on.search, done.search, left.search], toMs, toDone, indicatorRow };
   });
   s.add('MS-KBD-2', 'klawiatura: widoki grafu, wydań i błędów, obszar grafu, otwarcie milestone, dziennik, powrót; każdy przystanek ma widoczny fokus', async () => {
     await openView(page);

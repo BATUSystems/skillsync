@@ -70,6 +70,7 @@ class HistoryTests(BrowserCase):
         owned = "docs/plans/2026-01-06-zarchiwizowany.md"
         own = "docs/plans/2026-01-11-tylko-drugi.md"
         write(descend(worktree, own), plan("Plan tylko w drugim katalogu", "archived"))
+        write(worktree / ".skillsync" / "dashboard-attach", "")   # the default mode `attached`: only a worktree with the marker is a tab
         old = datetime.fromisoformat(OLD).timestamp()
         for root in (self.project, worktree):
             for found in (root / "docs" / "plans").glob("*.md"):
