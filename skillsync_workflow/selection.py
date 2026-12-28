@@ -163,7 +163,8 @@ SELECTOR_STDERR_LIMIT = 256 * 1024    # the rest of stderr is cut off with a mar
 _STDERR_SAFE_TAIL = 1024   # at least this many masked characters go before the marker of a cut stderr (more for a longer secret)
 SELECTOR_TIMEOUT = 180
 SELECTOR_MODULE = re.compile(r"tests\.[A-Za-z_][A-Za-z0-9_]*")
-_STDERR_CUT = f"\n[skillsync: selector stderr truncated after {SELECTOR_STDERR_LIMIT} bytes]\n"
+_STDERR_CUT = (f"\n[skillsync: selector stderr truncated (over {SELECTOR_STDERR_LIMIT} bytes, or not complete: "
+               "time limit or a pipe still held)]\n")
 
 
 def _selector_field(narrows, status, **values):
@@ -220,9 +221,12 @@ def _write_selector_log(root, log_dir, stderr, truncated):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     text = redact(stderr.decode("utf-8", errors="replace"))
     if truncated:
-        # A secret cut by the limit is not masked (only its beginning was read), but it is the END of the masked text: masking changes
-        # only what lies before it. Dropping a tail at least as long as the longest secret (and as a token of a shape) removes every piece.
-        tail = max([_STDERR_SAFE_TAIL, *(len(secret) for secret in masking_secrets())])
+        # A secret cut by the limit (or by a stopped writer) is not masked: only its beginning was read, at the END of the raw text.
+        # Masking can lengthen that piece (a shorter secret or a `key=value` inside it becomes `[REDACTED]`): short pairs such as
+        # `pat=x;` by about 2.5 times. The dropped tail (twice the longest secret, at least the floor) is a practical margin, not a
+        # guarantee: the floor covers 2.5 times a secret of up to about 400 characters; a longer one stays covered unless masking more
+        # than doubles it, which takes a value made mostly of such pairs. A strict bound (10 times) would cost most of a short log.
+        tail = max([_STDERR_SAFE_TAIL, *(2 * len(secret) for secret in masking_secrets())])
         text = text[:-tail] if len(text) > tail else ""
     with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
         handle.write(text)
@@ -233,8 +237,8 @@ def _write_selector_log(root, log_dir, stderr, truncated):
 
 def _run_selector(argv, cwd, timeout):
     """Run the selector as argv (no shell) with the process-tree limit of `quality._execute`. Each pipe keeps at most its limit (stdout 1 MiB,
-    stderr 256 KiB) and is always drained; more output sets its overflow flag. Returns (exit code, stdout, stdout overflow, stderr, stderr
-    truncated, timed out)."""
+    stderr 256 KiB) and is always drained; more output sets its overflow flag. stderr also counts as truncated when it may be incomplete:
+    the time limit was hit, or its pipe is still held. Returns (exit code, stdout, stdout overflow, stderr, stderr truncated, timed out)."""
     taskkill = shutil.which("taskkill") if os.name == "nt" else None
     if os.name == "nt" and not taskkill:
         raise OSError("Windows requires taskkill for enforceable process-tree timeouts")
@@ -277,7 +281,7 @@ def _run_selector(argv, cwd, timeout):
         timed_out = True
         try:
             _terminate_tree(process, taskkill)
-        except OSError:   # the limit was hit: the code stays `timeout` even when the cleanup reports a failure
+        except (OSError, subprocess.SubprocessError):   # the limit was hit: the code stays `timeout` even when the cleanup fails
             pass
         finally:
             _wait_quietly(process)
@@ -289,10 +293,12 @@ def _run_selector(argv, cwd, timeout):
             finish()
         raise
     finish()
+    if timed_out or threads[1].is_alive():   # read before the cleanup below: what was not read by now is missing from the log
+        over["err"] = True
     if any(thread.is_alive() for thread in threads):   # a child that outlived the selector still holds a pipe: the output is not complete
         try:
             _terminate_tree(process, taskkill)
-        except OSError:
+        except (OSError, subprocess.SubprocessError):
             pass
         over["out"] = True
     return process.returncode, bytes(kept["out"]), over["out"], bytes(kept["err"]), over["err"], timed_out

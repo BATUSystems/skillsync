@@ -4,8 +4,10 @@ import io
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 from types import SimpleNamespace
 from unittest import mock
@@ -144,7 +146,7 @@ FAKE_SELECTOR = SELECTOR_FIXTURES / 'fake_selector.py'
 FAKE_RUNNER = SELECTOR_FIXTURES / 'fake_runner.py'
 K5_GOLDEN = SELECTOR_FIXTURES / 'k5_golden.json'
 MODULES = ('tests.test_a', 'tests.test_b')
-LOG_NAME = re.compile(r'selector-\d{8}T\d{6}Z.?[0-9a-f]{8}\.log')
+LOG_NAME = re.compile(r'selector-\d{8}T\d{6}Z-[0-9a-f]{8}\.log')
 
 
 def in_project(root, value):
@@ -364,12 +366,14 @@ class SelectorFallback(SelectorFixture):
     def test_timeout(self):
         pid_file = self.base / 'selector-child.pid'
         began = time.monotonic()
-        self.assert_fallback('timeout', mode='sleep', extra=('--pid-file', str(pid_file)), timeout=1)
-        self.assertLess(time.monotonic() - began, 30, 'the selector limit did not stop a sleeping selector')
+        self.assert_fallback('timeout', mode='sleep', extra=('--pid-file', str(pid_file)), timeout=2)
+        # killing only the selector leaves its child on the pipes: with the 2 s limit a reader thread then waits 10 s more (12 s at least)
+        self.assertLess(time.monotonic() - began, 11, 'the selector limit did not stop the whole tree of a sleeping selector')
+        self.assertTrue(pid_file.exists(), 'the selector stand-in did not start its child')
         files_from = self.recorded(self.marker)['files_from']
         self.assertTrue(files_from)
         self.assertFalse(Path(files_from).exists(), 'the {files_from} file outlived a timeout')
-        if Path('/proc').is_dir() and pid_file.exists():   # the limit ends the whole tree (Linux: /proc)
+        if Path('/proc').is_dir():   # the limit ends the whole tree (Linux: /proc)
             pid = int(pid_file.read_text(encoding='utf-8'))
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
@@ -437,7 +441,7 @@ class SelectorSubstitutions(SelectorFixture):
         report = self.smart('--run', files=())
         self.assertEqual(report['selector']['status'], 'PASS', report['selector'])
         argv = self.recorded(self.marker)['argv']
-        self.assertEqual([item for item in argv if 'base' in item], [], argv)
+        self.assertEqual([item for item in argv if item.startswith('--base') or '{base}' in item], [], argv)
         self.assertIn('--files-from', argv)   # only the element with {base} goes, its neighbours stay
 
     def test_files_from_lists_the_changed_files_and_is_removed(self):
@@ -539,6 +543,7 @@ class SelectorReviewRound1(SelectorFixture):
             self.configure(argv=self.secret_selector(100, 'lines'))   # control: a whole secret early in stderr is masked
             control = in_project(self.root, self.smart('--run')['selector']['log']).read_text(encoding='utf-8')
             self.assertNotIn(secret[:8], control)
+            self.assertIn('[REDACTED]', control)   # the log holds the stderr, so the line above could fail
             for layout in ('lines', 'one-line'):
                 for offset in (4, 9, 20, len(secret) - 1):   # the secret starts `offset` bytes before the limit
                     with self.subTest(layout=layout, offset=offset):
@@ -551,6 +556,114 @@ class SelectorReviewRound1(SelectorFixture):
                         self.assertIn('y' * 63, text)   # the log is cut, not emptied
                         pieces = [secret[:size] for size in range(4, len(secret) + 1) if secret[:size] in text]
                         self.assertEqual(pieces, [], 'a piece of the secret cut by the limit stayed in the log')
+
+    def log_text(self, selector):
+        return in_project(self.root, selector['log']).read_text(encoding='utf-8')
+
+    def assert_no_piece(self, text, secret):
+        pieces = [size for size in range(4, len(secret) + 1) if secret[:size] in text]
+        self.assertEqual(pieces[:5], [], 'a piece of a cut secret stayed in the log')
+
+    def test_a_cut_secret_longer_than_the_tail_floor_leaves_no_piece(self):
+        secret = 'Qv7' + 'Lm4Xr' * 600 + 'Tz9'   # about 3000 characters, over the floor of 1024
+        with mock.patch.dict(os.environ, {'SELECTOR_R1_TOKEN': secret}):
+            self.configure(argv=self.secret_selector(self.STDERR_LIMIT - (len(secret) - 1), 'lines'))
+            selector = self.smart('--run')['selector']
+            self.assertEqual(selector['status'], 'PASS', selector)
+            text = self.log_text(selector)
+            self.assertIn('truncated', text)
+            self.assertIn('y' * 63, text)
+            self.assert_no_piece(text, secret)
+
+    def test_a_cut_secret_lengthened_by_masking_leaves_no_piece(self):
+        short = 'Zq8' + 'wKp4n'   # a second secret repeated inside the long one: each copy grows from 8 to 10 characters when masked
+        secret = 'Hd5' + 'Jr' + short * 120
+        with mock.patch.dict(os.environ, {'SELECTOR_R1_TOKEN': secret, 'SELECTOR_R1_SHORT_TOKEN': short}):
+            self.configure(argv=self.secret_selector(self.STDERR_LIMIT - (len(secret) - 1), 'lines'))
+            selector = self.smart('--run')['selector']
+            self.assertEqual(selector['status'], 'PASS', selector)
+            text = self.log_text(selector)
+            self.assertIn('y' * 63, text)
+            self.assert_no_piece(text, secret)
+
+    def test_stderr_over_the_limit_is_cut_with_a_marker(self):
+        self.configure(argv=self.script('flood.py', (
+            'import json, sys\n'
+            f"sys.stderr.buffer.write((b'y' * 63 + b'\\n') * {2 * self.STDERR_LIMIT // 64})\n"
+            'sys.stderr.flush()\n'
+            f'print(json.dumps({self.PASS_ANSWER!r}))\n')))
+        selector = self.smart('--run')['selector']
+        self.assertEqual(selector['status'], 'PASS', selector)
+        text = self.log_text(selector)
+        self.assertIn('truncated', text)
+        self.assertIn('y' * 63, text)
+        self.assertLess(len(text), self.STDERR_LIMIT + 512)
+
+    def test_valid_json_before_more_stdout_than_the_limit_is_invalid_output(self):
+        self.configure(argv=self.script('tail.py', (
+            'import json, sys\n'
+            f'print(json.dumps({self.PASS_ANSWER!r}))\n'
+            "sys.stdout.write(' ' * (1024 * 1024 + 4096))\n")))   # the kept part is valid JSON: only the overflow flag rejects it
+        selector = self.smart('--run')['selector']
+        self.assertEqual((selector['status'], selector['fallback_reason']), ('FALLBACK', 'invalid-output'), selector)
+        self.assertTrue(self.full_record.exists(), 'the full check did not run')
+
+    def partial_secret_body(self, secret):
+        """Source lines writing padding and then a secret without its end to stderr, as a writer stopped half way does."""
+        return ('import json, os, subprocess, sys, time\n'
+                f"sys.stderr.buffer.write((b'y' * 63 + b'\\n') * 64 + {secret[:-1].encode()!r})\n"
+                'sys.stderr.flush()\n')
+
+    def test_stderr_of_a_selector_stopped_by_the_time_limit_is_treated_as_cut(self):
+        secret = 'Qv7' + 'Lm4Xr' * 6 + 'Tz9'
+        with mock.patch.dict(os.environ, {'SELECTOR_R1_TOKEN': secret}):
+            # the script is a file of the fixture, outside the project and its log
+            self.configure(argv=self.script('stopped.py', self.partial_secret_body(secret) + 'time.sleep(60)\n'), timeout=8)
+            selector = self.smart('--run')['selector']
+        self.assertEqual((selector['status'], selector['fallback_reason']), ('FALLBACK', 'timeout'), selector)
+        text = self.log_text(selector)
+        self.assertIn('truncated', text)
+        self.assertIn('y' * 63, text)   # it did write before the limit
+        self.assert_no_piece(text, secret)
+
+    def test_stderr_held_by_a_child_of_the_selector_is_treated_as_cut(self):
+        secret = 'Qv7' + 'Lm4Xr' * 6 + 'Tz9'
+        pid_file = child(self.base, 'holder.pid')
+        self.addCleanup(self.stop, pid_file)   # Windows: the tree of an exited selector cannot be ended
+        body = self.partial_secret_body(secret) + (
+            "holder = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], stdin=subprocess.DEVNULL,\n"
+            f'                          stdout=subprocess.DEVNULL, cwd={tempfile.gettempdir()!r})\n'
+            f"open({str(pid_file)!r}, 'w', encoding='utf-8').write(str(holder.pid))\n"
+            f'print(json.dumps({self.PASS_ANSWER!r}))\n')
+        with mock.patch.dict(os.environ, {'SELECTOR_R1_TOKEN': secret}):
+            self.configure(argv=self.script('holding.py', body))
+            selector = self.smart('--run')['selector']
+        self.assertEqual((selector['status'], selector['fallback_reason']), ('FALLBACK', 'invalid-output'), selector)
+        self.assertTrue(pid_file.exists(), 'the selector did not start its child')
+        text = self.log_text(selector)
+        self.assertIn('truncated', text)
+        self.assertIn('y' * 63, text)
+        self.assert_no_piece(text, secret)
+
+    def stop(self, pid_file):
+        if pid_file.exists():
+            try:
+                os.kill(int(pid_file.read_text(encoding='utf-8')), signal.SIGTERM)
+            except OSError:   # already gone
+                pass
+
+    def test_a_failing_tree_cleanup_keeps_the_timeout(self):
+        from skillsync_workflow import selection
+        real = selection._terminate_tree
+
+        def failing(process, taskkill=None):
+            real(process, taskkill)
+            raise subprocess.TimeoutExpired('taskkill', 10)   # what a hanging `taskkill` raises on Windows
+
+        with mock.patch.object(selection, '_terminate_tree', failing):
+            result = selection._run_selector([sys.executable, '-c', 'import time; time.sleep(60)'], self.root, 1)
+        stderr_truncated, timed_out = result[4], result[5]
+        self.assertEqual((stderr_truncated, timed_out), (True, True))
 
     def test_a_failed_status_without_modules_is_not_pass(self):
         self.configure(argv=self.script('blocked.py', "print('{\"status\": \"BLOCKED\"}')\n"))
