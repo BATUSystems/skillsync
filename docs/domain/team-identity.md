@@ -5,7 +5,7 @@ paths: ['skillsync_workflow/dashboard/registry.py', 'skillsync_workflow/dashboar
 source: 'dashboard/registry.py (read_registry, find_member), dashboard/team.py (ca-init, init, sign, export, server-cert), dashboard/tls.py (nasłuch, TLS_OPEN_PATHS, TLS_DATA_PATHS, _session_gate, _consent_recheck), dashboard/http.py (_cert_lookup, _identity_lookup), dashboard/team_doctor.py; review r1–r4 przebiegu 2026-12-13-core-nopass (22.12.2026)'
 verified: 2026-12-22
 ---
-**Status: zweryfikowane testami (OpenSSL 4.1.0 na macOS, Linux); niezweryfikowane: LibreSSL, Windows, okno wyboru certyfikatu w przeglądarce. Keychain macOS 15.8.5 odrzuca `.p12` z `identity export` (obejście `openssl pkcs12 -legacy` w [team-identity](../team-identity.md#znane-zachowania-i-ryzyka-rezydualne), poprawka 2.11.1).**
+**Status: zweryfikowane testami (OpenSSL 4.1.0 na macOS, Linux); niezweryfikowane: LibreSSL, Windows, okno wyboru certyfikatu w przeglądarce. `.p12` z `identity export` ma 3DES i MAC SHA-1, format przyjmowany przez Keychain macOS ([team-identity](../team-identity.md#znane-zachowania-i-ryzyka-rezydualne)); import w Keychain sprawdza człowiek przed wydaniem.**
 
 Reguła: zgoda zespołu bez hasła wymaga certyfikatu klienta wystawionego przez CA zespołu; kto jest członkiem i z jaką rolą, rozstrzyga **zatwierdzony rejestr w gicie**, nie certyfikat.
 
