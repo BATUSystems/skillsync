@@ -17,10 +17,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layers_helpers import guard_real_state  # noqa: E402
 from tmp_paths import child  # noqa: E402
 
-from skillsync_workflow import dashboard as engine  # noqa: E402
-from skillsync_workflow import dashboard_agents as agents  # noqa: E402
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
-from skillsync_workflow import dashboard_tests as dt  # noqa: E402
+from skillsync_workflow.dashboard import core as engine  # noqa: E402
+from skillsync_workflow.dashboard import agents  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
+from skillsync_workflow.dashboard import tests as dt  # noqa: E402
 
 FIXTURE = ROOT / 'tests' / 'fixtures' / 'dashboard' / 'spec-act' / 'input'
 RUN_ID = '2026-01-11-demo-onboarding'

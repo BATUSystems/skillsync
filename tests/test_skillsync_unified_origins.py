@@ -32,7 +32,7 @@ from unified_helpers import (  # noqa: E402
     APPROVER, APPROVER_ACCOUNT, APPROVER_PASSWORD, CLI, COMMENTER, COMMENTER_PASSWORD, LAYER, PAGE_LAUNCHER, RUN_ID, Browser, Server,
     AddressLost, UnifiedCase, free_port, http_request, lan_address, on_lan, port_pool, settled, start_server, write)
 
-from skillsync_workflow import dashboard_http as dh  # noqa: E402
+from skillsync_workflow.dashboard import http as dh  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
 import unified_helpers  # noqa: E402
 

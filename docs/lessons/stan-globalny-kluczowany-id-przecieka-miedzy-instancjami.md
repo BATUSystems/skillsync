@@ -1,7 +1,7 @@
 ---
 title: 'Stan globalny procesu kluczowany id() przecieka na nową instancję pod tym samym adresem'
 tags: [skillsync, tests, unittest, isolation, dashboard, flaky]
-paths: ['skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_dashboard_consent_session.py']
+paths: ['skillsync_workflow/dashboard/http.py', 'tests/test_skillsync_dashboard_consent_session.py']
 source: 'czerwony test zwijania odmów w CI na Windows przy wydaniu 2.6.0; odtworzony przez symulację powtórzonego id'
 verified: 2026-12-05
 ---

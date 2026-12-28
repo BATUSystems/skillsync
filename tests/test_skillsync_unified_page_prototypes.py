@@ -22,7 +22,7 @@ from tests.test_skillsync_dashboard_renderer import ADAPTER, HARNESS, NODE_MAJOR
 from tests.test_skillsync_dashboard_renderer_i18n import run_node  # noqa: E402
 from unified_helpers import descend, http_request, write  # noqa: E402
 
-from skillsync_workflow import dashboard  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
 
 ACCEPTOR, DEVELOPER, COMMENTER, APPROVER, MUSTCHANGE = (actions.ACCEPTOR, actions.DEVELOPER, actions.COMMENTER, actions.APPROVER,

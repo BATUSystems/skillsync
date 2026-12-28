@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from skillsync_workflow import dashboard_http as dh  # noqa: E402
+from skillsync_workflow.dashboard import http as dh  # noqa: E402
 
 ALLOWED = {
     "a": {"href", "target", "rel", "class", "data-doc", "data-anchor"}, "span": {"class", "title", "role", "aria-label"},

@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import skillsync_workflow  # noqa: E402
 from package_sources import module_name, package_files  # noqa: E402
 
-HEAVY = ("skillsync_workflow.prototype_server", "skillsync_workflow.dashboard", "skillsync_workflow.dashboard_tests",
+HEAVY = ("skillsync_workflow.prototype_server", "skillsync_workflow.dashboard.core", "skillsync_workflow.dashboard.tests",
          "skillsync_workflow.testing.test_run", "skillsync_workflow.testing.test_events", "skillsync_workflow.quality",
          "skillsync_workflow.prototype", "skillsync_workflow.runs", "http.server", "http.client")
 
@@ -78,8 +78,8 @@ class ImportBudgetTests(unittest.TestCase):
 
     def test_validate_does_not_import_the_prototype_engine_or_http(self):
         self.assert_not_loaded(["route", "--help"], ("skillsync_workflow.prototype_server", "skillsync_workflow.prototype",
-                                                      "skillsync_workflow.dashboard", "skillsync_workflow.testing.test_run", "http.server", "http.client"))
-        self.assert_not_loaded(["test-run", "--help"], ("skillsync_workflow.prototype_server", "skillsync_workflow.dashboard",
+                                                      "skillsync_workflow.dashboard.core", "skillsync_workflow.testing.test_run", "http.server", "http.client"))
+        self.assert_not_loaded(["test-run", "--help"], ("skillsync_workflow.prototype_server", "skillsync_workflow.dashboard.core",
                                                          "skillsync_workflow.prototype", "http.server"))
 
     def test_full_tree_still_registers_everything(self):
@@ -144,6 +144,55 @@ class ImportBudgetTests(unittest.TestCase):
         called_by_a_parent = set()   # modules whose register() is called by another module, not by the command table
         self.assertEqual(sorted(found - known - called_by_a_parent), [])
         self.assertEqual(sorted(known - found), [])
+
+
+
+HEADER_PROBE = r'''
+import json, sys
+sys.path.insert(0, %r)
+if sys.argv[1] == "cockpit":
+    import skillsync_workflow.dashboard.core  # noqa: F401
+from skillsync_workflow.plan_text import parse_header
+docs = json.loads(sys.argv[2])
+print("HEADERS=" + json.dumps({"parsed": [parse_header(text) for text in docs],
+                               "cockpit": sorted(name for name in sys.modules if name.startswith("skillsync_workflow.dashboard"))}))
+''' % str(ROOT)
+
+HEADER_DOCS = (
+    "# Plan\n\nRun: `2026-12-22-a` (note)\nDate: 2026-12-22\nPrototype: p.html\nHandoff: h.md\n\n## Progress\n",
+    "# Plan\n\nPrzebieg: 2026-12-22-b\nData: 2026-12-22\n\n## Progress\n",
+    "# Plan\n\nRun: A\nPrzebieg: B\n\n## Progress\n",
+)
+
+
+def parsed_headers(mode):
+    result = subprocess.run([sys.executable, "-c", HEADER_PROBE, mode, json.dumps(HEADER_DOCS)], capture_output=True, text=True,
+                            encoding="utf-8", cwd=str(ROOT), timeout=120, env=clean_env())
+    lines = [line for line in result.stdout.splitlines() if line.startswith("HEADERS=")]
+    if not lines:
+        raise AssertionError(f"no header result ({mode}): {result.stderr[-500:]}")
+    return json.loads(lines[-1][len("HEADERS="):])
+
+
+class PlanHeaderWithoutCockpitTests(unittest.TestCase):
+    """M3 review: `plan_text.parse_header` reads `Run:`/`Date:` as `Przebieg:`/`Data:` without importing the Cockpit, because the aliases
+    stand next to the definition of `HEADER_ALIASES` and no module adds to them at import time."""
+
+    def test_a_fresh_process_parses_like_one_with_the_cockpit_loaded(self):
+        lean, cockpit = parsed_headers("lean"), parsed_headers("cockpit")
+        self.assertEqual(lean["cockpit"], [], "plan_text alone loaded the Cockpit package")
+        self.assertIn("skillsync_workflow.dashboard.core", cockpit["cockpit"])
+        self.assertEqual(lean["parsed"], cockpit["parsed"])
+
+    def test_english_header_keys_are_stored_under_the_polish_names(self):
+        (_title, fields), _, _ = parsed_headers("lean")["parsed"]
+        self.assertTrue(fields["przebieg"].startswith("`2026-12-22-a`"), fields)
+        self.assertEqual(fields["data"], "2026-12-22")
+        self.assertEqual([key for key in ("run", "date", "prototype", "handoff") if key in fields], [], fields)
+
+    def test_the_first_run_line_wins_over_a_later_przebieg(self):
+        _, _, (_title, fields) = parsed_headers("lean")["parsed"]
+        self.assertEqual(fields["przebieg"], "A")
 
 
 if __name__ == "__main__":

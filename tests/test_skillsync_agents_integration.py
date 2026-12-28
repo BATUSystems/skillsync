@@ -8,7 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from skillsync_workflow import agent_runs, dashboard_agents, review_rounds  # noqa: E402
+from skillsync_workflow import agent_runs, review_rounds  # noqa: E402
+from skillsync_workflow.dashboard import agents as dashboard_agents
 
 RUN = '2026-11-23-core-1150-n16r'
 STAMPS = iter(range(10 ** 6))

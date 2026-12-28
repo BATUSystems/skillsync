@@ -21,7 +21,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import dashboard_token, pathfmt
+from .. import pathfmt
+from . import token as dashboard_token
 
 KINDS = ('dashboard', 'prototype')
 DEFAULT_TIMEOUT = 15.0
@@ -156,7 +157,7 @@ def _dashboard_records(healthy=None):
 
 
 def _prototype_records(roots, probe=None):
-    from . import prototype_server
+    from .. import prototype_server
     found = []
     seen = set()
     for root in roots:

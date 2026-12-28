@@ -1,8 +1,8 @@
 ---
 title: "time_ns() i PID w nazwie pliku nie dają unikalności: zegar Windows stoi przez kilka wywołań"
 tags: [skillsync, python, windows, time, files, o_excl]
-paths: ['skillsync_workflow/dashboard_detach.py', 'tests/test_skillsync_dashboard_detach.py']
-source: 'kod skillsync_workflow/dashboard_detach.py (_next_stamp, open_log, NAME_TRIES); testy LogTests w tests/test_skillsync_dashboard_detach.py; bieg Windows 2026-12-02 (FileExistsError w LogTests)'
+paths: ['skillsync_workflow/dashboard/detach.py', 'tests/test_skillsync_dashboard_detach.py']
+source: 'kod skillsync_workflow/dashboard/detach.py (_next_stamp, open_log, NAME_TRIES); testy LogTests w tests/test_skillsync_dashboard_detach.py; bieg Windows 2026-12-02 (FileExistsError w LogTests)'
 verified: 2026-12-03
 ---
 **Objaw:** dwa szybkie wywołania w jednym procesie kończą się na Windows `FileExistsError` przy `O_EXCL`; test bywa niestabilny lokalnie, a w CI przechodzi.

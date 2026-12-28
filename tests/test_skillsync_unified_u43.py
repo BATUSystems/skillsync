@@ -38,9 +38,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from skillsync_workflow import dashboard_history, dashboard_token, feedback, i18n  # noqa: E402
+from skillsync_workflow import dashboard_history, feedback, i18n  # noqa: E402
+from skillsync_workflow.dashboard import token as dashboard_token
 from skillsync_workflow.testing import test_events  # noqa: E402
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
 from skillsync_workflow import status as status_core  # noqa: E402
 import tests.test_skillsync_dashboard_attach as attach  # noqa: E402  (the module, not its test classes: they must not run twice)
 import tests.test_skillsync_dashboard_consent_session as consent  # noqa: E402
@@ -277,7 +278,7 @@ class MigrationGuideTests(unittest.TestCase):
 
     def test_the_list_is_the_one_of_the_server(self) -> None:
         named = "(" + ", ".join(f'"{key}"' for key in SHOWN_KEYS) + ")"
-        self.assertIn(f"body.get(key) for key in {named}", self.read("skillsync_workflow/dashboard_http.py"))
+        self.assertIn(f"body.get(key) for key in {named}", self.read("skillsync_workflow/dashboard/http.py"))
 
     def test_the_skill_and_the_renderer_name_all_of_them(self) -> None:
         for name in ("library/skills/dashboard/SKILL.md", "layers/core-en/skills/dashboard/SKILL.md", "library/skills/dashboard/assets/dashboard-render.js"):
@@ -626,7 +627,7 @@ class AccountHintTests(unittest.TestCase):
         self.assertIn("approver", str(parsed.role))
 
     def test_the_console_names_this_command(self) -> None:
-        source = (ROOT / "skillsync_workflow" / "dashboard_http.py").read_text(encoding="utf-8")
+        source = (ROOT / "skillsync_workflow" / "dashboard/http.py").read_text(encoding="utf-8")
         self.assertNotIn("prototype user add <login> --roles approver", source)
         self.assertIn("approver_account_command(board.root)", source)
 

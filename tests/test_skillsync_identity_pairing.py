@@ -39,9 +39,9 @@ for _entry in (str(ROOT), str(HERE)):
 from serve_start import state_files  # noqa: E402
 from unified_helpers import CLI, Reply, UnifiedCase, free_port, http_request  # noqa: E402
 
-from skillsync_workflow import dashboard_http as dh  # noqa: E402
-from skillsync_workflow import dashboard_ports as ports  # noqa: E402
-from skillsync_workflow import identity  # noqa: E402
+from skillsync_workflow.dashboard import http as dh  # noqa: E402
+from skillsync_workflow.dashboard import ports  # noqa: E402
+from skillsync_workflow.dashboard import identity  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
 
 NAME = "skillsync.localhost"

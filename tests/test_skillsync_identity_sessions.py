@@ -37,10 +37,10 @@ for _entry in (str(ROOT), str(ROOT / "tests")):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
 
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
-from skillsync_workflow import dashboard_ports as ports  # noqa: E402
-from skillsync_workflow import dashboard_sessions as ds  # noqa: E402
-from skillsync_workflow import identity  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
+from skillsync_workflow.dashboard import ports  # noqa: E402
+from skillsync_workflow.dashboard import sessions as ds  # noqa: E402
+from skillsync_workflow.dashboard import identity  # noqa: E402
 from skillsync_workflow import prototype_server as proto_server  # noqa: E402
 from tests.serve_start import bind_free  # noqa: E402
 from tests.test_skillsync_dashboard_consent_session import RUN2, PageCase, call  # noqa: E402
@@ -364,7 +364,7 @@ class Ending(IdentityCase):
     def test_unpair_from_another_process_ends_it_at_once(self):
         pair, csrf = self.open_session()
         self.assertEqual(self.whoami(pair), ds.IDENTITY_LOGIN)   # control: the object is in memory, its file there
-        code = ("import sys; sys.path.insert(0, sys.argv[1]); from skillsync_workflow import identity; "
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from skillsync_workflow.dashboard import identity; "
                 "print(identity.IdentityStore(sys.argv[2]).unpair())")
         done = subprocess.run([sys.executable, "-c", code, str(ROOT), str(self.identity_dir)], capture_output=True, text=True, timeout=60)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "1"), done.stderr)

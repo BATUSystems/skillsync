@@ -30,8 +30,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from layers_helpers import home_env  # noqa: E402,F401  (re-exported: the other dashboard test modules import it from here)
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
-from skillsync_workflow import dashboard_token  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
+from skillsync_workflow.dashboard import token as dashboard_token  # noqa: E402
 from tests.serve_start import bind_free, start_serve, stop_serve  # noqa: E402
 from tests.test_skillsync_dashboard_server import (CLI, PLAN, SESSION_PW, TEST_TOKEN, HttpCase, ProjectCase, SessionKit, free_port,  # noqa: E402
                                                    install_fake_cli, make_project, raw_post, spy_core)

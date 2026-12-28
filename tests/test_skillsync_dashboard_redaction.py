@@ -22,9 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layers_helpers import home_env  # noqa: E402
 from tests import test_skillsync_dashboard_server as base  # noqa: E402
-from skillsync_workflow import dashboard as engine  # noqa: E402
+from skillsync_workflow.dashboard import core as engine  # noqa: E402
 from skillsync_workflow import status  # noqa: E402
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
 
 # Environment secret that holds the separators the parsers cut at, plus `*` and a backtick that some of them strip.
 ENV_SECRET = "zq9x,wv8y;ut7s*rp6`mn5k"

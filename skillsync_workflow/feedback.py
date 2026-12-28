@@ -25,7 +25,7 @@ from . import delivery, doc_open, layers
 from .security import winacl
 from .common import WriteRefused, add_project_arguments, emit, redact
 from .project_context import load_layer_project
-from .secret_words import KEY_WORDS, SECRET_WORDS, harmless_assignment, has_jwt, has_short_pair, named_values
+from .secret_words import KEY_WORDS, SECRET_WORDS, harmless_assignment, has_jwt, has_short_pair, has_token_shape, named_values
 
 TRUSTED, NOT_TRUSTED, CHANGED, NO_SECTION = 'trusted', 'not-trusted', 'changed', 'no-section'
 
@@ -357,10 +357,8 @@ def store_lock(store, timeout=15.0):
 
 # --------------------------------------------------------------------------- F-4: leak scan of the exact bytes that are sent
 
+# the token shapes are `secret_words.has_token_shape(text, loose=True)` (one list for the mask and the scans)
 _SECRET_PATTERNS = (
-    re.compile(r'gh[pousr]_[A-Za-z0-9]{20,}'), re.compile(r'github_pat_[A-Za-z0-9_]{20,}'), re.compile(r'glpat-[A-Za-z0-9_-]{15,}'),
-    re.compile(r'\bxox[abprs]-[A-Za-z0-9-]{10,}'), re.compile(r'\b(?:AKIA|ASIA)[0-9A-Z]{16}\b'), re.compile(r'\bAIza[0-9A-Za-z_-]{30,}'),
-    re.compile(r'\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}'), re.compile(r'\bnpm_[A-Za-z0-9]{30,}'),
     re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----'), re.compile(r'(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{20,}'),
     re.compile(r'(?i)(?:accountkey|sharedaccesskey|sig)=[A-Za-z0-9+/%=_-]{16,}'),
     re.compile(r'(?<![A-Za-z0-9])[a-z2-7]{52}(?![A-Za-z0-9])'),   # the shape of an Azure DevOps personal access token (52 base32 characters)
@@ -394,7 +392,7 @@ def secret_findings(texts):
     # `redact` is what the status output masks (secrets of the environment of this machine, authorization headers): a text it would change is shown masked in
     # the preview but SENT as written, so the preview would not be the sent text: such a text is a finding too.
     return [{'label': label, 'category': 'secret'} for label, text in texts
-            if any(pattern.search(text) for pattern in _SECRET_PATTERNS) or has_jwt(text) or _has_secret_name(text) or _has_pat_name(text)
+            if any(pattern.search(text) for pattern in _SECRET_PATTERNS) or has_token_shape(text, loose=True) or has_jwt(text) or _has_secret_name(text) or _has_pat_name(text)
             or has_short_pair(text, 8) or redact(text) != text]
 
 

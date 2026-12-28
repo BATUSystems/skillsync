@@ -29,6 +29,7 @@ MODULE_PATH = ROOT / 'skillsync_workflow' / 'protocol_tokens.py'
 EXPECTED = [
     ('run', 'Przebieg:', 'Run:', 'parsed'),
     ('verdict', 'Werdykt:', 'Verdict:', 'parsed'),
+    ('supersedes', 'Zastępuje:', 'Supersedes:', 'parsed'),
     ('acceptance', 'Odbiór', 'Acceptance', 'parsed'),
     ('summary', 'Streszczenie dla człowieka', 'Summary for humans', 'parsed'),
     ('contracts', 'Kontrakty', 'Contracts', 'parsed'),

@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-from skillsync_workflow import dashboard, doc_open  # noqa: E402
+from skillsync_workflow import doc_open  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 from layers_helpers import needs_os_symlinks  # noqa: E402
 
 BODY = b'# Plan: demo\n\nStatus: draft\n\n## Progress\n\n- [ ] S1 step\n'

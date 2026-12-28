@@ -27,7 +27,7 @@ from layers_helpers import write_transitional_config  # noqa: E402
 from tmp_paths import child  # noqa: E402
 from test_skillsync_unified_origins import bindable, hold  # noqa: E402
 
-from skillsync_workflow import dashboard_ports  # noqa: E402
+from skillsync_workflow.dashboard import ports as dashboard_ports  # noqa: E402
 
 STAND_IN = "127.0.0.2"
 MODES = ("page", "port", "two")

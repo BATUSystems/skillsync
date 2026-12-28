@@ -20,7 +20,8 @@ import threading
 import time
 from pathlib import Path
 
-from . import dashboard_ports, dashboard_token, dashboard_worktrees, i18n, oserrors, pathfmt, servers
+from .. import dashboard_worktrees, i18n, oserrors, pathfmt
+from . import ports as dashboard_ports, token as dashboard_token, servers
 
 READY_TIMEOUT_S = 30.0       # the wait for the page of the started server
 READY_POLL_S = 0.2
@@ -251,7 +252,7 @@ def page_address(records, plan) -> tuple[dict, str]:
 def serve_detached(args, argv=None, popen=subprocess.Popen, timeout: float = READY_TIMEOUT_S) -> int:
     """`dashboard serve --detach`. Exit codes: 0 the page runs (or the directory was added as a tab), 2 BLOCKED (`detach_failed`: the server ended before it
     answered, its last lines go to stderr; `detach_timeout`; `invalid_project`)."""
-    from .common import emit
+    from ..common import emit
 
     try:
         language = i18n.server_language(getattr(args, "language", None))   # the parent validates and settles for its own lines; the child settles again, once, at its start
@@ -340,7 +341,7 @@ def serve_detached(args, argv=None, popen=subprocess.Popen, timeout: float = REA
 def stop_command(args) -> int:
     """`dashboard stop`: `servers stop --kind dashboard` for this directory and the main checkout of its project (the project server is recorded there).
     Output and exit codes are the ones of `servers stop` (0 stopped or nothing to stop, 1 still running, 2 BLOCKED, 3 dry run)."""
-    from .common import read_project
+    from ..common import read_project
 
     try:
         language = i18n.server_language(getattr(args, "language", None))

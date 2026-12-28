@@ -167,6 +167,26 @@ class OldRenderersIgnoreLangAndTexts(unittest.TestCase):
 
 
 @SKIP
+class OldRenderersDrawABlockedRun(unittest.TestCase):
+    """TESTLOG K3: the frozen renderers with a tests tab (1.11.0, 1.12.0) do not know the attempt state `blocked`: they still draw the section, without a label
+    (Breaking: None), and the current renderer labels it "zablokowany"."""
+
+    def test_blocked_section_is_drawn_by_every_frozen_renderer_with_a_tests_tab(self):
+        items = plain([item for item in scenarios() if item["name"] == "tests-tab"])
+        self.assertEqual(len(items), 1)
+        self.assertIn("blocked", [section["state"] for section in items[0]["json"]["tests"]["sections"]])
+        for version in ("1.11.0", "1.12.0"):
+            with self.subTest(renderer=version):
+                out = scenario_run(OLD[version], items)
+                self.assertEqual(out["violations"], [])
+                self.assertIn("Blocked", out["runs"]["tests-tab"])   # the title of the blocked step: the section is there
+                self.assertNotIn("zablokowany", out["runs"]["tests-tab"])
+        current = scenario_run(RENDERER, items)
+        self.assertEqual(current["violations"], [])
+        self.assertIn("zablokowany", current["runs"]["tests-tab"])
+
+
+@SKIP
 class TextsFunctionBridge(unittest.TestCase):
     """`deps.texts` may be a function `(lang) => object`. An old renderer reads `texts.live` of the function (undefined) and keeps its own texts;
     the new renderer with a function returning the static object draws what it draws with the static object."""

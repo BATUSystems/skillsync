@@ -23,9 +23,9 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from layers_helpers import guard_real_state  # noqa: E402
-from skillsync_workflow import dashboard as engine  # noqa: E402
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
-from skillsync_workflow import dashboard_ports as ports  # noqa: E402
+from skillsync_workflow.dashboard import core as engine  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
+from skillsync_workflow.dashboard import ports  # noqa: E402
 from skillsync_workflow import dashboard_worktrees as dw  # noqa: E402
 from skillsync_workflow import prototype_server as proto  # noqa: E402
 from skillsync_workflow.testing import test_events  # noqa: E402
@@ -46,7 +46,7 @@ ROUTES = ("/api/status", "/api/tabs", "/api/history")
 
 HOW = ("\nA key of an answer for a reader WITHOUT a session changed. Decide whether it may be read by anybody in the network:\n"
        "- yes: add the path to tests/fixtures/unified-anonymous-keys.json (a new MAIN key of an answer or of a row also to the PUBLIC_*_KEYS of\n"
-       "  skillsync_workflow/dashboard_http.py) and describe the field in docs/dashboard-contract.md;\n"
+       "  skillsync_workflow/dashboard/http.py) and describe the field in docs/dashboard-contract.md;\n"
        "- no: leave it out in `public_status` / `public_tabs_response` / `public_history`.\n"
        "A key that disappeared: the page of an anonymous reader may still read it (renderer, docs/dashboard-contract.md).\n")
 

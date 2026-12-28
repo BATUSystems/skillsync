@@ -44,7 +44,7 @@ def main() -> None:
     sys.argv = sys.argv[2:]
     sys.path[0] = os.path.dirname(os.path.abspath(script))
     if "identity" in sys.argv[1:]:   # `identity pair` also asks Windows for a console mode: stdin here is NUL, not a console
-        from skillsync_workflow import identity
+        from skillsync_workflow.dashboard import identity
         identity._is_console = lambda _stream: True
     runpy.run_path(script, run_name="__main__")
 

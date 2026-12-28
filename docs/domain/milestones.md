@@ -1,7 +1,7 @@
 ---
 title: "Milestone'y i plan wydań (docs/milestones, docs/releases.md): checkout źródłowy, paczki, gotowość, tracker, widok na stronie, zakładki dołączane jawnie"
 tags: [skillsync, milestone, releases, dispatch, feature, dashboard, tracker, worktree, terminology]
-paths: ['skillsync_workflow/milestones.py', 'skillsync_workflow/milestone_check.py', 'skillsync_workflow/milestone_cli.py', 'skillsync_workflow/milestone_source.py', 'skillsync_workflow/milestone_tracker.py', 'skillsync_workflow/dashboard_attach.py', 'library/skills/milestone/**', 'library/skills/feature/references/milestone-link.md', 'tests/test_skillsync_milestone*.py', 'tests/test_skillsync_dashboard_attach*.py']
+paths: ['skillsync_workflow/milestones.py', 'skillsync_workflow/milestone_check.py', 'skillsync_workflow/milestone_cli.py', 'skillsync_workflow/milestone_source.py', 'skillsync_workflow/milestone_tracker.py', 'skillsync_workflow/dashboard/attach.py', 'library/skills/milestone/**', 'library/skills/feature/references/milestone-link.md', 'tests/test_skillsync_milestone*.py', 'tests/test_skillsync_dashboard_attach*.py']
 source: "spec CORE-2100-MILESTONE (poza rdzeniem; decyzje Q1–Q21); kod modułów z `paths`; raporty kroków F4, F5.2, F5.5, F5a.5 i F6 tego przebiegu (poza rdzeniem)"
 verified: 2026-11-30
 ---
@@ -28,4 +28,4 @@ Wyjątki i pułapki:
 - `released-incomplete` wydania jest uwagą w pliku milestone'a (wiersz komórki `Wydania:`), nie w `docs/releases.md`; `releases[].issues[]` nie ma `path`.
 - Publiczny rdzeń ignoruje `/docs/milestones/` i `/docs/releases.md` w `.gitignore`; inne projekty je śledzą (także przy `specs.tracked: false`).
 
-Gdzie w kodzie: `milestones.parse_project`, `milestone_check` (graf, gotowość, `done`), `milestone_source.detect_source`, `milestone_cli.dashboard_fields`, `milestone_tracker.command`, `dashboard_attach`; skill `milestone` (PL i EN) i `feature/references/milestone-link.md`; kontrakt pól: `docs/dashboard-contract.md`, komendy: `docs/cli.md`.
+Gdzie w kodzie: `milestones.parse_project`, `milestone_check` (graf, gotowość, `done`), `milestone_source.detect_source`, `milestone_cli.dashboard_fields`, `milestone_tracker.command`, `dashboard.attach`; skill `milestone` (PL i EN) i `feature/references/milestone-link.md`; kontrakt pól: `docs/dashboard-contract.md`, komendy: `docs/cli.md`.

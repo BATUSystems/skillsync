@@ -55,6 +55,12 @@ The role's model comes from the frontmatter; escalate a hard step with the `mode
 in a single `Agent` call, not the whole crew. Likewise `effort` (`low|medium|high|xhigh|max`):
 the call parameter overrides the frontmatter only for that call; escalating a hard step
 is `model` and/or `effort` in a single call, not a change to the role definition.
+When the manifest has the key `workflow.escalation` (absent by default), run
+`skillsync escalate <project> --run <run-id> --step <step> --role <role> --json --note` before calling a failed step again. With `enabled: true` pass the returned
+`model` and `effort` (skip a `null` field) in that single `Agent` call. `stop: true` stops the step instead of another attempt
+and takes precedence over a rule: the ceiling of 3 failures from SKILL.md, which a rule `after: n` lifts to n+1 at most.
+The counter counts the problem records of the step (a repeat after PASS too), not one defect: call `escalate` only before calling
+an implementation step again, not before another review round recorded under the same step name. Exit 2 (`BLOCKED`) gives no rule: the ceiling of 3 holds.
 `omitClaudeMd: true` (Claude Code ≥ 2.1.271; older versions silently ignore the key) means that
 the role does not see CLAUDE.md — the assignment must contain the full set of commands, paths and rules. The main session's model is chosen by the user.
 When a role is missing (e.g. a session from before `skillsync link`) report it and ask for a session restart

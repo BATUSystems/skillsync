@@ -1517,7 +1517,7 @@ class UserTests(PrototypeFixture):
     def test_logout_ends_the_sessions_of_the_status_page_of_one_account(self):
         """CORE-2700-DASH F6: `prototype user logout` removes the lasting sessions of the account (the next request of a running page is
         refused), keeps those of other accounts and the password; an unknown account is BLOCKED like in `passwd` and `remove`."""
-        from skillsync_workflow import dashboard_sessions as lasting
+        from skillsync_workflow.dashboard import sessions as lasting
         from skillsync_workflow import prototype_server as engine
         self.user('add', 'a@example.pl', '--password-stdin', stdin='a\n')   # one character is a password (S4)
         self.user('add', 'b@example.pl', '--password-stdin', stdin='b\n')

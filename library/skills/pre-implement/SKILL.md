@@ -25,6 +25,8 @@ zapisuje orkiestrator (rola nie ma Write) w `.skillsync/runs/<run-id>/pre-implem
 `pre-implement-<krok>.md`; pierwsza linia raportu to `Werdykt: READY|NEEDS_CHANGES|BLOCKED`. Kokpit i narzędzia
 rozpoznają raport po nazwie `pre-implement*`.
 
+Po `NEEDS_CHANGES` albo `BLOCKED` w akcie I: popraw spec, powtórz bramkę i zapisz **nowy** raport (nie przepisuj starego, historia zostaje) z linią `Zastępuje: <nazwa starego raportu>` (np. `Zastępuje: pre-implement.md`; jedna nazwa na linię, kilka linii dozwolonych) w pierwszych 20 niepustych liniach, po `Werdykt:`. Zastąpiony raport nie liczy się do najgorszego werdyktu, więc ostrzeżenie znika; nowy raport z `NEEDS_CHANGES`/`BLOCKED` nadal ostrzega.
+
 Tryb tylko do odczytu: nie zmieniaj planu, speca ani kodu; zmiany zaproponuj w raporcie. Zapis wniosków należy do orkiestratora: kontrakty, migracja i ryzyka trafiają do speca, jeśli istnieje, zanim ruszy pętla `spec` i zgoda GO plan, bo po tym `Spec-sha` chroni treść; inaczej — do planu.
 
 Przy dużej zmianie zastosuj [plan-large](../feature/references/plan-large.md). Gdy zwykły plan odsłoni kontrakt albo dane, zadaj pytanie o spec zamiast samodzielnie rozszerzać zakres. Mała, lokalna zmiana wystarcza krótkim zapisem w planie; speca nie tworzysz, gdy bramka `plan-large` tego nie wymaga.

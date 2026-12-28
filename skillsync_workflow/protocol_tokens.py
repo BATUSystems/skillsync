@@ -33,6 +33,7 @@ TOKENS: dict[str, Token] = {
     'closure': _t('Zamknięcie:', 'Closure:', 'parsed'),
     'abandoned': _t('Porzucony:', 'Abandoned:', 'parsed'),
     'verdict': _t('Werdykt:', 'Verdict:', 'parsed'),
+    'supersedes': _t('Zastępuje:', 'Supersedes:', 'parsed'),
     'acceptance': _t('Odbiór', 'Acceptance', 'parsed'),
     'summary': _t('Streszczenie dla człowieka', 'Summary for humans', 'parsed'),
     'contracts': _t('Kontrakty', 'Contracts', 'parsed'),

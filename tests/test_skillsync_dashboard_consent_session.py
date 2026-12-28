@@ -32,9 +32,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
-from skillsync_workflow import dashboard_ports as ports  # noqa: E402
-from skillsync_workflow import dashboard_token  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
+from skillsync_workflow.dashboard import ports  # noqa: E402
+from skillsync_workflow.dashboard import token as dashboard_token  # noqa: E402
 from skillsync_workflow import prototype_server as proto_server  # noqa: E402
 from layers_helpers import home_env  # noqa: E402
 from tmp_paths import child  # noqa: E402

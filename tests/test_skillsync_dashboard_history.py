@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -22,8 +23,9 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from skillsync_workflow import dashboard_history as history  # noqa: E402
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
 from skillsync_workflow import i18n  # noqa: E402
+from skillsync_workflow import locks  # noqa: E402
 from skillsync_workflow import prototype_server as proto_server  # noqa: E402
 from skillsync_workflow import status as status_core  # noqa: E402
 from tests.path_text import flat  # noqa: E402
@@ -714,6 +716,34 @@ class SharedLockCase(HistoryCase):
         self.assertEqual((page_code, data.get("code")), (409, "shaMismatch"), data)
         self.assertEqual(status_of(self.root_a, DONE), "archived")
         self.assertEqual(audit_rows(self.root_a), [])   # the refused page wrote nothing
+
+
+class LocksFromTheKernelCase(unittest.TestCase):
+    """CORE-2110-M3 F4: `dashboard_history` takes its locks from `locks` (kernel), not from `prototype_server`. In the package the two
+    names are one class, so the `except` of `change_status` catches what the lock of `status.plan_status_lock` and the server raise."""
+
+    REL = "docs/plans/2026-01-01-locks.md"
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory(prefix="skillsync-history-locks-")
+        self.addCleanup(directory.cleanup)
+        self.lock_root = Path(directory.name)
+
+    def test_the_lock_classes_are_the_ones_of_the_kernel_and_of_the_server(self) -> None:
+        for name in ("FileLock", "LockTimeout", "LockUnavailable"):
+            with self.subTest(name=name):
+                self.assertIs(getattr(history, name), getattr(locks, name))
+                self.assertIs(getattr(history, name), getattr(proto_server, name))
+
+    def test_a_busy_lock_is_409_locked_and_a_system_without_locks_is_500(self) -> None:
+        with status_core.plan_status_lock(self.lock_root), mock.patch.object(history, "LOCK_TIMEOUT", 0.2):
+            with self.assertRaises(history.HistoryError) as caught:
+                history.change_status(self.lock_root, self.REL, "archive", "0" * 40, "tab")
+        self.assertEqual((caught.exception.http, caught.exception.code), (409, "locked"))
+        with mock.patch.object(history, "FileLock", side_effect=proto_server.LockUnavailable()):
+            with self.assertRaises(history.HistoryError) as caught:
+                history.change_status(self.lock_root, self.REL, "archive", "0" * 40, "tab")
+        self.assertEqual((caught.exception.http, caught.exception.code, caught.exception.detail), (500, "serverError", "file locks unsupported"))
 
 
 if __name__ == "__main__":

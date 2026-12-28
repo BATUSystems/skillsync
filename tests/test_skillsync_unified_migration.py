@@ -20,7 +20,8 @@ sys.path.insert(0, str(ROOT))
 
 import test_skillsync_prototype_handoff as flow  # noqa: E402  (the module, so its test classes are not collected here)
 
-from skillsync_workflow import dashboard, prototype  # noqa: E402
+from skillsync_workflow import prototype  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 
 ps = flow.ps
 APPROVER = "ap@example.com"

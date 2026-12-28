@@ -1,6 +1,7 @@
 """CORE-2800-PLAN-READ, F3: K5, K6 and K8 on a real server. A plan, a document or a finished plan that is deleted or swapped for a link after the check
 gives 200 (status, history) or 404 (`/api/doc`), never a 500 and never a word of what lies outside the project, to the reader without a login and
 to the signed-in approver alike."""
+import contextlib
 import json
 import shutil
 import sys
@@ -14,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-from skillsync_workflow import dashboard as engine, dashboard_http as srv, doc_open  # noqa: E402
+from skillsync_workflow import doc_open, plan_docs  # noqa: E402
+from skillsync_workflow.dashboard import core as engine, http as srv
 import test_skillsync_dashboard_server as kit  # noqa: E402
 from test_skillsync_dashboard_safe_read import CANARY, LINKS, Case as Base  # noqa: E402
 
@@ -50,7 +52,11 @@ class StatusOverHttp(Served):
             rows = real(root, resolve)
             change()
             return rows
-        return mock.patch.object(engine, 'list_plans', listing)
+        @contextlib.contextmanager
+        def patched():   # M3: `plan_docs` reads its own name
+            with mock.patch.object(engine, 'list_plans', listing), mock.patch.object(plan_docs, 'list_plans', listing):
+                yield
+        return patched()
 
     def test_a_plan_removed_after_the_list_is_a_200_without_it(self):
         for who, signed in self.readers():

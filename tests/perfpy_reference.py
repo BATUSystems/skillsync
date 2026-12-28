@@ -125,7 +125,7 @@ class FrozenScanner:
 
 # --------------------------------------------------------------------------- masking (common._mask_text, common._redact)
 
-# the one deliberate change since the freeze: MASK-CASE, the scheme in any case
+# deliberate changes since the freeze: MASK-CASE (the scheme in any case) and MASK-5 (the shapes of tokens, in `mask_text`)
 URL_CREDENTIALS = re.compile(r'(?i)(https?://)[^/@\s][^/@\s:]*:[^/@\s]+@')
 AUTHORIZATION = re.compile(r'(?i)(authorization\s*[:=]\s*(?:(?:bearer|basic|digest)\s+)?)[^\s\x22\x27,;]+')
 BEARER = re.compile(r'(?i)(\bbearer\s+)[^\s\x22\x27,;]+')
@@ -163,6 +163,9 @@ def mask_text(text, secrets):
     for secret in secrets:
         text = text.replace(secret, '[REDACTED]')
     text = URL_CREDENTIALS.sub(r'\1[REDACTED]@', text)
+    for _literals, pattern in secret_words.TOKEN_SHAPES:   # MASK-5: the shapes of tokens, without their sieves
+        text = pattern.sub('[REDACTED]', text)
+    text = secret_words.mask_private_key_blocks(text)
     text = AUTHORIZATION.sub(r'\1[REDACTED]', text)
     text = BEARER.sub(r'\1[REDACTED]', text)
     return mask_short_pairs(SECRET_KEY_VALUE.sub(mask_value, text))

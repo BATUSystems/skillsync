@@ -1,7 +1,7 @@
 ---
 title: "getpass czyta /dev/tty także przy stdin z rury: wymóg hasła z terminala trzeba sprawdzić przez stdin.isatty()"
 tags: [skillsync, python, getpass, tty, security, prototype, cli]
-paths: ['skillsync_workflow/identity.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'tests/test_skillsync_prototype_accept.py']
+paths: ['skillsync_workflow/dashboard/identity.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'tests/test_skillsync_prototype_accept.py']
 source: 'Windows: pomiar 2026-12-16 w przebiegu 2026-12-13-core-nopass (NUL i odmowa 2,05 s); .skillsync/runs/2026-11-04-prototype-komentarze.karta-2/F3-kontrakt.md (D: sprawdzenie stdin.isatty() przed getpass); 3.1-srv-implementer.md (CLI na pty: bez TTY = tty_required); kod skillsync_workflow/prototype.py:2104-2108 (_stdin_is_tty), 2121-2122 (BLOCKED przed pytaniem), 2146 (getpass); stdlib /usr/lib/python3.14/getpass.py:50-52 (os.open(''/dev/tty'') przed czytaniem stdin)'
 verified: 2026-12-16
 ---

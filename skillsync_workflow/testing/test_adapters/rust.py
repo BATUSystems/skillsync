@@ -16,6 +16,11 @@ equivalent of `--no-build`, and `ctx.collect` returns no stderr (so no binary he
 Failure messages come from the `---- name stdout ----` blocks after the run (the line after `panicked at ...:` or the quoted text of the older single-line form);
 the names of failures also come from the `failures:` list and the terse `name --- FAILED` lines (`-- -q`), so a quiet run still names its failed tests.
 A test started and never finished (killed, interrupted, timeout; non-zero or no exit code) is `failed` with a note. `bench:` lines are not tests and are ignored.
+
+Completeness (`end` returns True): cargo prints one `test result: ok|FAILED. P passed; F failed; I ignored; ...` line per test binary (also an empty one and the doc-tests).
+The adapter keeps them and says the stream is complete only when the exit code is 0, at least one summary was seen, no test is open or `running`, and `sum(P + F + I)` equals
+the number of tests that have a final state: every test the binaries counted was reported. Any difference (a quiet `-q` run with no names, the same name in two binaries,
+`MAX_SEEN` reached, a cut stream) leaves `False`, and the counters then come from the sum of the summary lines of the output (`quality._test_counts`).
 """
 import re
 
@@ -32,6 +37,7 @@ BENCH = re.compile(r'^test (?P<name>.+?) \.\.\. bench: ')
 TERSE_FAILED = re.compile(r'^(?P<name>\S.*?) --- FAILED$')
 RUNNING_TESTS = re.compile(r'^\s+Running (?:unittests )?(?P<src>.+?) \((?P<exe>.*)\)$')
 DOC_TESTS = re.compile(r'^\s+Doc-tests (?P<crate>\S+)$')
+SUMMARY = re.compile(r'^test result: (?:ok|FAILED)\. (?P<passed>\d+) passed; (?P<failed>\d+) failed; (?P<ignored>\d+) ignored;')   # one per test binary
 BLOCK = re.compile(r'^---- (?P<name>.+) stdout ----$')
 PANIC_NEW = re.compile(r"panicked at [^\n]*:\d+(?::\d+)?:$")
 PANIC_OLD = re.compile(r"panicked at '(?P<msg>.*)', [^\s]+:\d+:\d+$")
@@ -87,6 +93,7 @@ class _CargoTest(Adapter):
         self.msg_lines = []       # the message of that block: the lines after `panicked at ...:`
         self.collecting = False
         self.failures_marks = 0   # `failures:` lines of the current binary: the first opens the blocks, the second the list of names
+        self.summaries = []       # `(passed, failed, ignored)` of every `test result:` line: one per test binary
 
     # -- selection --------------------------------------------------------------------------------------------------------------------------------
     def env(self):
@@ -152,6 +159,9 @@ class _CargoTest(Adapter):
         text = raw.rstrip()
         if self._header(text, ctx):
             return
+        summary = SUMMARY.match(text)
+        if summary and len(self.summaries) < MAX_SEEN:
+            self.summaries.append((int(summary.group('passed')), int(summary.group('failed')), int(summary.group('ignored'))))
         if text == 'successes:':   # `--show-output`: the captured output of tests that PASSED follows; it is never a result
             if self.block is not None:
                 self._close_block(ctx)
@@ -246,7 +256,16 @@ class _CargoTest(Adapter):
             ident, name, group = self.open
             if self.seen.get(ident) == 'running':
                 self._emit(name, 'failed', ctx, msg='no result: the run ended while the test was running')
-        return False
+        return self._complete(exit_code)
+
+    def _complete(self, exit_code):
+        """Whether the summaries of the binaries add up to the tests that were reported (see the module text)."""
+        if exit_code != 0 or not self.summaries or self.open is not None or len(self.seen) >= MAX_SEEN:
+            return False
+        states = list(self.seen.values())
+        if 'running' in states:
+            return False
+        return sum(p + f + i for p, f, i in self.summaries) == len(states)
 
 
 @register

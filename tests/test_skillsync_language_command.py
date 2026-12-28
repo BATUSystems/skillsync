@@ -453,7 +453,7 @@ class CommandsWithoutTextsOfTheListTest(unittest.TestCase):
 
     def test_no_language_is_resolved_by_these_modules(self):
         needles = ('i18n', 'effective_language', 'machine_language', 'server_language')
-        for name in ('completion', 'completion_install', 'servers', 'resources'):
+        for name in ('completion', 'completion_install', 'dashboard/servers', 'resources'):
             with self.subTest(name):
                 source = (ROOT / 'skillsync_workflow' / f'{name}.py').read_text(encoding='utf-8')
                 self.assertEqual([needle for needle in needles if needle in source], [])

@@ -33,9 +33,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
-from skillsync_workflow import dashboard_ports as ports  # noqa: E402
-from skillsync_workflow import dashboard_token  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
+from skillsync_workflow.dashboard import ports  # noqa: E402
+from skillsync_workflow.dashboard import token as dashboard_token  # noqa: E402
+from skillsync_workflow import netaddr  # noqa: E402
 from skillsync_workflow import status as status_core  # noqa: E402
 from layers_helpers import guard_real_state  # noqa: E402
 from unified_helpers import assert_refused, on_lan, settled  # noqa: E402
@@ -668,9 +669,9 @@ class SlowResolver(unittest.TestCase):
     """The name of this machine may not resolve for tens of seconds: nothing on the start, the stop or the request path may wait for it."""
 
     def setUp(self) -> None:
-        ports._reset_host_lookup()
-        self.addCleanup(ports._reset_host_lookup)
-        patch = mock.patch.object(ports, "HOST_LOOKUP_TIMEOUT", 0.3)
+        netaddr._reset_host_lookup()
+        self.addCleanup(netaddr._reset_host_lookup)
+        patch = mock.patch.object(netaddr, "HOST_LOOKUP_TIMEOUT", 0.3)
         patch.start()
         self.addCleanup(patch.stop)
         self.release = threading.Event()
@@ -703,87 +704,87 @@ class SlowResolver(unittest.TestCase):
         self.assertEqual(self.calls, 1)   # N requests, at most one resolution
 
     def test_a_late_answer_fills_the_cache(self) -> None:
-        with mock.patch.object(ports, "HOST_LOOKUP_NEGATIVE_TTL", 0.0):
-            self.assertEqual(ports.host_addresses(), set())   # too slow
+        with mock.patch.object(netaddr, "HOST_LOOKUP_NEGATIVE_TTL", 0.0):
+            self.assertEqual(netaddr.host_addresses(), set())   # too slow
             self.release.set()
             deadline = time.monotonic() + 5
-            while time.monotonic() < deadline and ports.host_addresses() != {"192.0.2.77"}:
+            while time.monotonic() < deadline and netaddr.host_addresses() != {"192.0.2.77"}:
                 time.sleep(0.05)
-        self.assertEqual(ports.host_addresses(), {"192.0.2.77"})
+        self.assertEqual(netaddr.host_addresses(), {"192.0.2.77"})
         self.assertEqual(self.calls, 1)
 
     def test_an_old_good_answer_serves_a_slow_resolver_only_for_a_limited_time(self) -> None:
         base = time.monotonic()
-        ports._lookup.update(value={"192.0.2.55"}, until=0.0, good_at=base)   # a good answer whose validity has run out; the resolver is slow now
-        with mock.patch.object(ports, "time") as clock:
+        netaddr._lookup.update(value={"192.0.2.55"}, until=0.0, good_at=base)   # a good answer whose validity has run out; the resolver is slow now
+        with mock.patch.object(netaddr, "time") as clock:
             clock.monotonic.return_value = base + 1
-            self.assertEqual(ports.host_addresses(), {"192.0.2.55"})   # too slow, the old answer is still young enough
-            clock.monotonic.return_value = base + 2 * ports.HOST_LOOKUP_NEGATIVE_TTL   # the negative memory ran out and was renewed, the answer is still not too old
-            self.assertEqual(ports.host_addresses(), {"192.0.2.55"})
-            clock.monotonic.return_value = base + ports.HOST_LOOKUP_STALE_MAX - 1
-            self.assertEqual(ports.host_addresses(), {"192.0.2.55"})   # renewed just before the limit ...
-            clock.monotonic.return_value = base + ports.HOST_LOOKUP_STALE_MAX + 1
-            self.assertEqual(ports.host_addresses(), set())   # ... but the renewal did not carry it beyond the limit: too old: fail closed, no longer renewed for ever
-            clock.monotonic.return_value = base + ports.HOST_LOOKUP_STALE_MAX + 2
-            self.assertEqual(ports.host_addresses(), set())   # and the empty answer is what is remembered
+            self.assertEqual(netaddr.host_addresses(), {"192.0.2.55"})   # too slow, the old answer is still young enough
+            clock.monotonic.return_value = base + 2 * netaddr.HOST_LOOKUP_NEGATIVE_TTL   # the negative memory ran out and was renewed, the answer is still not too old
+            self.assertEqual(netaddr.host_addresses(), {"192.0.2.55"})
+            clock.monotonic.return_value = base + netaddr.HOST_LOOKUP_STALE_MAX - 1
+            self.assertEqual(netaddr.host_addresses(), {"192.0.2.55"})   # renewed just before the limit ...
+            clock.monotonic.return_value = base + netaddr.HOST_LOOKUP_STALE_MAX + 1
+            self.assertEqual(netaddr.host_addresses(), set())   # ... but the renewal did not carry it beyond the limit: too old: fail closed, no longer renewed for ever
+            clock.monotonic.return_value = base + netaddr.HOST_LOOKUP_STALE_MAX + 2
+            self.assertEqual(netaddr.host_addresses(), set())   # and the empty answer is what is remembered
         self.assertEqual(self.calls, 1)   # one lookup throughout
 
     def test_a_failed_lookup_is_not_a_good_answer_to_fall_back_on(self) -> None:
-        ports._reset_host_lookup()
+        netaddr._reset_host_lookup()
         with mock.patch.object(socket, "getaddrinfo", side_effect=socket.gaierror("no name")):
-            ports.host_addresses()
-        self.assertIsNone(ports._lookup["good_at"])
-        self.assertEqual(ports._lookup["value"], set())
+            netaddr.host_addresses()
+        self.assertIsNone(netaddr._lookup["good_at"])
+        self.assertEqual(netaddr._lookup["value"], set())
 
     def test_an_exception_of_the_resolver_is_an_empty_answer_and_nothing_stays_pending(self) -> None:
         for error in (UnicodeError("bad name"), ValueError("bad"), socket.gaierror("no name")):
             with self.subTest(error=type(error).__name__):
-                ports._reset_host_lookup()
+                netaddr._reset_host_lookup()
                 with mock.patch.object(socket, "getaddrinfo", side_effect=error):
                     started = time.monotonic()
-                    self.assertEqual(ports.host_addresses(), set())
+                    self.assertEqual(netaddr.host_addresses(), set())
                     self.assertLess(time.monotonic() - started, 1.0)   # the waiter is released at once, not after the limit
-                    self.assertIsNone(ports._lookup["pending"])
+                    self.assertIsNone(netaddr._lookup["pending"])
         # after the negative memory a new resolution starts and can succeed
-        ports._reset_host_lookup()
+        netaddr._reset_host_lookup()
         with mock.patch.object(socket, "getaddrinfo", side_effect=UnicodeError("x")):
-            ports.host_addresses()
-        with mock.patch.object(ports, "time") as clock:
-            clock.monotonic.return_value = time.monotonic() + ports.HOST_LOOKUP_NEGATIVE_TTL + 1
+            netaddr.host_addresses()
+        with mock.patch.object(netaddr, "time") as clock:
+            clock.monotonic.return_value = time.monotonic() + netaddr.HOST_LOOKUP_NEGATIVE_TTL + 1
             self.release.set()
-            self.assertEqual(ports.host_addresses(), {"192.0.2.77"})
+            self.assertEqual(netaddr.host_addresses(), {"192.0.2.77"})
 
     def test_a_failed_lookup_is_remembered_briefly_not_like_a_success(self) -> None:
-        ports._reset_host_lookup()
+        netaddr._reset_host_lookup()
         with mock.patch.object(socket, "getaddrinfo", side_effect=socket.gaierror("no name")):
-            ports.host_addresses()
-        self.assertLessEqual(ports._lookup["until"] - time.monotonic(), ports.HOST_LOOKUP_NEGATIVE_TTL + 0.5)
+            netaddr.host_addresses()
+        self.assertLessEqual(netaddr._lookup["until"] - time.monotonic(), netaddr.HOST_LOOKUP_NEGATIVE_TTL + 0.5)
 
     def test_a_slow_answer_after_the_memory_expired_keeps_the_older_good_answer(self) -> None:
         self.release.set()
-        self.assertEqual(ports.host_addresses(), {"192.0.2.77"})
+        self.assertEqual(netaddr.host_addresses(), {"192.0.2.77"})
         self.release.clear()
-        ports._lookup["until"] = 0.0   # the good answer is old now
-        self.assertEqual(ports.host_addresses(), {"192.0.2.77"})   # the new lookup is too slow: the old answer stays
+        netaddr._lookup["until"] = 0.0   # the good answer is old now
+        self.assertEqual(netaddr.host_addresses(), {"192.0.2.77"})   # the new lookup is too slow: the old answer stays
 
     def test_a_stale_lookup_never_writes_into_the_cache_after_a_reset(self) -> None:
-        old = threading.Thread(target=lambda: ports.host_addresses(), daemon=True)
+        old = threading.Thread(target=lambda: netaddr.host_addresses(), daemon=True)
         old.start()
         deadline = time.monotonic() + 3
-        while ports._lookup["pending"] is None and time.monotonic() < deadline:
+        while netaddr._lookup["pending"] is None and time.monotonic() < deadline:
             time.sleep(0.01)
-        stale = ports._lookup["pending"]
+        stale = netaddr._lookup["pending"]
         self.assertIsNotNone(stale)
-        ports._reset_host_lookup()
+        netaddr._reset_host_lookup()
         self.release.set()   # the old lookup returns now
         self.assertTrue(stale.wait(3))
         old.join(3)
-        self.assertIsNone(ports._lookup["value"])   # the new (empty) cache was not written by it
+        self.assertIsNone(netaddr._lookup["value"])   # the new (empty) cache was not written by it
 
     def test_a_resolved_answer_is_remembered(self) -> None:
         self.release.set()
-        self.assertEqual(ports.host_addresses(), {"192.0.2.77"})
-        self.assertEqual(ports.host_addresses(), {"192.0.2.77"})
+        self.assertEqual(netaddr.host_addresses(), {"192.0.2.77"})
+        self.assertEqual(netaddr.host_addresses(), {"192.0.2.77"})
         self.assertEqual(self.calls, 1)
 
 

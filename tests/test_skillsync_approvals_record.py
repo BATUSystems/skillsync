@@ -439,7 +439,7 @@ class RecordLockSystem(RecordFixture):
         self.log.write_text((json.dumps(entry) + '\n') * 2, encoding='utf-8')
         rows = status.read_approvals(self.root)
         self.assertEqual([(row['word'], row['sha']) for row in rows], [('CP', HEAD)], 'collapsed to the latest per (run, word)')
-        from skillsync_workflow import dashboard
+        from skillsync_workflow.dashboard import core as dashboard
         self.assertEqual(len(dashboard.run_approvals(self.root, RUN)), 2, 'the trail lists what was written, without a crash')
 
 
@@ -675,7 +675,7 @@ class PlanStateButton(unittest.TestCase):
     WORDS = [{'word': 'CP', 'active': True, 'tip': 'wypchnij', 'target': 'main'}]
 
     def cp(self, plan_status, log, tracked=True):
-        from skillsync_workflow import dashboard
+        from skillsync_workflow.dashboard import core as dashboard
         plan = {'status': plan_status, 'statusText': '', 'path': 'p'}
         found = [b for b in dashboard.consent_buttons({'exists': False}, plan, [], self.WORDS, log, self.HEAD, True,
                                                       run_plan_state=plan_status, tracked=tracked) if b['kind'] == 'cp']

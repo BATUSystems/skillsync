@@ -832,13 +832,15 @@ class AddedConformance(Patched):
         self.assertEqual(lenient.returncode, 0, lenient.stderr)   # why the stdout of the call must be as strict as the replaced subprocess
 
     def test_a_warning_printed_once_per_process_is_printed_by_every_call(self):
-        from skillsync_workflow import dashboard
+        from skillsync_workflow import plan_docs
+        from skillsync_workflow.dashboard import core as dashboard
         self.record('PASS', owner='unknown-owner')
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 10 ** 18):   # never kept: every call reads the record
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 10 ** 18), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 10 ** 18):   # never kept: every call reads the record
             self.same(['dashboard', 'show', str(self.demo)], 0, "unknown owner 'unknown-owner'")
 
     def test_a_file_changed_between_two_calls_is_read_again(self):
-        from skillsync_workflow import dashboard, dashboard_worktrees
+        from skillsync_workflow import dashboard_worktrees, plan_docs
+        from skillsync_workflow.dashboard import core as dashboard
         argv = ['dashboard', 'show', str(self.demo)]
         paths = {str(self.demo / 'docs' / 'plans' / 'a.md'), str(self.demo / 'docs' / 'specs' / 'a.md'),
                  str(self.demo / '.skillsync' / 'runs' / 'r1.json')}
@@ -850,8 +852,8 @@ class AddedConformance(Patched):
             real_put(cache, key, value, limit)
 
         settled = -10 ** 12   # every file counts as settled, also with a coarse clock of the file system
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', settled), mock.patch.object(dashboard_worktrees, '_SETTLE_NS', settled), \
-                mock.patch.object(dashboard, '_cache_put', put):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', settled), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', settled), mock.patch.object(dashboard_worktrees, '_SETTLE_NS', settled), \
+                mock.patch.object(dashboard, '_cache_put', put), mock.patch.object(plan_docs, '_cache_put', put):
             first = self.call(argv)
             self.assertEqual((first.returncode, set(stored)), (0, paths), first.stderr)
             stored.clear()

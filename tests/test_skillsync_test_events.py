@@ -283,15 +283,27 @@ class EventFiles(unittest.TestCase):
         with self.assertRaises(ValueError):
             w.test('a', 'a', 'maybe')
 
-    def test_interrupted_attempt_and_stream_counts(self):
+    def test_blocked_attempt_and_stream_counts(self):
         path, _, w = self.attempt()
         w.start(command='ng test', pid=os.getpid())
         w.counts(passed=3, failed=1, running=0, total=10, force=True)
-        w.end('BLOCKED', None, reason='interrupted')
+        w.end('BLOCKED', None, reason='no counts')
         w.close()
         state = ev.read_attempt(path)
-        self.assertEqual(state.state, 'interrupted')
+        self.assertEqual(state.state, 'blocked')   # TESTLOG K1: BLOCKED is not "interrupted"
+        self.assertEqual(state.end['reason'], 'no counts')
         self.assertEqual((state.counts['passed'], state.counts['failed'], state.counts['total']), (3, 1, 10))
+
+    def test_an_unknown_or_missing_end_status_stays_interrupted(self):
+        # TESTLOG K2: only a known BLOCKED is "blocked"; a status that is missing, unknown or not text is a run without a known end
+        for status in (None, 'MAYBE', 'blocked', ['BLOCKED'], 7):
+            state = ev.AttemptState(1)
+            end = {'v': 1, 't': 'end', 'at': 'x', **({} if status is None else {'status': status})}
+            state.feed([{'v': 1, 't': 'start', 'at': 'x'}, end])
+            self.assertEqual(state.state, 'interrupted', status)
+        state = ev.AttemptState(1)
+        state.feed([{'v': 1, 't': 'start', 'at': 'x'}, {'v': 1, 't': 'test', 'id': 'a', 'state': 'failed'}, {'v': 1, 't': 'end', 'at': 'x', 'status': 'MAYBE'}])
+        self.assertEqual(state.state, 'failed')   # an unknown status with a failed test is still "failed"
 
     def test_counts_are_rate_limited_and_the_last_one_is_flushed_by_end(self):
         path, _, w = self.attempt()

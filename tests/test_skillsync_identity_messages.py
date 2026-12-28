@@ -19,9 +19,10 @@ for _entry in (str(ROOT), str(ROOT / "tests")):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
 
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
-from skillsync_workflow import dashboard_token  # noqa: E402
-from skillsync_workflow import i18n, identity, quality  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
+from skillsync_workflow.dashboard import token as dashboard_token  # noqa: E402
+from skillsync_workflow import i18n, quality  # noqa: E402
+from skillsync_workflow.dashboard import identity
 from tests.test_skillsync_identity_pairing import PairingCase  # noqa: E402
 from tests.test_skillsync_workflow import WorkflowFixture  # noqa: E402
 

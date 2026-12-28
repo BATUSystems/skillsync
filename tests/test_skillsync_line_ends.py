@@ -13,7 +13,7 @@ from pathlib import Path, PureWindowsPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from skillsync_workflow import dashboard as engine  # noqa: E402
+from skillsync_workflow.dashboard import core as engine  # noqa: E402
 from skillsync_workflow import status  # noqa: E402
 from skillsync_workflow.common import decode_text, file_lines  # noqa: E402
 from tests import test_skillsync_dashboard_server as base  # noqa: E402
@@ -191,7 +191,7 @@ class ProjectAtEveryLineEnd(unittest.TestCase):
         self.assertEqual(got, expected)
 
     def test_the_board_status_of_the_page_is_the_same_for_lf_and_crlf(self):
-        from skillsync_workflow import dashboard_http
+        from skillsync_workflow.dashboard import http as dashboard_http
         answers = []
         for end in (b'\n', b'\r\n'):
             board = dashboard_http.Board(self.project(end), prototype_port=1)
@@ -232,7 +232,7 @@ class ProjectAtEveryLineEnd(unittest.TestCase):
         found = json.dumps(data, ensure_ascii=False)
         self.assertIn('API\u2028terminów <b>x</b>', found)                          # whole, no cut, and still plain text of the JSON
         self.assertEqual(json.loads(found)['plan']['path'], base.PLAN)                # the JSON written with ensure_ascii=False is valid
-        from skillsync_workflow import dashboard_http
+        from skillsync_workflow.dashboard import http as dashboard_http
         html = dashboard_http.render_markdown('# T\n\nAPI\u2028terminów <b>x</b>\n', 'docs/plans/p.md')
         self.assertIn('API\u2028terminów', html)
         self.assertNotIn('<b>', html)                                                 # the markup of the text is escaped, a separator is just a character
@@ -302,11 +302,12 @@ class NoRawLineSplitting(unittest.TestCase):
     function) pair with the reason (text that does not come from a project file, or is normalized first); the list is checked for stale entries.
     Not caught (no such code in these files, listed so that nobody takes the guard for more than it is): a split by a separator held in a variable,
     `re.split` with a pattern, `io.StringIO(text)` and iteration over a file handle."""
-    FILES = ('skillsync_workflow/checkpoint_log.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/common.py',
+    FILES = ('skillsync_workflow/checkpoint_log.py', 'skillsync_workflow/dashboard/core.py', 'skillsync_workflow/dashboard/http.py', 'skillsync_workflow/common.py',
              'skillsync_workflow/plan_phases.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/status.py', 'skillsync_workflow/repomap.py',
-             'skillsync_workflow/cli.py')   # the files whose readers of project text are all converted
+             'skillsync_workflow/cli.py', 'skillsync_workflow/plan_text.py', 'skillsync_workflow/plan_docs.py', 'skillsync_workflow/gitread.py',
+             'skillsync_workflow/waiting.py', 'skillsync_workflow/doctext.py')   # the files whose readers of project text are all converted; M3 moved readers out of the Cockpit into the last five
     EXCEPTIONS = {
-        ('skillsync_workflow/dashboard_http.py', 'render_markdown'):
+        ('skillsync_workflow/dashboard/http.py', 'render_markdown'):
             'the text is normalized first (`\\r\\n` and a lone `\\r` become `\\n`) and the other separators are ordinary characters of the line',        ('skillsync_workflow/quality.py', 'pump'):
             'the output of a running test command, not a project file: split on LF only, a lone CR stays in the line (progress bars), the rest is kept as read',
     }

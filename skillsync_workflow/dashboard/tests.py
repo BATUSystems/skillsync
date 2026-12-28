@@ -12,8 +12,8 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 
-from .common import redact
-from .testing import test_events as events
+from ..common import redact
+from ..testing import test_events as events
 
 SHOWN_ATTEMPTS = 5
 MAX_INLINE_TESTS = 100
@@ -191,7 +191,7 @@ def add_to_status(status, root, run_id, progress):
 
 
 def _add_agents(status, root, run_id):
-    from . import dashboard, dashboard_agents   # late: `dashboard` imports this module
+    from . import core as dashboard, agents as dashboard_agents   # late: `dashboard` imports this module
     try:
         directory = dashboard.run_dir(root, run_id)
         if directory is None:

@@ -1,5 +1,5 @@
-"""Testy serwera dashboard (`skillsync dashboard serve`, skillsync_workflow/dashboard_http.py) i silnika, na którym stoi
-(skillsync_workflow/dashboard.py): python3 -m unittest tests.test_skillsync_dashboard_server
+"""Testy serwera dashboard (`skillsync dashboard serve`, skillsync_workflow/dashboard/http.py) i silnika, na którym stoi
+(skillsync_workflow/dashboard/core.py): python3 -m unittest tests.test_skillsync_dashboard_server
 
 Testy HTTP startują serwer na 127.0.0.1 na wolnym porcie z zakresu 5100–5199 (nigdy 5140–5142), wybieranym dynamicznie, i zamykają
 go po teście. Assety i descriptions.json pochodzą z warstwy `library/` repo przez `LayerSet.skill_files`, jak w komendzie.
@@ -29,8 +29,8 @@ SKILL = ROOT / "library" / "skills" / "dashboard"
 CLI = ROOT / "skillsync"
 sys.path.insert(0, str(ROOT))
 
-from skillsync_workflow import dashboard as engine  # noqa: E402
-from skillsync_workflow import dashboard_http as srv  # noqa: E402
+from skillsync_workflow.dashboard import core as engine  # noqa: E402
+from skillsync_workflow.dashboard import http as srv  # noqa: E402
 from skillsync_workflow import prototype_server as proto_server  # noqa: E402
 from skillsync_workflow.project_context import as_layerset  # noqa: E402
 
@@ -1115,7 +1115,7 @@ class DescriptionTests(ProjectCase):
     def test_every_referenced_key_has_a_description(self) -> None:
         import re as _re
         descs = srv.load_descriptions(DESCRIPTIONS)
-        engine_src = (ROOT / "skillsync_workflow" / "dashboard.py").read_text(encoding="utf-8")
+        engine_src = (ROOT / "skillsync_workflow" / "dashboard/core.py").read_text(encoding="utf-8")
         server = set(_re.findall(r"key=['\"](\w+)['\"]", engine_src))
         js = (SKILL / "assets/dashboard-render.js").read_text(encoding="utf-8")  # widok (także szkielet strony) rysuje renderer
         front = set(_re.findall(r'about\("(\w+)"', js)) | set(_re.findall(r'"(gate_\w+|banner_\w+|closure|substep|phase)"', js))

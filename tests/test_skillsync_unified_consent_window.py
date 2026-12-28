@@ -36,7 +36,7 @@ def second(selector):
 class ConsentWindowTests(page.PageCase):
     def setUp(self) -> None:
         super().setUp()
-        step, refusal = "    else if (op.op === 'sleep')", "ok: false, status: s.status"
+        step, refusal = "    else if (op.op === 'sleep')", "ok: s.ok === true, status: s.status"   # the stub of the harness: a refusal unless the step says `ok`
         self.assertEqual((page.PAGE.count(step), page.PAGE.count(refusal)), (1, 1))
         # a stubbed answer may also be a success: here the session of another account
         patcher = mock.patch.object(page, "PAGE", page.PAGE.replace(step, SECOND).replace(refusal, "ok: s.status < 300, status: s.status"))

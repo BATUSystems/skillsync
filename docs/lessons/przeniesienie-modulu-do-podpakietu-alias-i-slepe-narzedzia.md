@@ -26,7 +26,7 @@ verified: 2026-12-06
 - `try/except ImportError` wokół importu przeniesionego modułu zamienia literówkę w nazwie w cichy brak zabezpieczenia: wywołanie
   przechodzi bez błędu, a ochrona (np. ACL na Windows) znika. Alias tego nie wykryje, bo dotyczy tylko starych nazw. Reguła: importuj
   przeniesiony moduł bez `try` albo sprawdź w teście, że ochrona działa; mutacja nazwy importu ma dać FAIL. Źródło: `skillsync_workflow/prototype_server.py`
-  (`winacl`), `skillsync_workflow/dashboard_token.py` (`_restrict`: literówka dałaby plik tokenu bez ACL, a testy podmieniają tę funkcję,
+  (`winacl`), `skillsync_workflow/dashboard/token.py` (`_restrict`: literówka dałaby plik tokenu bez ACL, a testy podmieniają tę funkcję,
   więc pilnuje tego tylko statyczne sprawdzenie nazw), `tests/e2e/prototype/env.py`.
 
 **Jak wykryć:** `grep -rnF "glob('*.py')" tests scripts` oraz `python3 -m unittest tests.test_skillsync_testing_aliases`.

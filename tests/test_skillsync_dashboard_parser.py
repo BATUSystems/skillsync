@@ -7,7 +7,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from skillsync_workflow import dashboard, plan_fresh  # noqa: E402
+from skillsync_workflow import plan_fresh  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 
 REPORTED = ("w toku: F0.2 (kontrakty; testy), implementer: F1.1, F1.3 (opis; dalej), F1.4; "
             "zrobione: F0.1 (a; b); czeka: GO plan (spec; plan)")

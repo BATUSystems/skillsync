@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
-from skillsync_workflow import dashboard as engine  # noqa: E402
+from skillsync_workflow.dashboard import core as engine  # noqa: E402
 from test_skillsync_dashboard_server import PLAN, RUN, ProjectCase  # noqa: E402
 
 RUN_ID = '2026-01-10-demo-etap-1'

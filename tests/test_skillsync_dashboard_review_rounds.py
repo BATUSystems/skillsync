@@ -1,7 +1,7 @@
 """Review rounds on the status page: only a frozen report `<step>-N.md` is a round; decision files, logs and other files are not."""
 import unittest
 
-from skillsync_workflow import dashboard as engine
+from skillsync_workflow.dashboard import core as engine
 
 SPEC = {"exists": True, "status": "approved", "path": "docs/specs/x.md"}
 PLAN = {"status": "in_progress", "path": "docs/plans/x.md"}

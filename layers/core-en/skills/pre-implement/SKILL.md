@@ -25,6 +25,8 @@ is written by the orchestrator (the role has no Write) in `.skillsync/runs/<run-
 `pre-implement-<step>.md`; the first line of the report is `Verdict: READY|NEEDS_CHANGES|BLOCKED`. The Cockpit and tools
 recognize the report by the name `pre-implement*`.
 
+After `NEEDS_CHANGES` or `BLOCKED` in act I: fix the spec, repeat the gate and write a **new** report (do not rewrite the old one, the history stays) with the line `Supersedes: <name of the old report>` (for example `Supersedes: pre-implement.md`; one name per line, several lines allowed) among the first 20 non-empty lines, after `Verdict:`. A superseded report does not count towards the worst verdict, so the warning disappears; a new report with `NEEDS_CHANGES`/`BLOCKED` still warns.
+
 Read-only mode: do not change the plan, the spec or the code; propose changes in the report. Writing the conclusions belongs to the orchestrator: contracts, migration and risks go to the spec, if it exists, before the `spec` loop starts and the GO plan consent, because after that `Spec-sha` protects the content; otherwise — to the plan.
 
 For a large change apply [plan-large](../feature/references/plan-large.md). When an ordinary plan reveals a contract or data, ask the question about a spec instead of widening the scope yourself. A small, local change is satisfied by a short note in the plan; do not create a spec when the `plan-large` gate does not require it.

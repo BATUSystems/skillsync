@@ -90,14 +90,19 @@
     return { state: sess.state, login: user ? user.login || "" : "", name: user ? user.name || user.firstName || user.login || "" : "", roles: rolesOf(user), approver: rolesOf(user).includes("approver"),
       mustChange: Boolean(user && user.mustChange), loginAllowed: sess.loginAllowed, passwordMin: sess.passwordMin, passwordSignIn: sess.passwordSignIn, passwordChange: sess.passwordChange, expired: sess.expired, legacy: sess.legacy,
       alerts: sess.alerts || [], tab: tab && st.names[tab] ? st.names[tab].name : "",
-      owner: ownerActive(), identity: sess.identity };
+      owner: ownerActive(), identity: sess.identity, cert: certMode(), certStop: st.certStop || null };
   }
+  // The connection of the team certificate (the TLS listener of the server says so in `server.identity.cert`): the session comes from the certificate of
+  // the browser (`POST /_identity/cert-session`), there is no login page, link, password or stream, and no prototype action.
+  const certMode = () => Boolean(sess.identity && sess.identity.cert === true);
+  const CERT_GATE_CODES = ["cert_required", "not_a_member", "cert_session_required", "registry_unavailable"];   // the refusals of the gate of the listener
+  const certActive = () => Boolean(sess.state === "user" && certMode());
   // The session is the one of the owner identity of this computer (a paired browser, no password).
   const ownerActive = () => Boolean(sess.state === "user" && sess.identity && sess.identity.owner === true);
   // The signed-in account for the views that stand over the page of a tab (History, milestones): they show the name and „Wyloguj”.
   const viewAccount = () => (sess.state === "user" ? { account: { name: ownerActive() ? board.t("ui.session.owner") : sessionModel().name } } : {});
   function sessionChanged() {
-    const sig = JSON.stringify([sess.state, sess.user && sess.user.login, rolesOf(sess.user), Boolean(sess.user && sess.user.mustChange), sess.loginAllowed, sess.passwordSignIn, sess.passwordChange, sess.expired, sess.alerts, sess.identity]);
+    const sig = JSON.stringify([sess.state, sess.user && sess.user.login, rolesOf(sess.user), Boolean(sess.user && sess.user.mustChange), sess.loginAllowed, sess.passwordSignIn, sess.passwordChange, sess.expired, sess.alerts, sess.identity, st.certStop]);
     if (sig === sess.sig) return false;
     const first = sess.sig === "";
     sess.sig = sig;
@@ -154,6 +159,62 @@
       await loadSession();
       return { ok };
     } catch { return { ok: false }; }
+  }
+  // `{ok, text}`: `text` is the refusal in the language of the project, from the server (no certificate, not a member, a registry that is not approved).
+  async function certSession() {
+    const r = await fetch("/_identity/cert-session", { method: "POST", cache: "no-store", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Status-Board": "1" }, body: "{}" });
+    const body = (await r.json().catch(() => ({}))) || {};
+    return { ok: r.ok, text: typeof body.error === "string" ? body.error : "" };
+  }
+  async function certSignIn() {   // the button of the session bar and of the stop screen: a new session from the certificate, then the state of the page again
+    try {
+      const res = await certSession();
+      st.certText = res.ok ? "" : res.text;
+      if (res.ok && st.certStop) { location.reload(); return { ok: true }; }   // the page did not start (or lost its data): it starts again with the session
+      await loadSession();
+      if (res.ok) { st.certOut = false; st.certTried = false; if (st.started) refresh(); }
+      return { ok: res.ok, text: res.text };
+    } catch { return { ok: false, text: "" }; }
+  }
+  // Start on a TLS page: the session first (the data answers only to it), by itself once per load; the page that has none says why and stops.
+  async function certStart() {
+    if (certMode() && sess.state === "anonymous") {
+      try { const res = await certSession(); st.certText = res.ok ? "" : res.text; if (res.ok) await loadSession(); } catch { /* no connection: the message below */ }
+    }
+    if (!certMode() || sess.state !== "user") { showCertStop({ text: st.certText || "", out: false }); return false; }
+    return true;
+  }
+  // The state of the page for the renderer: nothing is shown but the stop screen (its text is the server's), and nothing is asked for any more.
+  function showCertStop(info) {
+    st.certStop = { text: info.text || "", out: info.out === true };
+    st.data = null;
+    st.halted = true;
+    // The History and the milestones are data of the project too: they go, and the stop screen (the root of the tab) is shown even if the page stood on one of them.
+    st.archive = false;
+    st.ms = false;
+    st.hist.data = null; st.hist.sel = null; st.hist.preview = null; st.hist.confirm = null; st.hist.notice = null;
+    if (arch) arch.destroy();   // the views clear their own roots: no data of the project stays in a hidden panel
+    if (msView) msView.destroy();
+    showPanels();
+    if (st.baseTitle) document.title = st.baseTitle;
+    if (bar) bar.update({ tabs: [] });   // the row of the tabs names worktrees of the project: it goes too
+    sessionChanged();
+    board.sessionChanged();
+  }
+  // The gate of the TLS listener refused a read (no session, a certificate that is not in the registry any more, an unreadable registry): the data is dropped.
+  // The session is asked for once, unless the user has just signed out (a logout is never undone by the page); then the stop screen.
+  async function certGateStop(body) {
+    st.data = null;
+    if (!st.certTried && !st.certOut) {
+      st.certTried = true;
+      try {
+        const res = await certSession();
+        if (res.ok) { await loadSession(); st.again = true; return; }
+        st.certText = res.text;
+      } catch { /* no connection: the stop screen below */ }
+    }
+    showCertStop({ text: st.certText || (body && typeof body.error === "string" ? body.error : ""), out: st.certOut === true && !st.certText });
   }
   function writeHeaders() {
     const headers = { "Content-Type": "application/json", "X-Status-Board": "1" };
@@ -234,6 +295,7 @@
       const { r } = await postSession("/_api/v1/logout", {});
       // a logout that failed never leads to a new automatic sign-in of the owner on this page
       if (!r.ok && r.status !== 401) { sess.identityTried = true; loadSession(); return { ok: false }; }   // 401: the session had ended already, which is what was asked for
+      if (certMode()) st.certOut = true;   // signed out of the certificate session: the page does not sign in again by itself
       sess.state = "anonymous"; sess.user = null; sess.csrf = null; sess.alerts = []; sess.expired = false;   // asked for: no word of an expired session
       if (sessionChanged()) { refresh(); if (inArchive()) loadArchive({ silent: true }); }
       loadSession();
@@ -315,6 +377,7 @@
       logout,
       changePassword,
       resumeOwner,
+      certSignIn,
     },
     storage: { get: (k) => store.get(k === "plan" ? planKey() : k), set: (k, v) => store.set(k === "plan" ? planKey() : k, v) },   // the plan is remembered per tab
     session: sessionModel,
@@ -353,7 +416,7 @@
       onSelect: (key) => archiveSelect(key), onAction: (key) => archiveAsk(key), onConfirm: () => archiveConfirm(),
       onCancel: () => { if (!st.hist.confirm || !st.hist.confirm.busy) { st.hist.confirm = null; renderArchive(); } },
       onRetryPreview: () => archiveRetryPreview(),
-      onMore: () => { st.hist.limit += ARCHIVE_PAGE; renderArchive(); }, onReload: () => loadArchive(), onDismiss: () => { st.hist.notice = null; renderArchive(); }, onLogin: goToLogin, onLogout: () => logout() })
+      onMore: () => { st.hist.limit += ARCHIVE_PAGE; renderArchive(); }, onReload: () => loadArchive(), onDismiss: () => { st.hist.notice = null; renderArchive(); }, onLogin: () => (certMode() ? certSignIn() : goToLogin()), onLogout: () => logout() })
     : null;
   const bar = typeof window.DashboardRenderer.createTabBar === "function" && barRoot && barRoot.ownerDocument
     ? window.DashboardRenderer.createTabBar(barRoot, { t: (key, params) => board.t(key, params), panelId: "app", panel: appRoot, archivePanelId: "whistory", archivePanel: histRoot,
@@ -447,7 +510,7 @@
     return { tabs, project: hasMilestones() && (!ghost || inProject()) ? { active: inProject() } : null, hidden: st.hidden, showAll: st.showAll, lang: board.lang(), alerts, note: null };
   }
   function renderBar() {
-    if (!bar) return;
+    if (!bar || st.halted) return;   // the stop screen of the certificate connection: no tab names
     if (!st.multi && !loneBar()) { bar.update({ tabs: [] }); } else {
       bar.update(st.multi ? barModel() : loneModel());
       if (st.barLang !== board.lang()) { st.barLang = board.lang(); bar.relabel(); }
@@ -501,7 +564,7 @@
   // The list of the tabs (`/api/tabs`, no token): the server may gain or lose a tab at any moment. A server without the route (404) or with another shape is a
   // one-tab server for this page; a network error changes nothing (the next poll tries again).
   async function loadTabs({ resume = true } = {}) {
-    if (!st.tabsApi) return;
+    if (!st.tabsApi || st.halted) return;
     try {
       const r = await fetch("/api/tabs", { cache: "no-store" });
       if (r.status === 404) { st.tabsApi = false; return; }   // an older server has no such route; any other failure is tried again at the next poll
@@ -832,6 +895,7 @@
     return { ...data, plans: data.plans.filter((p) => !p || (p.status !== "done" && p.status !== "archived") || p.path === shown) };
   }
   async function refresh() {
+    if (st.halted) return null;   // the stop screen of the certificate connection: nothing is asked for
     if (st.tab && st.gone[st.tab]) return null;   // the tab is gone: nothing to ask for until the list of tabs has it again
     if (st.fetching) { st.again = true; return st.fetching; }
     st.fetching = (async () => {
@@ -847,9 +911,14 @@
             tabMissing(asked); return;
           }
         }
+        if ((r.status === 401 || r.status === 403) && certMode()) {
+          const body = await r.json().catch(() => ({}));
+          if (body && CERT_GATE_CODES.includes(body.code)) { await certGateStop(body); return; }
+        }
         if (!r.ok) throw new Error("HTTP " + r.status);
         const data = await r.json();
         if (asked !== tabId()) { st.again = true; return; }   // the answer of a tab the user has left: fetch the current one
+        st.certTried = false;   // a read that was answered: the next loss of the session may be tried once again
         st.lastFetchOk = Date.now();
         // `lang` of the status (project language; absent in an older server = pl) is the language of the page for assistive technology and hyphenation
         document.documentElement.lang = typeof data.lang === "string" && /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(data.lang) ? data.lang : "pl";
@@ -891,7 +960,7 @@
   function stopPolling() { clearInterval(st.pollTimer); st.pollTimer = null; }
   function connect() {   // one stream, for the tab on the page
     if (st.tab && st.gone[st.tab]) { if (st.es) { st.es.close(); st.es = null; } stopPolling(); return; }   // a tab that is gone has no stream
-    if (!("EventSource" in window)) { setLive("polling"); startPolling(); return; }
+    if (certMode() || !("EventSource" in window)) { setLive("polling"); startPolling(); return; }   // no stream on the certificate listener (it is off there): the poll asks, and the session is checked at every request
     if (st.es) st.es.close();
     const es = new EventSource("/events" + tabQuery(true));
     st.es = es;
@@ -915,8 +984,9 @@
   setInterval(() => { if (inArchive() && document.visibilityState !== "hidden") loadArchive({ silent: true }); }, ARCHIVE_POLL_MS);
 
   // The session ends by itself (idle, maximum) or from another tab: asked now and then, only while the page is visible.
-  setInterval(() => { if (document.visibilityState !== "hidden") loadSession(); }, SESSION_POLL_MS);
+  setInterval(() => { if (document.visibilityState !== "hidden" && !st.halted) loadSession(); }, SESSION_POLL_MS);
   // The session of the owner identity is renewed while the page is open (a refused renewal: the page asks for the session again).
+  setInterval(() => { if (certActive()) certSession().then((res) => { if (!res.ok) loadSession({ lost: true }); }).catch(() => {}); }, OWNER_RENEW_MS);   // the same idle limit as the owner session
   setInterval(() => { if (ownerActive()) identitySession(false).then((ok) => { if (!ok) loadSession({ lost: true }); }).catch(() => {}); }, OWNER_RENEW_MS);
 
   // ------------------------------------------------------------------ opisy elementów, zdarzenia dokumentu, zegar
@@ -962,7 +1032,10 @@
   // ------------------------------------------------------------------ start
   (async () => {
     // never rejects; a server that does not answer the list in time is a one-tab server for now (the poll corrects it): which tabs the server has decides what every request carries
-    loadSession();
+    // The server decides what the page is (`identity.cert` of the session), not the protocol: a plain server behind a proxy that speaks https starts as any other.
+    await loadSession();
+    if (sess.state === "none") await loadSession();   // the first answer did not come (a reset, a timeout): once more before the page decides
+    if (certMode() && !(await certStart())) return;   // the listener of the team certificate: the session before any data
     let patience = null;
     await Promise.race([loadTabs(), new Promise((resolve) => { patience = setTimeout(resolve, 3000); })]);
     if (typeof clearTimeout === "function") clearTimeout(patience);

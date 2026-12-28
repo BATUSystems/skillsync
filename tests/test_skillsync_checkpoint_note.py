@@ -22,7 +22,8 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from layers_helpers import needs_os_symlinks  # noqa: E402
 from test_skillsync_workflow import WorkflowFixture  # noqa: E402
 from tmp_paths import descend  # noqa: E402
-from skillsync_workflow import common, dashboard, plan_fresh, runs  # noqa: E402
+from skillsync_workflow import common, plan_fresh, runs  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 
 RUN = '2026-01-10-demo'
 LOG = f'.skillsync/runs/{RUN}/checkpoints.md'

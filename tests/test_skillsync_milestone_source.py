@@ -29,7 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from layers_helpers import home_env  # noqa: E402
 from tmp_paths import descend  # noqa: E402
-from skillsync_workflow import dashboard, milestone_cli, milestone_source as msrc, status  # noqa: E402
+from skillsync_workflow import milestone_cli, milestone_source as msrc, status  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 import test_skillsync_milestone_check as base  # noqa: E402
 
 CLI = ROOT / 'skillsync'

@@ -16,7 +16,8 @@ import os
 import stat
 import time
 
-from . import dashboard_token, dashboard_worktrees, i18n, oserrors
+from .. import dashboard_worktrees, i18n, oserrors
+from . import token as dashboard_token
 
 DIRECTORY, MARKER = dashboard_worktrees.ATTACH_MARKER
 
@@ -188,7 +189,7 @@ def detach(root: str) -> tuple[str, bool, bool]:
 def _language(root: str) -> str:
     """The language of the human lines (`i18n.effective_language`): the machine key, else the manifest of the project of `root` (its main
     checkout), else the default; also without a manifest that can be read. The JSON `reason` does not depend on it (`blocked_report`)."""
-    from .common import read_project
+    from ..common import read_project
     project = dashboard_worktrees.project_identity(root)
     manifest = None
     for base in (project.main_path if project else None, root):
@@ -202,7 +203,7 @@ def _language(root: str) -> str:
 
 
 def _command(args, operation) -> int:
-    from .common import emit
+    from ..common import emit
     root = os.path.expanduser(args.path)
     lang = i18n.effective_language()[0]   # until the project of the directory is known
     try:

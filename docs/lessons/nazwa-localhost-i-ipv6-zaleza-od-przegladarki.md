@@ -1,7 +1,7 @@
 ---
 title: "Nazwa *.localhost: każda przeglądarka rozwiązuje ją po swojemu, a Chrome idzie najpierw na [::1]"
 tags: [skillsync, dashboard, identity, localhost, ipv6, browser, safari, cookies]
-paths: ['skillsync_workflow/identity.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/prototype_server.py']
+paths: ['skillsync_workflow/dashboard/identity.py', 'skillsync_workflow/dashboard/http.py', 'skillsync_workflow/prototype_server.py']
 source: "CORE-NOPASS, próba A0 (14.12): Chrome na Linux, macOS i Windows, Firefox na Linux, WebKit na macOS 15.8.3"
 verified: 2026-12-14
 ---

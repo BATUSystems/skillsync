@@ -17,7 +17,7 @@ Zasady udziału zewnętrznego (zgłoszenia, `leakcheck` przed PR): [CONTRIBUTING
 | `tools/claude-eval/` | opakowanie `plugin eval` Claude Code dla skilli biblioteki i przypadki eval (`evals/`), patrz „Eval zachowania skilli” |
 | `tools/d28/` | narzędzie pomocnicze do porównywania plików (podobieństwo rezydualne po odjęciu źródeł kontraktu), uruchamiane ręcznie |
 | `scripts/` | skrypty kontrolne i pomocnicze CI oraz wydań (`check_skips.py`, `check_release.py`, `check_wheel.py`, `check_core_en.py`, `merge_modules.py`, `ci_plan.py`, `ci_shards.py`, `platform_sensitive.py`, `smoke.sh`/`smoke.ps1`, `windows_shim_check.py`, generatory `sync_renderer_defaults.py`, `sync_proto_i18n.py` i `sync_proto_locks.py`, `record_loads.py`); `import_graph.py` i jego mapa pakietów `packages.yaml` (patrz „Granice pakietów”) |
-| `rust/` | opcjonalny moduł natywny `skillsync_native` (PyO3, maturin): osobny pakiet, pusty, produkt go nie importuje; patrz „Moduł natywny (`rust/`)” |
+| `rust/` | opcjonalny moduł natywny `skillsync_native` (PyO3, maturin): osobny pakiet z sitem linii skanera wycieków; produkt importuje go leniwie i działa bez niego; patrz „Moduł natywny (`rust/`)” |
 | `library/` | warstwa `core`: skille, role, instrukcje i workflow rdzenia |
 | `layers/core-en/` | warstwa tłumaczenia `core-en` (angielskie przekłady biblioteki), patrz „Tłumaczenie biblioteki” |
 | `docs/` | dokumentacja użytkownika (ta strona i pozostałe) |
@@ -36,9 +36,10 @@ Instalacja deweloperska: `uv tool install -e .`. Jeśli `~/.local/bin/skillsync`
 
 ## Moduł natywny (`rust/`)
 
-`rust/` to osobny pakiet `skillsync-native` z modułem `skillsync_native` (PyO3, abi3 od Pythona 3.11). Moduł jest pusty: sprawdza
-tor budowania przed przeniesieniem pierwszych funkcji do Rusta. Pakiet `skillsync` go nie importuje, nie zależy od niego
-i nie zabiera go do sdist ani koła; do pracy nad generatorem i do testów Rust nie jest potrzebny.
+`rust/` to osobny pakiet `skillsync-native` z modułem `skillsync_native` (PyO3, abi3 od Pythona 3.11). Moduł ma klasę `Sieve` (zestaw literałów),
+funkcję `sieve(text, spec)` (sito linii skanera wycieków, opis niżej) i stałą `ABI_VERSION`. Pakiet `skillsync` nie zależy od modułu,
+nie zabiera go do sdist ani koła i nie instaluje go; do pracy nad generatorem i do testów Rust nie jest potrzebny, a bez modułu
+skaner daje ten sam wynik, tylko wolniej.
 
 Narzędzia (instalacje w katalogu użytkownika):
 
@@ -56,6 +57,7 @@ w wersji z `rust/pyproject.toml`, tu w osobnym venv. Blok dla bash (Linux, macOS
 cd rust
 rustup toolchain install                       # wersja z rust-toolchain.toml
 cargo fmt --check && cargo clippy --locked -- -D warnings
+PYO3_PYTHON=python3 cargo test --locked             # testy jednostkowe Rust (nie biegną w CI; sprawdzone na Linuksie)
 python3 -m venv /tmp/maturin && /tmp/maturin/bin/pip install maturin==1.16.0
 /tmp/maturin/bin/maturin build --release --locked -i python3 --out dist
 python3 -m venv /tmp/native && /tmp/native/bin/pip install dist/*.whl
@@ -66,8 +68,53 @@ Na Windows ten sam blok jest przeznaczony dla Git Bash (niesprawdzone lokalnie),
 zamiast `bin/` w venv i katalogami venv pod `$TEMP` zamiast `/tmp`. `rust/target/` i `rust/dist/` są ignorowane przez git.
 
 Reguły: `Cargo.lock` jest śledzony, a build idzie z `--locked`; zmiana wersji PyO3, maturina lub toolchaina to jawny commit
-(`tests/test_skillsync_native_scaffold.py` trzyma wartości). Gdy produkt zacznie używać modułu, import musi mieć zapasową
-implementację w Pythonie i test różnicowy obu; wtedy zmienia się też kontrola braku importu w tym teście.
+(`tests/test_skillsync_native_scaffold.py` trzyma wartości). Każde użycie modułu w produkcie ma zapasową implementację w Pythonie
+i test różnicowy obu; moduł importuje się tylko leniwie, w jednym miejscu (`skillsync_workflow/linesieve.py`).
+
+### Sito linii skanera wycieków
+
+`skillsync_workflow/linesieve.py` łączy skaner (`security/leakguard.py`) z modułem. Sito dostaje tekst i listę literałów (ASCII, bez
+rozróżniania wielkości liter) i zwraca numery linii, które mogą zawierać trafienie; o trafieniu nadal decyduje `re` na każdej takiej
+linii. Sito niczego więc nie rozstrzyga, tylko pomija linie bez żadnego literału: skan daje ten sam wynik z modułem i bez niego.
+
+- Literały: wbudowane reguły (`leakguard-patterns.yaml`, `attribution-patterns.json`) mają pole `prefilter`: literał, który jest podciągiem
+  każdego trafienia reguły. Literały tożsamości (`TermMatcher.sieve_literals`) wyprowadza kod. Sito działa na sumie literałów wszystkich
+  reguł; reguła bez `prefilter` (wzorzec projektu albo celu, pole jest czytane tylko z plików generatora) wyłącza sito dla całego skanu.
+- Linia z jakimkolwiek znakiem spoza ASCII zawsze przechodzi dalej (sito nie składa wielkości liter Unicode). Odpowiedź modułu jest
+  sprawdzana przed użyciem (wersja `ABI_VERSION`, zakres i porządek numerów), a przy budowie sita moduł odpowiada na znane pytanie (tekst
+  ze wszystkimi rodzajami końca linii, pustą linią i wielką literą; zła odpowiedź = moduł nie pasuje); skan samych commitów sita nie buduje.
+- `SKILLSYNC_NATIVE`: puste albo brak (auto) = sito, gdy moduł jest zainstalowany i pasuje, a każda awaria cicho wraca do pełnego
+  skanu; `0` = bez sita; `1` = moduł wymagany: brak, zła wersja, wyjątek albo odpowiedź niepoprawna to `BLOCKED` (nie ciche
+  wycofanie); inna wartość to też `BLOCKED`. `1` obowiązuje tylko tam, gdzie sito da się zbudować, więc samo `1` nie dowodzi użycia modułu
+  (dowodzą tego testy z kołem, np. `test_the_required_mode_builds_a_sieve`).
+- Moduł instaluje się do tego samego środowiska co `skillsync` (`pip install` koła z `rust/dist/`, patrz wyżej); `skillsync` go nie
+  instaluje ani nie aktualizuje.
+
+### CI modułu (workflow `rust-wheel`)
+
+Workflow buduje, nic nie publikuje i nie jest wymaganą kontrolą. Działa w pull requestach i po pushu do `main` przy zmianie
+`paths`: `rust/**`, samego workflow, `skillsync_workflow/linesieve.py`, `skillsync_workflow/security/**`, obu plików wzorców i testów
+sita (`tests/test_skillsync_native_sieve.py`, `tests/test_skillsync_linesieve*.py`) i strażnika (`tests/test_skillsync_leakguard*.py`,
+`tests/test_skillsync_leakcheck_text.py`); tagi `v*` uruchamiają go zawsze, bo GitHub nie
+liczy filtrów ścieżek dla tagów. Joby:
+
+- `wheel (<system>)`: sprawdzenie przypiętego toolchaina, format i lint (`cargo fmt --check`, `cargo clippy -D warnings`), koło
+  (`maturin build`), instalacja w czystym venv i `import skillsync_native` tego samego koła na Pythonie 3.11 i 3.13; koło jest
+  artefaktem `rust-wheel-<system>` (7 dni). Testy jednostkowe Rust
+  (`cargo test`) w CI nie biegną: uruchamia się je lokalnie (blok wyżej), zachowanie sita sprawdzają testy Pythona z kołem;
+- `differential (<system>, Python <wersja>)`: to samo koło obok produktu, testy sita z `SKILLSYNC_NATIVE=1` (`test_skillsync_native_sieve`,
+  `test_skillsync_linesieve`, `test_skillsync_linesieve_native`), trzy systemy i Python 3.11 oraz 3.13; **zero pominiętych testów**
+  jest warunkiem zaliczenia (kontrola w osobnej linii kroku, a `tests/test_skillsync_native_scaffold.py` pilnuje, żeby nie zniknęła);
+  najpierw, w osobnym kroku tego jobu, zestawy strażnika (`test_skillsync_leakguard_differential`, `test_skillsync_leakguard`, `_cli`, `_reader`, `_smoke`,
+  `test_skillsync_leakcheck_text`) biegną z kołem (`1`) i bez niego (`0`): oba przebiegi zielone i te same pominięte testy (pominięcia są
+  tam systemowe: brak zsh, brak dowiązań), inaczej job pada; timeout jobu 40 min;
+- `checksums (<system>)`: sumy SHA256 kół (z LF, jeden plik na system, artefakt `rust-wheel-sha256-<system>`), do dołączenia do wydania
+  przez właściciela; sumy są bez podpisu, więc dowodzą tylko, że pobrane koło jest tym z CI.
+
+Koło nie trafia do wydania samo; załączenie go i sum to osobny krok właściciela.
+
+Po zmianie wzorców wbudowanych kopia skryptu hooka w projekcie jest nieaktualna: `doctor` ostrzega „differ from the generator data
+(outdated copy)” i podaje `skillsync link`; ostrzeżenie znika po `link`, a kopia z dawnej wersji nie osłabia wtedy zakazu.
 
 ## Testy
 
@@ -75,7 +122,7 @@ implementację w Pythonie i test różnicowy obu; wtedy zmienia się też kontro
 python3 -m unittest discover -s tests -p 'test_skillsync*.py'      # pełny zestaw
 python3 -m unittest tests/test_skillsync_dispatch.py               # jeden plik
 python3 -m unittest tests.test_skillsync_dispatch.ExpandSkillsTests # jedna klasa
-python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/security/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py             # składnia Pythona
+python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/dashboard/*.py skillsync_workflow/security/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py             # składnia Pythona
 bash -n skillsync-ctl                                               # składnia skryptu
 ```
 
@@ -301,11 +348,12 @@ Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `ch
   generatora albo warstw, nie jest jądrem: zostaje wyżej, a potrzebną część przenieś do jądra (tak jest z `machine_config`:
   `LayerError`, `config_path` i `add_layer_argument` bez `layers`).
 - Zmiana nazwy albo przeniesienie modułu jądra: przepnij importy w tym samym commicie i sprawdź, że `import_graph.py` kończy się kodem `0`.
-- Przeniesienie modułu do podpakietu (jak `security/`): przepnij importy w tym samym commicie, dopisz stare → nowe nazwy do `_MOVED_TO` w `skillsync_workflow/__init__.py` i do `MOVED_TO` w `scripts/merge_modules.py` (test równości pilnuje obu), a test aliasów `tests/test_skillsync_testing_aliases.py` sprawdza, że stara nazwa daje ten sam obiekt. Pułapki i reguły: [lekcja o przenosinach do podpakietu](lessons/przeniesienie-modulu-do-podpakietu-alias-i-slepe-narzedzia.md).
+- Przeniesienie modułu do podpakietu (jak `security/` i `dashboard/`): przepnij importy w tym samym commicie, dopisz starą nazwę i pełną nową do `_MOVED_TO` w `skillsync_workflow/__init__.py` i do `MOVED_TO` w `scripts/merge_modules.py` (test równości pilnuje obu), a test aliasów `tests/test_skillsync_testing_aliases.py` sprawdza, że stara nazwa daje ten sam obiekt. Tabela mapuje nazwę na nazwę, nie przedrostek na podpakiet, więc nowa nazwa może być inna niż stara (`dashboard_http` → `dashboard.http`); okres aliasów zapisz w komentarzu tabeli (dziś: Kokpit 2.11.x–2.12.x). Strażnik starych nazw w tym samym teście (`NoOldNameInTheRepository`) odrzuca starą nazwę w imporcie absolutnym, względnym, w `from … import` i w napisie, także łańcuch atrybutów `skillsync_workflow.dashboard.X` dawnego modułu.
+- Moduł, którego nazwa staje się nazwą podpakietu (jak `dashboard.py` → `dashboard/core.py`), nie może mieć aliasu: stara nazwa jest pakietem. `__init__.py` podpakietu zostaje pusty poza docstringiem (lekkie moduły ładują się bez reszty) i ma `__getattr__`, który przy odczycie atrybutu dawnego modułu rzuca `AttributeError` z nazwą nowego (forma `from pakiet import nazwa` daje ogólny `ImportError` bez tej nazwy, bo Python nie przekazuje komunikatu `__getattr__`; nową nazwę podaj więc w `upgrading.md` i CHANGELOG), bez przekierowania (przekierowanie zmieniłoby po cichu cel `mock.patch`). Importy przepinaj z zachowaniem nazwy lokalnej (`from .dashboard import core as dashboard`), napisy `mock.patch('skillsync_workflow.dashboard.X')` na `…dashboard.core.X`; w `merge_modules.py` taki moduł wpisz do `BECAME_PACKAGE`, żeby zmiana dawnego pliku wybierała testy nowego. Pułapki i reguły: [lekcja o przenosinach do podpakietu](lessons/przeniesienie-modulu-do-podpakietu-alias-i-slepe-narzedzia.md), [lekcja o module, który staje się pakietem](lessons/modul-staje-sie-pakietem-bez-aliasu-i-testy-czytajace-zrodla.md).
 
 ### Wyjątki zgodności (`compat`)
 
-`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: lista pusta (`compat: []`); pakiet `security` importuje tylko jądro. Test `tests/test_skillsync_import_graph.py` pilnuje, że lista jest zamknięta: wpis bez krawędzi to błąd, a nowy wpis wymaga zmiany w teście.
+`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: jeden wpis, `quality` → `dashboard.identity` (`doctor` czyta tożsamość właściciela, import w funkcji); pakiety `security` i `dashboard` nie mają wpisu po swojej stronie. Test `tests/test_skillsync_import_graph.py` pilnuje, że lista jest zamknięta: wpis bez krawędzi to błąd, a nowy wpis wymaga zmiany w teście.
 
 - **Honorowany**, gdy każdy import tej krawędzi wykonuje się dopiero przy użyciu: w ciele funkcji albo lambdy, albo przez `lazy_module`.
   Krawędź nie jest naruszeniem, nie wchodzi do składowej i raport wypisuje ją w `compat`.
@@ -477,7 +525,7 @@ Port z `free_port()` był wolny tylko w chwili próby. Serwer w wątku binduje p
 
 | Zmienna | Skutek |
 |---|---|
-| `SKILLSYNC_TEST_LIBRARY` | katalog warstwy `core` z szablonami i skillami (`library/` w repo); część testów pomija się bez niej |
+| `SKILLSYNC_TEST_LIBRARY` | katalog warstwy `core` z szablonami i skillami (`library/` w repo albo w testowanej kopii, nigdy zainstalowana warstwa: Python zapisze tam `__pycache__`); część testów pomija się bez niej |
 | `SKILLSYNC_TEST_NODE` | ścieżka do Node ≥ 18 (testy silnika prototypów) |
 | `SKILLSYNC_E2E_CHROME` | binarka Chrome/Chromium dla testów E2E; bez niej przypadki z przeglądarką się pomijają |
 | `SKILLSYNC_TEST_DASHBOARD_PORTS` | zakres portów testów dashboardu, `<od>-<do>` w granicach 5100-5199 (domyślnie 5101-5199 poza 5140): osobny wycinek na bieg pozwala puścić kilka biegów testów naraz na jednym hoście (inaczej `free_port` zgłasza „brak wolnego portu”) |
@@ -528,9 +576,9 @@ Workflow `ci` (`.github/workflows/ci.yml`) ma zadania:
 
 - `plan`: wybiera poziom testów i macierz (`scripts/ci_plan.py`, checkout z pełną historią); dane PR-a (gałąź, etykiety, baza) idą do skryptu tylko przez zmienne środowiskowe;
 - `test (<system>, <python>, <tryb>, <shard>)`: komórki macierzy pochodzą z `plan`. Poziom `full`: systemy `ubuntu-latest`, `windows-latest`, `macos-latest` × Python 3.11, 3.12, 3.13 i 3.14 × tryby `symlink`, `copy`
-  (`SKILLSYNC_NO_SYMLINK=1`; Windows tylko w trybie kopii i bez 3.14, Python 3.14 tylko na Ubuntu: 17 komórek), każda komórka w shardach zależnych od systemu (ubuntu 4, windows 3, macos 2; `scripts/ci_shards.py`: posortowane moduły `tests/test_skillsync*.py`,
-  rozdział round-robin albo, gdy istnieje `tests/ci-durations.json` (`{"test_skillsync_x": sekundy}`), według czasów; wynik zależy tylko od zbioru modułów, liczby shardów i tego pliku). Zadania Windows i Python 3.14 mają
-  `continue-on-error` (widoczne w macierzy, nie blokują); blokują Ubuntu i macOS na Pythonie 3.11-3.13. Limity czasu: Ubuntu 90, macOS 90, Windows 150 minut.
+  (`SKILLSYNC_NO_SYMLINK=1`; Windows tylko w trybie kopii i bez 3.14, Python 3.14 tylko na Ubuntu: 17 komórek), każda komórka w shardach zależnych od systemu (ubuntu 4, windows 3, macos 3; `scripts/ci_shards.py`: posortowane moduły `tests/test_skillsync*.py`,
+  rozdział round-robin albo, gdy istnieje `tests/ci-durations.json` (`{"test_skillsync_x": sekundy}`), według czasów; wynik zależy tylko od zbioru modułów, liczby shardów i tego pliku). Czy komórka blokuje, mówi plan: pole `informational` macierzy
+  (`scripts/ci_plan.py`, funkcja `informational`) steruje `continue-on-error` zadania. Nie blokują (widoczne w macierzy): Windows, Python 3.14 i wszystkie komórki macOS poza jedną (3.13, `copy`); blokują Ubuntu na 3.11-3.13 i ta jedna komórka macOS. Limity czasu: Ubuntu 90, macOS 90, Windows 150 minut.
   Biblioteka testowa to `library/` z checkoutu, silnik prototypu z `library/skills/prototype/assets/repo/prototype.js`. Kroki: składnia (`py_compile`, `bash -n`),
   `tests/k1_grep.py` (K1), kontrola K5 (zakaz ścieżki obok pakietu poza `selfcmd.py`: użyj `selfcmd.self_argv()`), zależności `ui-verify` (npm),
   testy jednostkowe shardu (`python -m unittest <moduły>` z `PYTHONPATH=tests`, jak `discover -s tests`), skipy wobec `tests/skip-baseline.json` (`scripts/check_skips.py`, z `--partial` na każdym poziomie poza `full`: zredukowany poziom nie widzi wszystkich wpisów bazy, więc
@@ -548,12 +596,12 @@ Workflow `ci` (`.github/workflows/ci.yml`) ma zadania:
 
 | Poziom | Kiedy | Co biegnie |
 |---|---|---|
-| `full` | push do `main`, harmonogram (nocny, 02:17 UTC), `workflow_dispatch` | wszystkie moduły, 17 komórek (ubuntu 4, windows 3, macos 2 shardy) |
-| `release` | PR z gałęzi `release/*`, PR z etykietą `ci:full`, PR zmieniający rdzeń generatora (`cli.py`, `layers.py`, `guardhook.py`, `machine_config.py`, `locks.py`, `project_context.py`, `library/hooks/`), `.github/workflows/`, `tests/skip-baseline.json`, `tests/ci-durations.json`, `tests/runtime-map.json`, `scripts/merge_modules.py`, `scripts/ci_*.py`, `pyproject.toml`; nieznany diff | wszystkie moduły, 10 komórek: Python 3.11 i najwyższy wspierany na systemie (ubuntu 3.14, macos i windows 3.13), oba tryby tam, gdzie istnieją; te same shardy |
-| `selected` | PR, w którym każda zmieniona ścieżka to `skillsync_workflow/**/*.py`, `scripts/**/*.py`, `tests/**`, `docs/**/*.md` albo `*.md` w katalogu głównym | moduły z `scripts/merge_modules.py --base <baza PR> --head HEAD` (z zestawem strażników; komórki systemów z mapy ładowanych modułów dostają listę zawężoną, pozostałe pełną) oraz testy nazywające zmieniony plik Markdown, cztery komórki: ubuntu 3.11 symlink, ubuntu 3.12 copy (komórki blokujące; 3.14 jest informacyjne), macos 3.13 symlink, windows 3.12 copy; powyżej 120 modułów 2 shardy. CI zawęża tylko dla tych ścieżek, więc **każda inna ścieżka** (dane pakietu: `i18n`, `leakguard-patterns.yaml`, `attribution-patterns.json`, `test_tools.json`; `library/**`, `layers/**`, `skillsync`, `skillsync-ctl`, `install.sh`, `scripts/*.sh|ps1`, pliki niebędące Markdownem pod `docs/`) wymusza `release` |
+| `full` | push do `main`, harmonogram (nocny, 02:17 UTC), `workflow_dispatch` | wszystkie moduły, 17 komórek (ubuntu 4, windows 3, macos 3 shardy); macOS poza 3.13 copy informacyjnie |
+| `release` | PR z gałęzi `release/*`, PR z etykietą `ci:full`, PR zmieniający rdzeń generatora (`cli.py`, `layers.py`, `guardhook.py`, `machine_config.py`, `locks.py`, `project_context.py`, `library/hooks/`), `.github/workflows/`, `tests/skip-baseline.json`, `tests/ci-durations.json`, `tests/runtime-map.json`, `scripts/merge_modules.py`, `scripts/ci_*.py`, `pyproject.toml`; nieznany diff | wszystkie moduły, 6 komórek: ubuntu 3.11 i 3.14 w obu trybach, jedna komórka macOS (3.13 copy, blokująca) i jedna Windows (3.13 copy, informacyjna); te same shardy. Pozostałe komórki macOS i Windows są w `full`, a przed READY biegną pełne biegi lokalne na maszynie macOS (oba tryby) i na maszynie Windows |
+| `selected` | PR, w którym każda zmieniona ścieżka to `skillsync_workflow/**/*.py`, `scripts/**/*.py`, `tests/**`, `docs/**/*.md` albo `*.md` w katalogu głównym | moduły z `scripts/merge_modules.py --base <baza PR> --head HEAD` (z zestawem strażników; komórki systemów z mapy ładowanych modułów dostają listę zawężoną, pozostałe pełną) oraz testy nazywające zmieniony plik Markdown, cztery komórki: ubuntu 3.11 symlink, ubuntu 3.12 copy (komórki blokujące; 3.14 jest informacyjne), macos 3.13 copy (blokująca), windows 3.13 copy (informacyjna); powyżej 120 modułów 2 shardy. CI zawęża tylko dla tych ścieżek, więc **każda inna ścieżka** (dane pakietu: `i18n`, `leakguard-patterns.yaml`, `attribution-patterns.json`, `test_tools.json`; `library/**`, `layers/**`, `skillsync`, `skillsync-ctl`, `install.sh`, `scripts/*.sh|ps1`, pliki niebędące Markdownem pod `docs/`) wymusza `release` |
 | `docs` | PR zmieniający wyłącznie pliki `*.md` w katalogu głównym i pod `docs/` (bez `docs/examples/`, bez innych typów plików) | zestaw strażników, oba testy frontmatter (`lessons_frontmatter`, `domain_frontmatter`) i testy, które w tekście nazywają zmieniony dokument (ścieżką, samą nazwą pliku w cudzysłowie) albo jego katalog (`docs/lessons`, `docs/domain`: testy iterują po katalogu); ubuntu 3.11, jedna komórka. `library/**/*.md` to NIE `docs`: testy czytają teksty skilli dosłownie, a `link` generuje z nich artefakty, więc to `release`. `docs/examples/**` (warstwa testowa przeglądana po katalogu): Markdown to `selected`, inne pliki `release` |
 
-Shardy zależą od systemu, bo darmowa organizacja ma około 20 równoległych jobów, w tym około 5 macOS: czas jobu to czas zestawu przez liczbę shardów plus ok. 8 minut przygotowania (zestaw: Ubuntu 60-80, macOS 80-90, Windows 120-150 min), a każdy dodatkowy shard macOS wydłuża kolejkę do pięciu slotów (`SHARDS_BY_OS` w `scripts/ci_plan.py`). Pełna macierz zostaje na `main`, w nocy i po ręcznym starcie.
+Shardy zależą od systemu, bo darmowa organizacja ma około 20 równoległych jobów, w tym około 5 macOS: czas jobu to czas zestawu przez liczbę shardów plus ok. 8 minut przygotowania (zestaw: Ubuntu 60-80, macOS 80-90, Windows 120-150 min), a `release` i `selected` mają jedną komórkę macOS, więc kolejki do pięciu slotów nie ma i trzy shardy dają ok. 45-55 minut jobu (`SHARDS_BY_OS` w `scripts/ci_plan.py`); pełny poziom z sześcioma komórkami macOS kolejkuje się do pięciu slotów, ale poza jedną komórką nie blokuje. Pełna macierz zostaje na `main`, w nocy i po ręcznym starcie.
 
 Współbieżność: nowy push do PR-a anuluje jego trwające biegi, ale biegi `main` (push, nocny, ręczny) nigdy się nawzajem nie anulują (grupa zawiera rodzaj zdarzenia, `cancel-in-progress` tylko dla `pull_request`).
 
@@ -561,10 +609,8 @@ Wymuszenie przeglądu całego zestawu w PR (poziom `release`): etykieta `ci:full
 (zob. „Zestaw modułów przy scalaniu”): nie widzi importów dynamicznych ani poleceń znanych tylko z nazwy; to, co przepuści, łapie bieg `full` po scaleniu do `main` i nocny.
 Lokalna próba decyzji: `python3 scripts/ci_plan.py --event pull_request --head-ref x --changed docs/cli.md` (bez gita), z gitem: `--base <sha> --head HEAD`. Podział na shardy: `python3 scripts/ci_shards.py --shards 4 --check`.
 
-Workflow `rust-wheel` (`.github/workflows/rust-wheel.yml`) buduje koło modułu natywnego na `ubuntu-latest`, `windows-latest`
-i `macos-latest`: przypięty toolchain, `cargo fmt` i `clippy`, `maturin build`, import tego samego koła na Pythonie 3.11 i 3.13,
-koło jako artefakt na 7 dni. Uruchamia się przy zmianie `rust/**` albo własnego pliku (PR, push do `main`) i na tagu `v*`
-(tagi nie przechodzą przez filtr ścieżek). Nie publikuje, nie dokłada plików do wydania, ma tylko `contents: read` i **nie
+Workflow `rust-wheel` (`.github/workflows/rust-wheel.yml`) buduje i sprawdza koło modułu natywnego na trzech systemach (joby, `paths`
+i warunki opisuje „CI modułu (workflow `rust-wheel`)”). Nie publikuje, nie dokłada plików do wydania, ma tylko `contents: read` i **nie
 jest wymaganym checkiem**, więc jego czerwony wynik nie blokuje scalenia: trzeba go przeczytać. Sam push gałęzi roboczej go
 nie uruchamia. W `ci` zmiana w `rust/` daje poziom `release` (ścieżka spoza analizy modułów).
 
@@ -664,7 +710,7 @@ Zakres obsługi Windows to tryb kopii, CLI, `link` i `doctor` (bez usługi, bez 
 - **Rozwijanie skilli ma dwie implementacje** (`skillsync_workflow/cli.py:expand_skills` i `skillsync_workflow/common.py:expand_project_skills`) oraz zduplikowane stałe. Zmieniaj obie; `tests/test_skillsync_dispatch.py` pilnuje zgodności.
   `skillsync_workflow/cli.py` importuje inne moduły pakietu tolerancyjnie, wewnątrz funkcji (`except ModuleNotFoundError`,
   np. `_layers_module`, `expand_skills`); nowy import z pakietu w `cli.py` rób według tego wzorca, nie na poziomie modułu.
-- **Reguła importów (czas startu CLI):** `skillsync --version` i komendy z `cli.py` nie mogą ładować modułów poleceń workflow, a komenda workflow ładuje tylko swój moduł (`cli.main` najpierw czyta pierwszy argument, potem importuje: `--help`, `completion`, `setup` (instaluje completion w procesie) i nieznana komenda budują pełne drzewo, a błąd parsera uzupełnia drzewo przed wypisaniem listy komend). Ciężkie moduły (`prototype_server`, `dashboard`, `testing.test_run`, `quality`, `http.server`, `http.client`) importuj lokalnie w funkcji, która ich używa, albo przez `skillsync_workflow/lazymod.py:lazy_module` (stały `server.` w `prototype.py`; odczyt, zapis i `mock.patch.object` przechodzą do prawdziwego modułu). Stałej z ciężkiego modułu nie używaj na poziomie modułu (kopia z testem równości, jak `MAX_COMMENTS_READ`). Test, który podmienia nazwę przez `mock.patch("skillsync_workflow.<moduł>.<nazwa>")`, wymaga, by nazwa była nazwą modułu, więc przy przenoszeniu importu do funkcji sprawdź testy (`grep`). Pomiar: `python3 -X importtime skillsync --version`; strażnik: `tests/test_skillsync_import_budget.py` (zbiór modułów, nie czas).
+- **Reguła importów (czas startu CLI):** `skillsync --version` i komendy z `cli.py` nie mogą ładować modułów poleceń workflow, a komenda workflow ładuje tylko swój moduł (`cli.main` najpierw czyta pierwszy argument, potem importuje: `--help`, `completion`, `setup` (instaluje completion w procesie) i nieznana komenda budują pełne drzewo, a błąd parsera uzupełnia drzewo przed wypisaniem listy komend). Ciężkie moduły (`prototype_server`, `dashboard.core`, `testing.test_run`, `quality`, `http.server`, `http.client`) importuj lokalnie w funkcji, która ich używa, albo przez `skillsync_workflow/lazymod.py:lazy_module` (stały `server.` w `prototype.py`; odczyt, zapis i `mock.patch.object` przechodzą do prawdziwego modułu). Stałej z ciężkiego modułu nie używaj na poziomie modułu (kopia z testem równości, jak `MAX_COMMENTS_READ`). Test, który podmienia nazwę przez `mock.patch("skillsync_workflow.<moduł>.<nazwa>")`, wymaga, by nazwa była nazwą modułu, więc przy przenoszeniu importu do funkcji sprawdź testy (`grep`). Pomiar: `python3 -X importtime skillsync --version`; strażnik: `tests/test_skillsync_import_budget.py` (zbiór modułów, nie czas).
 - **Nowa komenda workflow:** moduł w `skillsync_workflow/` z `register(subparsers)` i handlerem zwracającym kod wyjścia (`emit(report)`); wpis w tabeli `COMMAND_MODULES` w `skillsync_workflow/__init__.py` (moduł, jego komendy, kolejność z `--help`; tabelę porównuje `tests/test_skillsync_import_budget.py` z tym, co moduł rejestruje); `help` komendy, jej flag i `description` (grupy także) po angielsku, w ASCII; wpis w `EXIT_CLASS` w `skillsync_workflow/cli_help.py` (klasę kodu potwierdź w handlerze, nie z pamięci); testy; opis w [cli](cli.md) (wiersz w spisie i sekcja).
 - **Komenda synchronizacji:** parser w `skillsync_workflow/cli.py:main` i funkcja `cmd_*` w tym samym pliku; `help` każdej flagi i `help` komendy, wpis w `EXIT_CLASS` (`cli_help.py`), wiersz w spisie i sekcja w [cli](cli.md).
 
@@ -704,7 +750,7 @@ python3 -m unittest discover -s tests -p test_skillsync_cli_help_guard.py
 ## Kontrola przed commitem
 
 ```bash
-python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/security/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py
+python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/dashboard/*.py skillsync_workflow/security/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py
 bash -n skillsync-ctl
 python3 -m unittest discover -s tests -p 'test_skillsync*.py'
 ```

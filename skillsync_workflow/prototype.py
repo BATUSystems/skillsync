@@ -46,7 +46,7 @@ server = lazy_module(f'{__package__}.prototype_server')   # imported on first us
 from . import protocol_tokens
 from . import stopsignal
 from .plan_phases import parse_plan_phases
-from .secret_words import KEY_WORDS, SECRET_WORDS, harmless_assignment, has_private_key, has_short_pair, has_url_password, named_values
+from .secret_words import KEY_WORDS, SECRET_WORDS, harmless_assignment, has_private_key, has_short_pair, has_token_shape, has_url_password, named_values
 
 DEFAULT_ROOT = 'docs/prototypes'
 KNOWN_KEYS = ('root', 'theme', 'guidelines', 'commit_before_iteration', 'public_url', 'port', 'dark_theme', 'chat_accept')
@@ -818,7 +818,7 @@ def demo_lines(instance, host, language='pl'):
     addresses of this machine (when listening on every interface) and how to narrow the listening."""
     lines = [_text(language, 'proto.gen.demo.readonly')]
     if host in ('0.0.0.0', '::', ''):
-        from .dashboard_http import lan_addresses   # a function of the status page; imported here, the modules must not import each other at load
+        from .netaddr import lan_addresses   # on use: only a demo listening on every interface prints the addresses
         port = instance.server_address[1]
         lines.append(_text(language, 'proto.gen.demo.lan', addresses=', '.join(f'http://{address}:{port}/' for address in lan_addresses())))
         lines.append(_text(language, 'proto.gen.demo.localOnly'))
@@ -3883,12 +3883,12 @@ def chat_doctor_findings(root, manifest):
 def _chat_users_path(repo):
     """`(users file path, None)` from the default place of the MAIN checkout (worktrees have no accounts), else `(None, BLOCKED
     users_unreadable)`. The repository root is the nearest directory with `.git` above the project (the project keeps its path relative to
-    it); a linked worktree reads `mainPath` of `dashboard.read_worktree`; a damaged link or a worktree of a bare repository (no main
+    it); a linked worktree reads `mainPath` of `gitread.read_worktree`; a damaged link or a worktree of a bare repository (no main
     checkout) is refused; outside git the project's own file is used."""
     top = next((candidate for candidate in (repo, *repo.parents) if os.path.lexists(candidate / '.git')), None)
     if top is None:
         return repo / USERS_DEFAULT, None
-    from .dashboard import read_worktree   # imported here: the modules must not import each other at load
+    from .gitread import read_worktree   # on use: only a project inside a git repository gets here
     info = read_worktree(top)
     if info is None:
         return None, _blocked('users_unreadable', f'the git link of {top} is damaged: the main checkout with the accounts cannot be found '
@@ -4761,15 +4761,9 @@ def merge_comments_driver(ancestor, current, other):
 
 AGENT_VIEWER = {'login': 'agent', 'roles': ['developer']}   # the agent reads the administrator view
 QUESTION_STATUS_DEFAULT = ('open', 'answered')
+# the token shapes are `secret_words.has_token_shape` (one list for the mask and the scans); what is left here is a bearer or an authorization value
 _SECRET_SHAPES = re.compile(
-    r'(?<![A-Za-z0-9])(?:sk-ant-|sk-proj-|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-|xox[abprs]-)[A-Za-z0-9_-]{8,}'
-    r'|(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}'
-    r'|(?<![A-Za-z0-9])[spr]k_(?:live|test)_[A-Za-z0-9]{8,}'
-    r'|(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])'
-    r'|(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{35}'
-    r'|(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}'
-    r'|hooks\.slack\.com/services/[A-Z0-9]+/[A-Z0-9]+/[A-Za-z0-9]+'
-    r'|(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{20,})'
+    r'(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{20,})'
     r'|(?i:\bauthorization\s*[:=]\s*(?:(?:bearer|basic|token)\s+\S{8,}|\S{16,}))')
 # a private key block: `secret_words.has_private_key`; `name=value` pairs (`secret_key` before `secret`: the limit counts from the end of the word),
 # searched run by run (`named_values`: linear on long words); at most 40 characters of the name before and after the word
@@ -4784,7 +4778,7 @@ _PWD_VALUE = re.compile(r'(["\']?\s*[=:]\s*)(?=["\']?\S{6})')   # the value is n
 def _has_secret(text):
     """A secret in `text`: well-known token shapes and `name=value` pairs. The scan is independent of the
     environment (it does not use `common.redact`, which also masks values of environment variables)."""
-    return (_SECRET_SHAPES.search(text) is not None or has_private_key(text) or has_url_password(text) or has_short_pair(text, 6)
+    return (has_token_shape(text) or _SECRET_SHAPES.search(text) is not None or has_private_key(text) or has_url_password(text) or has_short_pair(text, 6)
             or _has_pair(text) or _has_pwd_pair(text))
 
 

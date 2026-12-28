@@ -11,4 +11,4 @@ verified: 2026-12-13
 
 **Reguła:** podmiana pliku, który może czytać działający serwer, idzie przez `retry_transient(lambda: os.replace(...))` z leniwym `from .locks import retry_transient`. `tests/test_skillsync_replace_guard.py` znajduje (AST) każde gołe `os.replace`/`os.rename` w `skillsync_workflow` i wymaga wpisu w `BARE` z powodem, dlaczego żaden serwer pliku nie czyta; wpis bez gołego wywołania też jest błędem. Test regresji jak w `tests/test_skillsync_replace_retry_writers.py`: `locks._WINDOWS=True` i `os.replace`, który odmawia raz albo zawsze.
 
-**Jak wykryć:** czerwony `test_skillsync_replace_guard` z listą `plik:funkcja`; przy decyzji „owinąć czy wpisać do `BARE`” sprawdź, czy plik jest na liście `_own_files` w `dashboard_http.py` albo czyta go `prototype_server.py`.
+**Jak wykryć:** czerwony `test_skillsync_replace_guard` z listą `plik:funkcja`; przy decyzji „owinąć czy wpisać do `BARE`” sprawdź, czy plik jest na liście `_own_files` w `dashboard/http.py` albo czyta go `prototype_server.py`.

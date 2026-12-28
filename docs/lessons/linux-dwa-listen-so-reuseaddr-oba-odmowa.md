@@ -1,7 +1,7 @@
 ---
 title: 'Linux: dwa gniazda z SO_REUSEADDR przechodzą bind(), a równoczesne listen() potrafi odmówić obu'
 tags: [skillsync, python, sockets, linux, concurrency, dashboard, prototype, tests, flaky]
-paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_listen_retry.py', 'tests/test_skillsync_dashboard_detach.py']
+paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard/http.py', 'tests/test_skillsync_listen_retry.py', 'tests/test_skillsync_dashboard_detach.py']
 source: 'CORE-2100-PORTRACE: porażka CI na main po 2.0.1 (dwa równoczesne starty dashboard) i próbka C na stacji'
 verified: 2026-11-29
 ---

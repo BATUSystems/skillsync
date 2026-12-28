@@ -24,8 +24,8 @@ NATIVE_FUNCTIONS = ('str', 'fspath')
 NATIVE_ALLOWED = {
     # state and pin files of the dashboard server are not reports: the readers compare `path` with the native form of the directory
     # (`fold_case`/`normalize_key`), so a `/`-form would break that comparison on Windows.
-    ('dashboard_token.py', 'path'): 'state and pin files, read back by native comparison',
-    ('dashboard_token.py', 'file'): 'the pin file the caller unlinks itself: a native path of the same machine',
+    ('dashboard/token.py', 'path'): 'state and pin files, read back by native comparison',
+    ('dashboard/token.py', 'file'): 'the pin file the caller unlinks itself: a native path of the same machine',
 }
 
 

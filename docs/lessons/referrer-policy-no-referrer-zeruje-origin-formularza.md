@@ -1,7 +1,7 @@
 ---
 title: "`no-referrer` na stronie z formularzem daje `Origin: null`; testy po HTTP z ręcznie wpisanym Origin tego nie zobaczą"
 tags: [skillsync, security, browser, testing, origin, referrer-policy, forms, handoff]
-paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_prototype_handoff.py', 'tests/test_skillsync_unified_e2e_handoff_page.py', 'tests/e2e/unified/**']
+paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard/http.py', 'tests/test_skillsync_prototype_handoff.py', 'tests/test_skillsync_unified_e2e_handoff_page.py', 'tests/e2e/unified/**']
 source: 'zdarzenie z 2026-11-27: przekazanie sesji na origin prototypów nie działało w przeglądarce (403 `invalid_origin`) przy zielonych testach serwera; wykrył je pierwszy test w prawdziwej przeglądarce'
 verified: 2026-11-27
 ---

@@ -32,7 +32,8 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from layers_helpers import guard_real_state  # noqa: E402
 import tmp_paths  # noqa: E402
 from serve_start import bind_free, start_serve  # noqa: E402
-from skillsync_workflow import dashboard, dashboard_detach as detach, dashboard_http as srv, dashboard_token, i18n, status as status_core  # noqa: E402
+from skillsync_workflow import i18n, status as status_core  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard, detach, http as srv, token as dashboard_token
 from tests import test_skillsync_dashboard_detach as detach_tests  # noqa: E402  (moduł, nie klasy: bez dublowania testów)
 from tests.test_skillsync_dashboard_server import ASSETS, DESCRIPTIONS, free_port, make_project  # noqa: E402
 

@@ -40,7 +40,7 @@ from pathlib import Path
 
 import yaml
 
-from . import dashboard_worktrees, i18n, layers, oserrors, pathfmt
+from .. import dashboard_worktrees, i18n, layers, oserrors, pathfmt
 
 SCHEMA = 1
 SCHEMA_TABS = 2
@@ -123,7 +123,7 @@ def _restrict(path: Path):
             return False
         return True
     try:
-        from .security import winacl  # type: ignore[attr-defined]
+        from ..security import winacl  # type: ignore[attr-defined]
     except ImportError:
         return False
     try:
@@ -186,7 +186,7 @@ def _tabs_record(tabs) -> list[dict]:
 def _replace(source, target) -> None:
     """`os.replace` with the short retry of the project (`prototype_server.retry_transient`): on Windows a reader that has the target open refuses the replace
     with `PermissionError` for an instant."""
-    from .prototype_server import retry_transient   # lazy: the module is large
+    from ..prototype_server import retry_transient   # lazy: the module is large
     retry_transient(lambda: os.replace(source, target))
 
 
@@ -300,7 +300,7 @@ def remove_state(root, port: int, pid: int | None = None) -> None:
 
 
 def _pid_alive(pid) -> bool:
-    from .prototype_server import link_pid_alive
+    from ..prototype_server import link_pid_alive
     return link_pid_alive(pid)
 
 
@@ -457,7 +457,7 @@ def read_address(port: int, host: str = "127.0.0.1") -> str:
 
 def _read_address(args, found: list[dict], blocked) -> int:
     """`dashboard url --read`: the address of the read socket of a running two-port server (or of a single-port server, which reads too)."""
-    from .common import emit
+    from ..common import emit
     readers = [item for item in found if item.get("role") in ("read", "both", "page")]
     if not readers:
         return blocked("server_not_running", "srv.url.noReader")
@@ -479,7 +479,7 @@ def _read_address(args, found: list[dict], blocked) -> int:
 def _lan_addresses(args, found: list[dict], blocked) -> int:
     """`dashboard url --lan`: the addresses of the read socket for OTHER devices (one per line; `lanUrls` in JSON). BLOCKED
     `read_not_exposed` when the read socket listens on loopback only."""
-    from .common import emit
+    from ..common import emit
     readers = [item for item in found if item.get("role") in ("read", "both", "page")]
     if not readers:
         return blocked("server_not_running", "srv.url.noReader")
@@ -489,7 +489,7 @@ def _lan_addresses(args, found: list[dict], blocked) -> int:
     bind = chosen.get("bind")
     if chosen.get("role") not in ("read", "page") or not bind or bind in LOOPBACK or str(bind).startswith("127."):
         return blocked("read_not_exposed", "srv.url.readLocalOnly")
-    from .dashboard_http import lan_addresses
+    from .http import lan_addresses
     addresses = [ip for ip in (lan_addresses() if bind in ("0.0.0.0", "::", "") else [bind]) if ip and not ip.startswith("<")]
     if not addresses:
         return blocked("read_not_exposed", "srv.url.noLanAddress")
@@ -737,7 +737,7 @@ def _main_manifest(project, root, manifest):
     """The manifest the `dashboard.worktrees.*` keys are read from: the main checkout's, never a worktree's. Without a main checkout there is none (`{}`: only
     the marker `.skillsync/no-dashboard` excludes). An unreadable manifest of the main checkout is an error (ValueError): the exclusion list must not be
     dropped silently."""
-    from .common import read_project
+    from ..common import read_project
     main = project.main_path
     if not main or not os.path.isdir(main):
         return {}
@@ -749,7 +749,7 @@ def _main_manifest(project, root, manifest):
 
 def worktree_settings(project, root, manifest) -> dict:
     """`{exclude, inactive_days, mode}` from `dashboard.worktrees` of the main manifest (ValueError for a bad value)."""
-    from . import dashboard_listen
+    from .. import dashboard_listen
     main = _main_manifest(project, root, manifest)
     unknown = dashboard_listen.blocking_unknown_keys(main)   # the validation that `--port` skips at the start must not be skipped for an exclusion decision
     if unknown:
@@ -777,7 +777,7 @@ def check_tab(project, root, manifest):
 
 def _legacy_servers(project, root) -> list[dict]:
     """Servers of schema 1 of this project on the default ports: they know no tabs, so a second server there would only fail to bind."""
-    from . import dashboard_ports as ports
+    from . import ports
     wanted = {ports.DEFAULT_READ_PORT, LEGACY_CONSENT_PORT}
     seen, out = set(), []
     for base in (root, project.main_path):
@@ -794,7 +794,7 @@ def plan_serve(args, language: "i18n.ServerLanguage | None" = None) -> ServePlan
     """Decide before anything is bound: append to a running project server, or start one (and of which `kind`). Never raises: a directory that cannot be
     read gives the plan of today (start, standalone) and the usual start reports the error; any other failure (a bug) gives the same plan and a warning on
     stderr with its text, never silently."""
-    from .common import read_project
+    from ..common import read_project
     plan = ServePlan()
     if language is not None:   # settled once by the caller (`serve`): the plan does not read the machine config again
         plan.language = language
@@ -857,7 +857,7 @@ def blocked_report(args, code: str, key: str, lang: str | None = None, /, **para
     """The BLOCKED answer of `dashboard url|serve|detach|stop`: `key` is a catalog key (`srv.*`) with its `params`. The JSON `reason` is
     always English (a field for programs); the human line on stderr is in `lang` (the language of the command, a flag or the key of the
     machine when the caller has none). `srv.blocked.raw` carries a text that is not a sentence of the catalog (an error of the system)."""
-    from .common import emit
+    from ..common import emit
     if getattr(args, "json", False):
         return emit({"schema": 1, "status": "BLOCKED", "code": code, "reason": i18n.t("en", key, **params)})
     print(f"{code}: {i18n.t(lang or i18n.effective_language()[0], key, **params)}", file=sys.stderr)
@@ -894,7 +894,7 @@ def append_command(args, plan: ServePlan) -> int | None:
     """Add the directory of the command as a tab of the running project server and print the address of the tab (stdout, the last line; `--json`:
     an object); the messages go to stderr. None: no project server runs (the caller starts one). Exit codes: 0 PASS, 2 BLOCKED with `code`:
     `ambiguous_server`, `worktree_rejected` (R2), `worktree_excluded` (R3), `tab_limit`, `registration_timeout`, `server_not_running`, `invalid_project`."""
-    from .common import emit
+    from ..common import emit
     t = lambda key, **params: i18n.t(plan.lang, key, **params)   # noqa: E731
     project, root = plan.project, plan.root
     found = _appendable(project.common_dir)
@@ -916,7 +916,7 @@ def append_command(args, plan: ServePlan) -> int | None:
         return blocked_report(args, code, "srv.serve.excluded", plan.lang)
     chosen_plan = None
     if getattr(args, "plan", None):
-        from . import dashboard as engine
+        from . import core as engine
         chosen_plan = str(args.plan).replace(os.sep, "/").removeprefix("./")
         if engine.resolve_doc(root, chosen_plan) is None:
             return blocked_report(args, "invalid_project", "srv.serve.planMissing", plan.lang, plan=args.plan)
@@ -1000,8 +1000,8 @@ def url_command(args) -> int:
     the project, also a standalone one or one of schema 1 (`/`). BLOCKED codes:
     `invalid_project`, `server_not_running`, `approvals_disabled`, `ambiguous_server`, `unknown_tab` (the directory has no tab on that server),
     `host_not_allowed`, `read_not_exposed`."""
-    from .common import emit
-    from .project_context import load_layer_project
+    from ..common import emit
+    from ..project_context import load_layer_project
 
     lang = None   # the language of the human lines: settled below, after the manifest is read
 

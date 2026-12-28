@@ -20,7 +20,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import layers_helpers as helpers  # noqa: E402
 from tmp_paths import child  # noqa: E402
-from skillsync_workflow import dashboard_token, layers  # noqa: E402
+from skillsync_workflow import layers  # noqa: E402
+from skillsync_workflow.dashboard import token as dashboard_token
 
 
 # Whole seconds: the modification time of Windows has a resolution of 100 ns, so 1 ns and 5 ns are the same time there.

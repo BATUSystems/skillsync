@@ -18,7 +18,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
-from skillsync_workflow import dashboard, dashboard_history  # noqa: E402
+from skillsync_workflow import dashboard_history, doctext, plan_docs, plan_text  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard
 from layers_helpers import needs_os_symlinks  # noqa: E402
 from test_skillsync_dashboard_server import PLAN, RUN, ProjectCase  # noqa: E402
 from tmp_paths import descend  # noqa: E402
@@ -43,6 +44,7 @@ class CacheCase(unittest.TestCase):
             self.addCleanup(cache.clear)
         # the files of a test are written just now: without this nothing would be kept (the window has its own tests)
         self.patch(dashboard, 'DOC_SETTLE_NS', 0)
+        self.patch(plan_docs, 'DOC_SETTLE_NS', 0)   # M3: `plan_docs` reads its own name
         environment = mock.patch.dict(os.environ)
         environment.start()
         self.addCleanup(environment.stop)
@@ -83,7 +85,7 @@ class CacheCase(unittest.TestCase):
             calls.append(Path(path).name)
             return real(path, *args, **kwargs)
 
-        with mock.patch.object(dashboard, 'read_masked', counting):
+        with mock.patch.object(dashboard, 'read_masked', counting), mock.patch.object(doctext, 'read_masked', counting), mock.patch.object(plan_docs, 'read_masked', counting):
             (call or self.groups)()
         return calls
 
@@ -229,14 +231,14 @@ class EveryInputOfTheKey(CacheCase):
             os.environ.pop(SECRET_NAME, None)
             return real(path, *args)
 
-        with mock.patch.object(dashboard, 'read_masked', without_the_secret):
+        with mock.patch.object(dashboard, 'read_masked', without_the_secret), mock.patch.object(doctext, 'read_masked', without_the_secret), mock.patch.object(plan_docs, 'read_masked', without_the_secret):
             dashboard.doc_item(self.root, DOC)
         os.environ[SECRET_NAME] = SECRET
         self.assertEqual(dashboard.doc_item(self.root, DOC)['title'], 'Key [REDACTED]')
 
     def test_the_header_limit(self):
         self.warm()
-        with mock.patch.object(dashboard, 'HEADER_BYTES', 4):
+        with mock.patch.object(dashboard, 'HEADER_BYTES', 4), mock.patch.object(plan_docs, 'HEADER_BYTES', 4), mock.patch.object(plan_text, 'HEADER_BYTES', 4):
             self.assertEqual(self.title(), 'Al')
 
     def test_a_file_changed_during_the_read_is_read_again(self):
@@ -247,12 +249,12 @@ class EveryInputOfTheKey(CacheCase):
             self.write(DOC, document('Bravo'), ns=PAST_NS + 1_000_000_000)
             return text
 
-        with mock.patch.object(dashboard, 'read_masked', changed_after_the_read):
+        with mock.patch.object(dashboard, 'read_masked', changed_after_the_read), mock.patch.object(doctext, 'read_masked', changed_after_the_read), mock.patch.object(plan_docs, 'read_masked', changed_after_the_read):
             self.assertEqual(dashboard.doc_item(self.root, DOC)['title'], 'Alpha')
         self.assertEqual(self.title(), 'Bravo')
 
     def test_a_file_written_a_moment_ago_is_not_kept(self):
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 3_600_000_000_000):
             self.write(DOC, document('Alpha'), ns=time.time_ns())
             self.assertEqual(len(self.reads()), 5)
             self.assertEqual(len(self.reads()), 5)
@@ -268,10 +270,10 @@ class EveryInputOfTheKey(CacheCase):
             clock[0] += 10_000_000_000
             return text
 
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 2_000_000_000):
             self.write(DOC, document('Alpha'), ns=clock[0])
             clock[0] = time.time_ns()
-            with mock.patch.object(dashboard.time, 'time_ns', lambda: clock[0]), mock.patch.object(dashboard, 'read_masked', paused):
+            with mock.patch.object(dashboard.time, 'time_ns', lambda: clock[0]), mock.patch.object(dashboard, 'read_masked', paused), mock.patch.object(doctext, 'read_masked', paused), mock.patch.object(plan_docs, 'read_masked', paused):
                 self.assertEqual(dashboard.doc_item(self.root, DOC)['title'], 'Alpha')
         self.assertEqual(dashboard._DOC_CACHE, {})
 
@@ -280,13 +282,13 @@ class EveryInputOfTheKey(CacheCase):
         later = time.time_ns() + 3_600_000_000_000
         self.write(DOC, document('Alpha'), ns=later)
         now = time.time_ns() + 10_000_000_000
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(dashboard.time, 'time_ns', lambda: now):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(dashboard.time, 'time_ns', lambda: now):
             self.assertEqual(dashboard.doc_item(self.root, DOC)['title'], 'Alpha')
             self.assertEqual(dashboard._DOC_CACHE, {})
             self.assertEqual(self.reads(lambda: dashboard.doc_item(self.root, DOC)), ['a.md'])
 
     def test_the_settle_window_ends(self):
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 2_000_000_000):
             now = time.time_ns()
             with mock.patch.object(dashboard.time, 'time_ns', lambda: now + 10_000_000_000):
                 self.groups()
@@ -379,7 +381,7 @@ class PlanSpecAndRecordCaches(CacheCase):
             os.environ.pop(SECRET_NAME, None)
             return real(path, *args)
 
-        with mock.patch.object(dashboard, 'read_masked', without_the_secret):
+        with mock.patch.object(dashboard, 'read_masked', without_the_secret), mock.patch.object(doctext, 'read_masked', without_the_secret), mock.patch.object(plan_docs, 'read_masked', without_the_secret):
             self.plan(), self.spec()
         os.environ[SECRET_NAME] = SECRET
         self.assertEqual((self.plan()[0], self.spec()), ('Key [REDACTED]', 'Key [REDACTED]'))
@@ -393,7 +395,7 @@ class PlanSpecAndRecordCaches(CacheCase):
 
     def test_a_file_written_a_moment_ago_is_read_at_every_call(self):
         """Two writes of the same size in one tick of the file system clock leave `stat` unchanged."""
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 3_600_000_000_000):
             call = lambda: (self.plan(), self.spec())   # noqa: E731
             for _ in range(2):
                 self.assertEqual(sorted(self.reads(call)), ['p.md', 's.md'])
@@ -409,13 +411,13 @@ class PlanSpecAndRecordCaches(CacheCase):
                 clock[0] += 10_000_000_000
                 return text
 
-            with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(dashboard.time, 'time_ns', lambda: clock[0]):
-                with mock.patch.object(dashboard, 'read_masked', paused):
+            with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(dashboard.time, 'time_ns', lambda: clock[0]):
+                with mock.patch.object(dashboard, 'read_masked', paused), mock.patch.object(doctext, 'read_masked', paused), mock.patch.object(plan_docs, 'read_masked', paused):
                     call()
                 self.assertEqual(self.reads(call), read)
 
     def test_a_settled_file_is_read_once(self):
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 2_000_000_000):
             now = time.time_ns() + 10_000_000_000
             with mock.patch.object(dashboard.time, 'time_ns', lambda: now):
                 self.warm()
@@ -432,7 +434,7 @@ class PlanSpecAndRecordCaches(CacheCase):
                 return info
             fields = {name: getattr(info, name) for name in dir(info) if name.startswith('st_')}
             return SimpleNamespace(**{**fields, 'st_ctime_ns': info.st_ctime_ns + 7_000_000})
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(Path, 'lstat', lstat):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(Path, 'lstat', lstat):
             now = time.time_ns() + 10_000_000_000
             with mock.patch.object(dashboard.time, 'time_ns', lambda: now):
                 self.warm()
@@ -440,11 +442,11 @@ class PlanSpecAndRecordCaches(CacheCase):
 
     def test_the_spec_of_a_plan_just_written_is_a_part_of_the_waiting_signature(self):
         """`Board.waiting_signature` takes the `Spec:` of a plan from `_PLAN_CACHE`: a plan that is not settled yet must be there too."""
-        from skillsync_workflow import dashboard_http
+        from skillsync_workflow.dashboard import http as dashboard_http
         self.write(self.PLAN, plan_document('Alpha').replace('Przebieg:', f'Spec: {DOC}\nPrzebieg:'))
         board = dashboard_http.Board(self.root)
         self.addCleanup(board.stop.set)
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 3_600_000_000_000):
             dashboard.list_plans(self.root)
             before = board.waiting_signature()
             self.write(DOC, document('Alpha and more'))
@@ -514,7 +516,7 @@ class HistoryRows(CacheCase):
         self.assertEqual(self.row()[0], 'Key [REDACTED]')
 
     def test_a_file_written_a_moment_ago_is_read_at_every_call(self):
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 3_600_000_000_000):
             for _ in range(2):
                 self.assertEqual(self.plan_reads(), ['p.md'])
 
@@ -524,7 +526,7 @@ class FailuresAndLimits(CacheCase):
         def refused(path, *args):
             raise PermissionError('locked')
 
-        with mock.patch.object(dashboard, 'read_masked', refused):
+        with mock.patch.object(dashboard, 'read_masked', refused), mock.patch.object(doctext, 'read_masked', refused), mock.patch.object(plan_docs, 'read_masked', refused):
             self.assertIsNone(dashboard.doc_item(self.root, DOC))
         self.assertEqual(dashboard.doc_item(self.root, DOC)['title'], 'Alpha')
 
@@ -532,14 +534,14 @@ class FailuresAndLimits(CacheCase):
         def broken(text):
             raise RuntimeError('broken')
 
-        with mock.patch.object(dashboard, 'parse_header', broken), self.assertRaises(RuntimeError):
+        with mock.patch.object(dashboard, 'parse_header', broken), mock.patch.object(plan_docs, 'parse_header', broken), mock.patch.object(plan_text, 'parse_header', broken), self.assertRaises(RuntimeError):
             dashboard.doc_item(self.root, DOC)
         self.assertEqual(dashboard.doc_item(self.root, DOC)['title'], 'Alpha')
 
     def test_the_cache_is_bounded(self):
         for number in range(20):
             self.write(f'docs/design/n{number}.md', document(f'N{number}'))
-        with mock.patch.object(dashboard, 'DOC_CACHE_MAX', 8):
+        with mock.patch.object(dashboard, 'DOC_CACHE_MAX', 8), mock.patch.object(plan_docs, 'DOC_CACHE_MAX', 8):
             self.assertEqual(self.groups(), self.fresh())
             self.groups()
             self.assertLessEqual(len(dashboard._DOC_CACHE), 8)
@@ -556,7 +558,7 @@ class FailuresAndLimits(CacheCase):
             except Exception as error:   # noqa: BLE001 - reported by the assertion below
                 errors.append(error)
 
-        with mock.patch.object(dashboard, 'DOC_CACHE_MAX', 8):
+        with mock.patch.object(dashboard, 'DOC_CACHE_MAX', 8), mock.patch.object(plan_docs, 'DOC_CACHE_MAX', 8):
             threads = [threading.Thread(target=work) for _ in range(6)]
             for thread in threads:
                 thread.start()
@@ -574,9 +576,10 @@ class ConsentsReadTheFiles(ProjectCase):
         super().setUp()
         dashboard._DOC_CACHE.clear()
         self.addCleanup(dashboard._DOC_CACHE.clear)
-        patcher = mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for module in (dashboard, plan_docs):   # M3: `plan_docs` reads its own name
+            patcher = mock.patch.object(module, 'DOC_SETTLE_NS', 0)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def keep_stat_change(self, rel, change):
         path = descend(self.root, rel)
@@ -650,7 +653,7 @@ class ResolvedPaths(CacheCase):
         self.path = descend(self.root, DOC)
 
     def reference(self, root, rel):
-        with mock.patch.object(dashboard, '_RESOLVE_CACHE', {}):
+        with mock.patch.object(dashboard, '_RESOLVE_CACHE', {}) as empty, mock.patch.object(plan_docs, '_RESOLVE_CACHE', empty):
             return dashboard.resolve_doc(root, rel)
 
     def same(self, rel=DOC, root=None):
@@ -715,7 +718,7 @@ class ResolvedPaths(CacheCase):
                 self.assertEqual(self.resolutions()[0], 2)
 
     def test_a_directory_changed_a_moment_ago_keeps_nothing(self):
-        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000), mock.patch.object(plan_docs, 'DOC_SETTLE_NS', 3_600_000_000_000):
             self.same()
             self.assertEqual(self.kept(), [])
 
@@ -799,7 +802,7 @@ class ResolvedPaths(CacheCase):
         self.assertEqual(self.kept(), [])
 
     def test_the_cache_is_bounded(self):
-        with mock.patch.object(dashboard, 'DOC_CACHE_MAX', 4):
+        with mock.patch.object(dashboard, 'DOC_CACHE_MAX', 4), mock.patch.object(plan_docs, 'DOC_CACHE_MAX', 4):
             for n in range(12):
                 self.write(f'docs/design/n{n}.md', document('N'))
             for n in range(12):
@@ -842,7 +845,7 @@ class OneResolutionPerStatus(CacheCase):
             calls.append(rel)
             return real(root, rel)
 
-        with mock.patch.object(dashboard, 'resolve_doc', counting):
+        with mock.patch.object(dashboard, 'resolve_doc', counting), mock.patch.object(plan_docs, 'resolve_doc', counting):
             report = self.status(plan)
         return calls, report
 

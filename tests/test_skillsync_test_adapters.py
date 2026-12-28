@@ -167,7 +167,7 @@ class InTheRecorder(unittest.TestCase):
         self.assertEqual([(e['id'], e['state']) for e in events], [('t1', 'running'), ('t1', 'passed')])
 
     def test_the_liveness_of_the_adapter_is_recorded_and_reaches_the_page_data(self):
-        from skillsync_workflow import dashboard_tests as dt
+        from skillsync_workflow.dashboard import tests as dt
         self.run_cli('--format', 'sample-lines', '--', sys.executable, '-c', "print('RESULT a passed'); print('Ran 1 test in 0s'); print('OK')")
         self.assertEqual(self.attempt().start['live'], 'running')   # the default of the base class
         tests, _ = dt.build_tests(self.root, 'R1')

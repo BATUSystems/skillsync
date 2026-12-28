@@ -1,0 +1,18 @@
+{"meta": {"tool": "cargo", "version": "cargo 1.97.1, rustc 1.97.1, libtest default format", "command": ["cargo", "test", "--offline"], "exit": 0, "merged": false, "env": {"LANG": "pl_PL.UTF-8"}, "note": "workspace: the unit tests of the lib are EMPTY (the first binary has 0 tests), two integration binaries (2 + 3), one doc-test; all green", "scrubbed": "paths, host and user names are replaced", "format": "one record per chunk read from the pipe: t = seconds since the start, fd = out|err, data = the text of the chunk"}}
+{"t": 0.047, "fd": "err", "data": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n"}
+{"t": 0.047, "fd": "err", "data": "     Running unittests src/lib.rs (target/debug/deps/demo-5d464ed6742d1409)\n"}
+{"t": 0.048, "fd": "out", "data": "\nrunning 0 tests\n"}
+{"t": 0.048, "fd": "out", "data": "\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"}
+{"t": 0.048, "fd": "err", "data": "     Running tests/one.rs (target/debug/deps/one-a8256e811db8d7e5)\n"}
+{"t": 0.049, "fd": "out", "data": "\nrunning 2 tests\n"}
+{"t": 0.049, "fd": "out", "data": "test one_a ... ok\ntest one_b ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"}
+{"t": 0.049, "fd": "out", "data": "; finished in 0.00s\n\n"}
+{"t": 0.049, "fd": "err", "data": "     Running tests/two.rs (target/debug/deps/two-6cd0f5c4cf2a8b05)\n"}
+{"t": 0.05, "fd": "out", "data": "\nrunning 3 tests\n"}
+{"t": 0.05, "fd": "out", "data": "test two_a ... ok\ntest two_b ... ok\n"}
+{"t": 0.05, "fd": "out", "data": "test two_c ... ok\n\ntest result: ok"}
+{"t": 0.05, "fd": "out", "data": ". 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"}
+{"t": 0.051, "fd": "err", "data": "   Doc-tests demo\n"}
+{"t": 0.063, "fd": "out", "data": "\nrunning 1 test\n"}
+{"t": 0.114, "fd": "out", "data": "test src/lib.rs - add (line 1) ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"}
+{"t": 0.114, "fd": "out", "data": "; finished in 0.05s\n\n"}

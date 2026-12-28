@@ -278,6 +278,95 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(final_states(rec), {'t': 'failed'})
 
 
+class Completeness(unittest.TestCase):
+    """CORE-2110-CARGO-COUNTS (C1): `end` says the stream is complete when the `test result:` lines add up to the tests that were reported."""
+    WORKSPACE = {'one_a': 'passed', 'one_b': 'passed', 'two_a': 'passed', 'two_b': 'passed', 'two_c': 'passed', 'src/lib.rs - add (line 1)': 'passed'}
+    LAST_EMPTY = {'tests::adds': 'passed', 'one_a': 'passed', 'one_b': 'passed', 'two_a': 'passed', 'two_b': 'passed', 'two_c': 'passed'}
+
+    def test_the_first_binary_with_no_tests_is_complete(self):
+        rec, adapter, _, complete = run('rust-workspace-first-empty.jsonl')
+        self.assertTrue(complete)
+        self.assertEqual(adapter.summaries, [(0, 0, 0), (2, 0, 0), (3, 0, 0), (1, 0, 0)])
+        self.assertEqual(final_states(rec), self.WORKSPACE)
+
+    def test_the_last_binary_with_no_tests_is_complete(self):
+        rec, adapter, _, complete = run('rust-workspace-last-empty.jsonl')
+        self.assertTrue(complete)
+        self.assertEqual(adapter.summaries, [(1, 0, 0), (2, 0, 0), (3, 0, 0), (0, 0, 0)])
+        self.assertEqual(final_states(rec), self.LAST_EMPTY)
+
+    def test_a_quiet_run_has_no_names_so_it_is_not_complete(self):
+        rec, adapter, _, complete = run('rust-workspace-quiet.jsonl')
+        self.assertFalse(complete)
+        self.assertEqual(adapter.summaries, [(0, 0, 0), (2, 0, 0), (3, 0, 0), (1, 0, 0)])
+        self.assertEqual(final_states(rec), {})
+
+    def test_any_chunking_gives_the_same_answer(self):
+        meta, chunks = load('rust-workspace-first-empty.jsonl')
+        for size in (1, 3, 11, 64):
+            with self.subTest(size=size):
+                complete = replay('cargo-test', rechunk(chunks, size), argv=meta['command'], tool='cargo', exit_code=0)[3]
+                self.assertTrue(complete)
+
+    def test_a_failing_run_is_not_complete(self):
+        for fixture in ('rust-no-fail-fast.jsonl', 'rust-default-failfast.jsonl', 'rust-doc-tests.jsonl'):
+            with self.subTest(fixture=fixture):
+                self.assertFalse(run(fixture)[3])
+
+    def test_the_exit_code_must_be_zero(self):
+        meta, chunks = load('rust-workspace-first-empty.jsonl')
+        self.assertFalse(replay('cargo-test', chunks, argv=meta['command'], tool='cargo', exit_code=1)[3])
+        self.assertFalse(replay('cargo-test', chunks, argv=meta['command'], tool='cargo', exit_code=None)[3])
+
+    def text_run(self, text, adapter='cargo-test', exit_code=0):
+        return replay(adapter, chunks_from_text(text, size=9), argv=['cargo', 'test'], tool='cargo', exit_code=exit_code)
+
+    def test_summaries_that_do_not_add_up_to_the_reported_tests_are_not_complete(self):
+        base = '     Running tests/a.rs (/x/deps/a-0123456789abcdef)\ntest x ... ok\ntest y ... ok\n'
+        self.assertTrue(self.text_run(base + 'test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n')[3])
+        for line in ('test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n',     # a test the adapter never saw
+                     'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n'):   # more reported than counted
+            with self.subTest(line=line):
+                self.assertFalse(self.text_run(base + line)[3])
+
+    def test_the_same_name_twice_in_one_binary_is_not_complete(self):
+        text = ('     Running tests/a.rs (/x/deps/a-0123456789abcdef)\ntest x ... ok\ntest x ... ok\n'
+                'test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n')
+        self.assertFalse(self.text_run(text)[3])
+
+    def test_the_same_name_in_two_binaries_is_complete(self):
+        text = ('     Running tests/a.rs (/x/deps/a-0123456789abcdef)\ntest works ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n'
+                '     Running tests/b.rs (/x/deps/b-0123456789abcdef)\ntest works ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n')
+        rec, _, _, complete = self.text_run(text)
+        self.assertTrue(complete)
+        self.assertEqual(final_states(rec), {'works': 'passed', 'b::works': 'passed'})
+
+    def test_ignored_tests_are_counted_in_the_sum(self):
+        text = ('     Running tests/a.rs (/x/deps/a-0123456789abcdef)\ntest x ... ok\ntest y ... ignored, not ready\n'
+                'test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out\n')
+        self.assertTrue(self.text_run(text)[3])
+
+    def test_no_summary_line_is_not_complete(self):
+        self.assertFalse(self.text_run('test x ... ok\n')[3])
+        self.assertFalse(self.text_run('')[3])
+
+    def test_a_cut_stream_with_a_running_test_is_not_complete(self):
+        text = ('     Running tests/a.rs (/x/deps/a-0123456789abcdef)\ntest x ... ok\ntest y ... \n')
+        self.assertFalse(self.text_run(text, adapter='cargo-test-serial')[3])
+
+    def test_a_summary_inside_the_successes_section_counts_once(self):
+        text = ('     Running tests/a.rs (/x/deps/a-0123456789abcdef)\ntest x ... ok\n\nsuccesses:\n\n---- x stdout ----\nhi\n\nsuccesses:\n    x\n\n'
+                'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n')
+        rec, adapter, _, complete = self.text_run(text)
+        self.assertEqual(adapter.summaries, [(1, 0, 0)])
+        self.assertTrue(complete)
+
+    def test_the_names_and_states_of_a_complete_run_do_not_change(self):
+        # the same tests as the earlier fixtures: completeness changes only what `end` returns
+        self.assertEqual(final_states(run('rust-green-only.jsonl')[0]), GREEN)
+        self.assertTrue(run('rust-green-only.jsonl')[3])
+
+
 class ThroughTheWriter(unittest.TestCase):
     def test_only_the_run_directory_is_written(self):
         meta, chunks = load('rust-threads1.jsonl')

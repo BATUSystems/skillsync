@@ -15,8 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layers_helpers import guard_real_state, home_env  # noqa: E402
 from package_sources import package_files, relative_name  # noqa: E402
 
-from skillsync_workflow import dashboard as engine  # noqa: E402
-from skillsync_workflow import dashboard_tests as dt  # noqa: E402
+from skillsync_workflow.dashboard import core as engine  # noqa: E402
+from skillsync_workflow.dashboard import tests as dt  # noqa: E402
 from skillsync_workflow.testing import test_events as ev  # noqa: E402
 from skillsync_workflow.common import redact  # noqa: E402
 
@@ -95,6 +95,25 @@ class Sections(Base):
         os.utime(path3, (old, old))
         dt._CACHE.clear()
         self.assertEqual({s['step']['id']: s['state'] for s in dt.build_tests(self.root, 'R1')[0]['sections']}['F1.3'], 'interrupted')
+
+    def test_a_blocked_run_is_blocked_with_its_reason_and_not_running(self):
+        # TESTLOG K1, K2: an attempt that ended BLOCKED is "blocked" (whatever its process or silence), one without an end whose process is gone stays "interrupted"
+        path, _ = ev.new_attempt(self.root, 'R1', 'F1.1')
+        w = ev.EventWriter(path)
+        w._write({'t': 'start', 'at': '2026-11-16T10:00:00Z', 'step': 'F1.1', 'command': 'run tests', 'tool': 'unittest', 'pid': 2 ** 22 + 12345, 'attempt': 1})
+        w.end('BLOCKED', 0, reason='no positive number of executed tests')
+        w.close()
+        old = time.time() - dt.STALE_RUNNING_S - 60
+        os.utime(path, (old, old))
+        self.attempt('F1.2', [('a', 'running', 'g')], end=None, pid=2 ** 22 + 12345)
+        tests, steps = dt.build_tests(self.root, 'R1')
+        sections = {s['step']['id']: s for s in tests['sections']}
+        self.assertEqual(sections['F1.1']['state'], 'blocked')
+        self.assertEqual(sections['F1.1']['attempts'][0]['state'], 'blocked')
+        self.assertEqual(sections['F1.1']['attempts'][0]['reason'], 'no positive number of executed tests')
+        self.assertEqual(steps['F1.1']['state'], 'blocked')
+        self.assertEqual(sections['F1.2']['state'], 'interrupted')
+        self.assertEqual(tests['runningTotal'], 0)
 
     def test_an_interrupted_attempt_and_a_finished_one_show_no_running_test(self):
         self.attempt('F1.2', [('a', 'running', 'g'), ('b', 'passed', 'g')], end=None, pid=2 ** 22 + 12345)   # the process is gone, no `end`
@@ -311,7 +330,7 @@ class CacheBudget(Base):
 
 class Watching(Base):
     def test_a_new_event_changes_the_signature_of_the_page(self):
-        from skillsync_workflow import dashboard_http as srv
+        from skillsync_workflow.dashboard import http as srv
         (self.root / '.github').mkdir()
         (self.root / '.github/.skillsync.yaml').write_text('schema: 1\n', encoding='utf-8')
         (self.root / '.skillsync/runs/R1').mkdir(parents=True)
@@ -443,7 +462,7 @@ class Boundary(unittest.TestCase):
 
     def test_only_the_expected_modules_know_the_event_files(self):
         users = {relative_name(p) for p in package_files() if relative_name(p) not in ('testing/test_events.py', '__init__.py') and ('test_events' in p.read_text(encoding='utf-8') or "'tests'" in p.read_text(encoding='utf-8') and 'EVENTS_DIR' in p.read_text(encoding='utf-8'))}
-        self.assertLessEqual(users, {'dashboard.py', 'dashboard_http.py', 'dashboard_tests.py', 'testing/test_gate.py', 'testing/test_run.py'}, users)
+        self.assertLessEqual(users, {'dashboard/core.py', 'dashboard/http.py', 'dashboard/tests.py', 'testing/test_gate.py', 'testing/test_run.py'}, users)
 
     def test_show_keeps_the_boundary_end_to_end(self):
         """`dashboard show` of a real project: the secret of the plan is masked, the one in a test message is not (mask off)."""
@@ -666,7 +685,7 @@ class Cli(Base):
         (self.root / '.skillsync/runs/R1/checkpoints.md').write_text(f'- 10:00 w toku: F1.1 z `kodem` token={secret()}\n', encoding='utf-8')
 
     def test_show_html_adds_the_rendered_fields_of_the_page(self):
-        from skillsync_workflow import dashboard_http as srv
+        from skillsync_workflow.dashboard import http as srv
         self.html_project()
         self.env['DEPLOY_TOKEN'] = secret()
         plain = self.cli('show', self.root, '--json')

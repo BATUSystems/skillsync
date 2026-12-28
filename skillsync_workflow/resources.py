@@ -56,7 +56,7 @@ def _now():
 def open_agent_runs(root, now, max_age_minutes=STALE_MINUTES):
     """Open runs of every `agents.jsonl` of the project: `[{agent, role, step, startedAt}]` in the order of the directories.
     A run without a readable start time (ISO with a zone) or older than `max_age_minutes` (None: no limit) is left out."""
-    from .dashboard import parse_iso   # public parser of the status page (an ISO time with a zone)
+    from .common import parse_iso   # an ISO time with a zone
     base = Path(root) / '.skillsync' / 'runs'
     found = []
     if Path(root, '.skillsync').is_symlink() or base.is_symlink() or not base.is_dir():

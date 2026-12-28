@@ -371,7 +371,7 @@ class AcceptanceByPlanState(unittest.TestCase):
         self.assertEqual(self.pending(self.TRACKED), [])
 
     def test_untracked_end_to_end_cp_in_progress_closing_cp_duplicate_and_the_button(self):
-        from skillsync_workflow import dashboard
+        from skillsync_workflow.dashboard import core as dashboard
         self.write_plan(plan('in_progress', steps=['- [x] F1.1 Kod', '- [ ] F4.3 Odbiór']))
         head = self.git('rev-parse', 'HEAD')
         first = status.record_approval(self.root, 'CP', 'ACC-1', sha=head, by='u')
@@ -393,7 +393,7 @@ class AcceptanceByPlanState(unittest.TestCase):
         self.assertEqual(button(), 'after')
 
     def test_untracked_an_entry_without_the_field_does_not_give_after_for_a_done_plan(self):
-        from skillsync_workflow import dashboard
+        from skillsync_workflow.dashboard import core as dashboard
         self.write_plan(plan())
         head = self.git('rev-parse', 'HEAD')
         self.approve_state(sha=head)

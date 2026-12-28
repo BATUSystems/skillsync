@@ -128,7 +128,7 @@ Tabela opiera się na wynikach CI (testy, install smoke); każde wydanie jest te
 ## Instalacja
 
 ```bash
-uv tool install git+https://github.com/BATUSystems/skillsync@v2.10.0
+uv tool install git+https://github.com/BATUSystems/skillsync@v2.11.0
 ```
 
 Sprawdź instalację:
@@ -165,7 +165,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercont
 ```
 
 Z opcjami `skillsync setup`: `$s = irm <ten sam adres>`, potem `& ([scriptblock]::Create($s)) --org <id> --org-source <url>`.
-Zamiast `<tag>` podaj tag wydania (np. `v2.10.0`). WSL2 z `install.sh` też działa na Windows.
+Zamiast `<tag>` podaj tag wydania (np. `v2.11.0`). WSL2 z `install.sh` też działa na Windows.
 Poniższe kroki robią to samo ręcznie.
 
 Ta ścieżka nie wymaga warstwy organizacji: wystarczy warstwa osobista i warstwa core.
@@ -184,7 +184,7 @@ sync: {method: symlink}
 
 ```bash
 # 1. Dodaj warstwę core (skille, workflow i role); należy do każdej reguły
-skillsync layers add core --kind core --source https://github.com/BATUSystems/skillsync --subdir library --ref v2.10.0
+skillsync layers add core --kind core --source https://github.com/BATUSystems/skillsync --subdir library --ref v2.11.0
 
 # 2. Utwórz szkielet własnej warstwy osobistej (repo git) i zacommituj go:
 #    `layers add` klonuje repo, więc szkielet musi być najpierw w commicie
@@ -238,6 +238,7 @@ Dokumentacja (`docs/`) jest po polsku; skille i interfejs Kokpitu są dostępne 
 | zrobić klikalny prototyp HTML | [prototypes](docs/prototypes.md) |
 | założyć własną warstwę organizacji lub osobistą | [layers-authoring](docs/layers-authoring.md), [przykład](docs/examples/personal-layer/) |
 | zrozumieć izolację i `leakcheck` | [security](docs/security.md) |
+| wpuścić zespół do Kokpitu certyfikatami klienta | [team-identity](docs/team-identity.md) |
 | uruchomić testy i zobaczyć wyniki | [test-adapters](docs/test-adapters.md) |
 | poznać kontrakt JSON Kokpitu | [dashboard-contract](docs/dashboard-contract.md) |
 | przejść na nowszą wersję | [upgrading](docs/upgrading.md) |

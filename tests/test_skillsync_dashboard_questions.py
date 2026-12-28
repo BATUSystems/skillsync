@@ -13,7 +13,8 @@ import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
-from skillsync_workflow import dashboard, dashboard_http, prototype_server  # noqa: E402
+from skillsync_workflow import prototype_server, waiting  # noqa: E402
+from skillsync_workflow.dashboard import core as dashboard, http as dashboard_http
 
 
 def ask(op_id, qid, blocking=True, at='2026-01-11T09:00:00Z', origin=None):
@@ -412,7 +413,7 @@ class CurrentQuestions(unittest.TestCase):
             seen.append(Path(path).parent.name)
             return real(path, *rest)
 
-        with mock.patch.object(dashboard, '_read_questions', spy):
+        with mock.patch.object(dashboard, '_read_questions', spy), mock.patch.object(waiting, '_read_questions', spy):
             current = self.status()['expertQuestions']['current']
         self.assertEqual(sorted(seen), ['run-a', 'run-b'])
         self.assertEqual(self.ids(current), ['qn-000002', 'qn-000001'])

@@ -16,7 +16,7 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import doc_open
+from .. import doc_open
 
 JOURNAL = 'agents.jsonl'
 MAX_LINES = 500

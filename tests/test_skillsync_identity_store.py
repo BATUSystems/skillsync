@@ -1,4 +1,4 @@
-"""The machine-level identity store (CORE-NOPASS, step A1a): `skillsync_workflow.identity` and `skillsync identity show|unpair`.
+"""The machine-level identity store (CORE-NOPASS, step A1a): `skillsync_workflow.dashboard.identity` and `skillsync identity show|unpair`.
 
 The store keeps only the SHA-256 of an owner credential, the time of pairing and of the last use (written at most once per
 `USE_WRITE_INTERVAL`, under the file lock, atomically). A store that is broken, owned by someone else, readable or writable by others,
@@ -29,7 +29,7 @@ for _entry in (str(ROOT), str(HERE)):
 import layers_helpers  # noqa: E402  (bootstrap: a test process never reads the real machine config)
 from layers_helpers import isolated_paths  # noqa: E402
 
-from skillsync_workflow import identity  # noqa: E402
+from skillsync_workflow.dashboard import identity  # noqa: E402
 
 CLI = ROOT / "skillsync"
 POSIX = os.name != "nt"
@@ -583,7 +583,7 @@ class Isolation(unittest.TestCase):
         before = (paired / identity.PAIRINGS_FILE).read_bytes()
         env = {key: value for key, value in os.environ.items() if key not in ("SKILLSYNC_CONFIG", "SKILLSYNC_FORBID_REAL_CONFIG")}
         env.update({"HOME": str(home), "USERPROFILE": str(home), "PYTHONPATH": os.pathsep.join([str(ROOT), str(HERE)])})
-        code = ("import sys, layers_helpers\nfrom skillsync_workflow import identity\n"
+        code = ("import sys, layers_helpers\nfrom skillsync_workflow.dashboard import identity\n"
                 "store = identity.default_store()\n"
                 "raise SystemExit(0 if store.state().count == 0 and store.verify(sys.argv[1]) is None else 7)")
         result = subprocess.run([sys.executable, "-c", code, secret], env=env, cwd=str(self.tmp), capture_output=True, text=True,

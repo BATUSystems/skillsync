@@ -356,7 +356,9 @@ Clickable HTML prototypes in the project repo (`<root>/<slug>/`, default `docs/p
 
 - Manifest, the `delivery:` section (optional): `mode` (`pr` | `direct`; none = `pr`, `doctor` warns) and `base` (the base branch; `direct` without `base` gives a warning). This is a different section than `workflow.delivery` (provider, CI). It does not change the `link` artifacts.
 - `skillsync route <project> --json` returns `delivery {mode, base, source}`; `source`: `manifest`, `default` or `invalid` (then `error`, and the agent asks instead of assuming `pr`). The agent's behavior in both modes: the core instructions (`CP`, `CPD`, `READY`).
-- The `feature` ceremony: manifest key `workflow.ceremony` (`full` | `demo`, lowercase; none = `full`; read only from the project manifest, `workflow/defaults.yaml` and `workflow/projects/<slug>.yaml` ignore it; a wrong value = a `doctor` error). `route --json` returns `ceremony {value, source: manifest|default|invalid[, error]}`; with `invalid` the agent asks.
+- The `feature` ceremony: manifest key `workflow.ceremony` (`full` | `demo`; none = `full`; only from the project manifest; a wrong value = a `doctor` error). `route --json` returns `ceremony {value, source: manifest|default|invalid[, error]}`; with `invalid` the agent asks.
+- `escalate`: model/effort/stop of a retry (`workflow.escalation`).
+- `backlog show|progress`: a task from a file without a tracker and appended progress (`workflow.backlog`).
 - Spec and plan outside git: manifest key `workflow.specs` (`tracked: bool`, `archive: ~/…` or an absolute path without `..`; read only from the project manifest). `route --json` returns `specs {tracked, archive, source: manifest|gitignore|default|invalid[, error]}`; without the key the mode is detected by the rule `/docs/specs/` and `/docs/plans/` in the `.gitignore` of the repository root. `tracked: false` = the agent does not commit the spec and plan and makes a snapshot; with `invalid` the agent asks. The `specs` field in `route` is something different from the `specs` list in `status`. Procedure: `library/skills/feature/references/spec-store.md`.
 
 ## Troubleshooting
