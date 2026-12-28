@@ -789,13 +789,24 @@ def redact(value, _key=False):
 # lines of a paragraph that it joins). A secret of the environment is also looked for without them, so a form of a secret is searched for only
 # when it keeps `SECRET_MIN_LENGTH` characters (D6): a secret made mostly of them would otherwise hide every occurrence of an ordinary word.
 _RENDER_DROPPED = '`*_~<>'
-_WITHOUT_RENDER_DROPPED = str.maketrans('', '', _RENDER_DROPPED)
 
 
 def _search_form(text):
     """`text` without the hidden characters, the characters of `_RENDER_DROPPED` and any white space (Unicode white space included: what
-    `str.split`, `str.strip` and the `\\s` of the renderer take)."""
-    return ''.join(_without_format_characters(text).translate(_WITHOUT_RENDER_DROPPED).split())
+    `str.split`, `str.strip` and the `\\s` of the renderer take). It is the text of the positions `_kept_positions` gives. The marks go with
+    `str.replace`, one per mark: `str.translate` with a table works character by character on a text outside ASCII, and on long plans that step
+    took ten times longer (the whole form about twice as long)."""
+    text = _without_format_characters(text)
+    for mark in _RENDER_DROPPED:
+        text = text.replace(mark, '')
+    return ''.join(text.split())
+
+
+def _kept_positions(text):
+    """The positions of `text` whose characters `_search_form` keeps, in order: a place found in the search form is mapped back to the source
+    through them, so the two must keep the same characters (a test compares them)."""
+    return [position for position, char in enumerate(text)
+            if char not in _RENDER_DROPPED and not char.isspace() and (char.isascii() or not _hidden_char(char))]
 
 
 def redact_markdown_source(text):
@@ -815,8 +826,7 @@ def redact_markdown_source(text):
     plain = _search_form(text)
     if not any(form in plain for form in forms):
         return _redact(text, secrets)
-    kept = [position for position, char in enumerate(text)
-            if char not in _RENDER_DROPPED and not char.isspace() and (char.isascii() or not _hidden_char(char))]
+    kept = _kept_positions(text)
     found = _secret_spans(''.join(text[position] for position in kept), forms)
     spans = [(kept[start], kept[end - 1] + 1) for start, end in found]
     return _redact(_masked_spans(text, _joined_spans(spans + _secret_spans(text, secrets))), secrets)

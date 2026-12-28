@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -196,6 +197,50 @@ class ReadMasked(Leaks):
         self.environment('*' * 9, 'a' + '_' * 8 + 'b')
         text = 'ab a*b *c* ab_\n'
         self.assertEqual(self.read(text), text)
+
+
+class SearchForm(unittest.TestCase):
+    """Q9 (cost of the form, decision 28.12 22:17): `_search_form` is exactly the characters at the positions `redact_markdown_source` maps
+    back through (`common._kept_positions`), so a span found in the form maps to the right characters of the source; both equal the definition
+    below (hidden characters, the marks and white space dropped); and the form equals the first version (`str.translate`), so the faster way
+    to drop the marks changes nothing."""
+
+    @staticmethod
+    def kept(text):
+        """The definition, written out here: a change of `_kept_positions` alone makes the test red."""
+        return ''.join(char for char in text if char not in '`*_~<>' and not char.isspace()
+                       and not (unicodedata.category(char) == 'Cf' or common._INVISIBLE.fullmatch(char)))
+
+    @staticmethod
+    def positions(text):
+        return ''.join(text[position] for position in common._kept_positions(text))
+
+    @staticmethod
+    def first_version(text):
+        return ''.join(common._without_format_characters(text).translate(str.maketrans('', '', '`*_~<>')).split())
+
+    def test_every_code_point(self):
+        """Every code point, each between two letters, in one text and alone."""
+        text = 'a'.join(chr(point) for point in range(0x110000))
+        self.assertEqual(common._search_form(text), self.kept(text))
+        self.assertEqual(self.positions(text), self.kept(text))
+        self.assertEqual(common._search_form(text), self.first_version(text))
+        for point in (*range(0x80), 0xa0, 0xad, 0x34f, 0x200b, 0x2028, 0x3000, 0xfe0f, 0xfeff, 0xe0041, 0xe0100, 0xd800):
+            with self.subTest(point=hex(point)):
+                self.assertEqual(common._search_form(chr(point)), self.kept(chr(point)))
+                self.assertEqual(self.positions(chr(point)), self.kept(chr(point)))
+
+    def test_random_texts(self):
+        seed = int.from_bytes(os.urandom(4), 'big')
+        generator = __import__('random').Random(seed)
+        alphabet = ('ab' + 'Z9' + '`*_~<>' + ' \t\n\r\x0b\x0c\x1c\x85' + '\u00a0\u2028\u3000' + '\u00ad\u200b\u202e\ufeff\u034f\ufe0f'
+                    + '\U000e0041\U000e0100' + 'ąśŻ' + 'ß' + '\U0001f600' + '\\|[]()#>')
+        for _case in range(3000):
+            text = ''.join(generator.choice(alphabet) for _ in range(generator.randrange(0, 60)))
+            form = common._search_form(text)
+            self.assertEqual(form, self.kept(text), f'seed={seed} text={text!r}')
+            self.assertEqual(self.positions(text), form, f'seed={seed} text={text!r}')
+            self.assertEqual(form, self.first_version(text), f'seed={seed} text={text!r}')
 
 
 class CockpitRoutes(Leaks, base.ProjectCase):
