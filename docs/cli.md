@@ -847,7 +847,7 @@ Kokpit z żywym odświeżaniem (SSE), przyciskami zgód i logowaniem kontem. Bez
   Nazwa `Host` musi być nazwą lub adresem z SAN certyfikatu serwera. **Na gnieździe TLS dostępne ścieżki** (stała `TLS_ALLOWED_PATHS` w `dashboard/tls.py`, jedno miejsce):
   otwarte bez sesji `TLS_OPEN_PATHS` (`/healthz`; powłoka strony `/`, `/index.html`, `/assets/*` i statyczne `/api/descriptions`, bez żadnych danych projektu; `/_identity/cert-session`,
   `/_api/v1/session`, `/_api/v1/logout`; zgody `/api/approve`, `/api/feedback-approve`, `/api/plan-status`, które sprawdza bramka zgód: sesja, rola `approver`, CSRF)
-  oraz odczyty danych `TLS_DATA_PATHS` (`/api/status`, `/api/tabs`, `/api/history`, `/api/doc`, `/api/tests`). Każdy odczyt danych, także `GET` i `HEAD`, wymaga w TYM żądaniu
+  oraz odczyty danych `TLS_DATA_PATHS` (`/api/status`, `/api/tabs`, `/api/history`, `/api/plans`, `/api/plan-doc`, `/api/doc`, `/api/tests`). Każdy odczyt danych, także `GET` i `HEAD`, wymaga w TYM żądaniu
   żywej sesji `cert`: odcisk połączenia równy odciskowi sesji, odcisk w zatwierdzonym rejestrze zespołu, zespół włączony. Bez tego odpowiedź to 401 (`cert_required`: brak certyfikatu,
   `not_a_member`: certyfikat spoza rejestru, `cert_session_required`: członek bez sesji) albo 403 `registry_unavailable` (rejestru nie da się odczytać: nikt nie wchodzi), bez danych projektu.
   Ścieżka dopisana do `TLS_ALLOWED_PATHS`, a nie do `TLS_OPEN_PATHS`, jest za sesją. Wyłączone (404 `tls_path_off`, także z ważną sesją): prototypy, link logowania, ramka, przekazanie sesji,

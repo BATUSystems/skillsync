@@ -16,6 +16,30 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+### Added
+
+- **Cockpit plan list instead of worktree tabs (CORE-2120-KOKPIT-PLANY).** On a server with more than one tab the left panel is a list of the plans of the whole server, not a tab bar:
+  one-line rows (title, status, step percentage, card alias), groups by version (`Release:`, then `Milestone:`, then "No version"), a status filter ("Active" by default), keyboard selection, fixed
+  entries "Milestones" and "Finished" above the list, and a collapsed section "Other worktrees" with the worktrees that have no plan and the reason a worktree is hidden (`unattached`, `inactive`, `limit`).
+  Addresses: `/?p=<id>`, `/?view=done`, `/?view=milestones`; the old `/?tab=<id>`, `?tab=history` and `?tab=milestones` redirect to the plan, the finished plans and the Milestones view. Consents still go to the worktree of the plan (field `tab`);
+  archive, restore and abandon moved to the menu of a row in "Finished". A server without `/api/plans` keeps the old tab bar. The header stays on one line in a narrow window.
+- **Plan to worktree link without `dashboard attach`.** The server derives the worktree of a plan from the files alone (no git): the `Directory:` line (`Katalog:`), else the run directory of the `Run:` line (`Przebieg:`). States `linked`, `none`,
+  `ambiguous` and `linked-hidden` are shown with the reason; with several candidates the newest run record wins. New plan header lines `Card:`, `Release:` and `Directory:` (aliases of `Karta:`, `Wydanie:`, `Katalog:`).
+- **`GET /api/plans` and `GET /api/plan-doc?p=<id>`** (both read-only, in `TLS_DATA_PATHS`). The dashboard `plans[]` gets optional fields emitted only with a value: `worktree`, `card`, `release`, `steps` (`schema: 1` unchanged;
+  `skillsync status --json` and `dashboard show` unchanged). The reader without a session gets them through fail-closed allowlists (`PUBLIC_PLAN_KEYS` and the lists for the new routes), without absolute paths.
+- **Manifest key `dashboard.plans`**: roots of other repositories whose `docs/plans` are shown read-only (no consents, no status changes). It counts only when the manifest of the main checkout lists the root AND the machine config allows it
+  (`dashboard.plans.roots`). The reader refuses symlinks and junctions, reads only flat `docs/plans/*.md` and has limits (16 sources, 200 files, 1 MiB a file, 8 MiB in all). See [docs/manifest.md](docs/manifest.md) and [docs/security.md](docs/security.md).
+- New modules `plan_worktree_link`, `dashboard_plan_sources` and `dashboard_plans_api` in the `workflow` package.
+
+### Changed
+
+- A server 2.11.x does not know the key `plans` of the `dashboard` section: with it in the manifest `dashboard serve` there is BLOCKED (like any unknown key). Add `dashboard.plans` only when every machine has 2.12.0
+  ([docs/upgrading.md](docs/upgrading.md)). Without the key nothing changes.
+
+### Fixed
+
+- A plan whose only phase is fully `[x]` is no longer folded to its header: the steps are visible instead of an apparently empty list (a plan with several phases still folds the closed ones).
+
 ## [2.11.0] - 2026-12-28
 
 ### Breaking
