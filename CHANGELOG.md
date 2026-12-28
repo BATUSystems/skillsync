@@ -16,7 +16,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
-## [2.11.0] - 2026-12-23
+## [2.11.0] - 2026-12-28
 
 ### Breaking
 
