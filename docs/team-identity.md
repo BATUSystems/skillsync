@@ -119,8 +119,9 @@ gniazda TLS „bez certyfikatu” nie ma: jeden port, jeden tryb.
 - **Limit handshake'ów: 32 równoległe, bez limitu na adres.** Klient w LAN może zająć sloty na 3 s (limit czasu handshake'u) i opóźniać innych;
   to przyjęte ryzyko rezydualne (DoS w sieci lokalnej). Limit nieudanych prób sesji jest osobny (na odcisk i na adres).
 - **`.p12` w 3DES i z MAC SHA-1.** `identity export` szyfruje klucz i certyfikaty algorytmem `pbeWithSHA1And3-KeyTripleDES-CBC` i chroni plik
-  kodem MAC SHA-1, bo Keychain macOS odrzuca domyślny format OpenSSL 3+ (PBES2, AES-256, MAC SHA-256). Te algorytmy przyjmują też magazyn Windows,
-  Chrome, Edge i Firefox; plik czyta OpenSSL 3+ bez dostawcy legacy i LibreSSL. Są słabsze od domyślnych, a plik służy tylko do przeniesienia
+  kodem MAC SHA-1: format dobrany pod Keychain macOS, który odrzuca domyślny format OpenSSL 3+ (PBES2, AES-256, MAC SHA-256). Opcja `-legacy`
+  nie pasuje: daje RC2-40, którego OpenSSL 3+ nie czyta bez dostawcy legacy, a LibreSSL jej nie zna. Plik czyta OpenSSL 3+ bez dostawcy legacy
+  i LibreSSL; import w magazynie Windows, Edge i Firefox jest niesprawdzony. Algorytmy są słabsze od domyślnych, a plik służy tylko do przeniesienia
   tożsamości do magazynu, więc jego ochrona zależy od hasła: wybierz długie hasło i przenieś plik do kosza po imporcie.
 - **Brak HSTS.** Odpowiedzi nie niosą `Strict-Transport-Security`: przeglądarka nie zapamiętuje, że ta nazwa ma być otwierana tylko przez https.
 - **`/events` jest wyłączony**: strona odpytuje co 5 s, bo strumień trzymałby sesję otwartą po usunięciu członka.

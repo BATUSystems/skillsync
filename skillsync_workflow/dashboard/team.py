@@ -51,8 +51,8 @@ CERT_DAYS = 365
 CERT_MAX_DAYS = 825
 CA_PASSWORD_MIN = 12
 P12_PASSWORD_MIN = 8
-# The algorithms of the `.p12` (CORE-2111-P12-LEGACY): 3DES for the key and the certificates and a SHA-1 MAC, which the macOS Keychain, Windows,
-# Chrome, Edge and Firefox import. The OpenSSL 3+ default (PBES2 with AES-256, MAC SHA-256) is refused by the Keychain, and `-legacy` (RC2-40)
+# The algorithms of the `.p12` (CORE-2111-P12-LEGACY): 3DES for the key and the certificates and a SHA-1 MAC, chosen for the macOS Keychain.
+# The OpenSSL 3+ default (PBES2 with AES-256, MAC SHA-256) is refused by the Keychain, and `-legacy` (RC2-40)
 # is unknown to LibreSSL and unreadable by OpenSSL 3+ without the legacy provider. The file only carries the identity to an import; its
 # strength rests on the password (docs/security.md).
 P12_ALGORITHMS = ('-keypbe', 'PBE-SHA1-3DES', '-certpbe', 'PBE-SHA1-3DES', '-macalg', 'sha1')

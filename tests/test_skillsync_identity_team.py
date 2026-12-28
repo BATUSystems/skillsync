@@ -609,6 +609,17 @@ class Export(TeamCase):
         for name, oid in refused.items():
             with self.subTest(name):
                 self.assertNotIn(oid, data)
+        version = openssl('version').stdout.decode('ascii', 'replace')
+        if version.startswith('OpenSSL ') and version.split()[1][:1].isdigit() and int(version.split()[1].split('.')[0]) >= 3:
+            # control: the same check finds PBES2 and SHA-256 in a file of the OpenSSL 3+ default format (LibreSSL has another default)
+            default = self.tmp / 'default.p12'
+            cert = next(path for path in self.member_dir.glob('*.pem') if path.name != team.CA_CERT)
+            openssl('pkcs12', '-export', '-inkey', self.member_dir / team.MEMBER_KEY, '-in', cert, '-out', default,
+                    '-passout', 'env:' + SECRET_VARIABLE, secret=P12_PASSWORD)
+            other = default.read_bytes()
+            self.assertIn(refused['PBES2'], other)
+            self.assertIn(refused['SHA-256'], other)
+            self.assertNotIn(triple_des, other)
 
     @unittest.skipUnless(POSIX, 'POSIX permission bits')
     def test_the_file_is_private(self):
