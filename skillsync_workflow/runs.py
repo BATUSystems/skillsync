@@ -592,6 +592,19 @@ def _register_plan(root, args, data):
     data["plan"] = {"path": path.as_posix(), "registered_at": datetime.now(timezone.utc).isoformat()}
 
 
+def _spec_warnings(root, run_id, data):
+    """At the closing: the spec of every plan of the run that is still `draft` (`spec-not-implemented`) or cannot be read (`spec-unreadable`);
+    a plan registered outside the project has its spec below its own plan repository. Read only, never blocking (CORE-2120-SPEC-DRAFT-DOCTOR)."""
+    from . import plan_text
+    from .testing import test_gate
+    warnings = []
+    for name, text, path in test_gate.plan_files_for_run(root, run_id, data):
+        external = name.startswith("external:")
+        label = name if external else f"docs/plans/{name}"
+        warnings += plan_text.spec_status_findings(Path(path).parent.parent.parent if external else root, label, text, closing=True)
+    return warnings
+
+
 def _external_closure_warnings(root, run_id, data, closure, warnings):
     """With a plan registered outside the project the closing says so instead of `no plan for run`; the file outside is never written."""
     from .testing import test_gate
@@ -691,6 +704,7 @@ def _checkpoint_locked(args):
             warnings += _retro_file_warnings(path, args.run_id)
             from .testing import test_gate   # a test step closed without a run: not blocking, but said at the closing of the run
             warnings += [reason for _plan, reason in test_gate.plan_findings(root, only_run=args.run_id, record=data)]
+            warnings += _spec_warnings(root, args.run_id, data)
         _write(path, data)
     except Exception:
         if written:
