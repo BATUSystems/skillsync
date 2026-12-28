@@ -15,8 +15,16 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-if sys.platform == 'win32':
-    raise unittest.SkipTest('install.sh is a POSIX sh script; native Windows is out of scope (WSL2)')
+
+
+def setUpModule():
+    # Not at import: a SkipTest raised while the module is imported by name
+    # (`python -m unittest <names>`, a narrowed run) aborts the whole run.
+    # A run of this module alone on Windows counts 0 tests (`Ran 0 tests`, skipped=1),
+    # which scripts/check_skips.py rejects as "zero collected tests"; run it with other modules.
+    if sys.platform == 'win32':
+        raise unittest.SkipTest('install.sh is a POSIX sh script; native Windows is out of scope (WSL2)')
+
 
 INSTALL = ROOT / "install.sh"
 REAL_TOOLS = ["sh", "env", "awk", "grep", "mktemp", "rm", "cat", "mkdir", "chmod", "cp", "printf", "dirname"]
@@ -463,6 +471,23 @@ class TestStatic(unittest.TestCase):
                 continue
             before = line.split("sudo")[0]
             self.assertEqual(before.count('"') % 2, 1, f"line {n} may call sudo: {line}")
+
+
+class TestWindowsSkip(unittest.TestCase):
+    """The Windows skip lives in setUpModule, never at import (an import-time SkipTest aborts a run by module names)."""
+
+    def test_importing_on_windows_does_not_skip_and_setupmodule_does(self):
+        import importlib.util
+        from unittest import mock
+        spec = importlib.util.spec_from_file_location("install_sh_on_windows", __file__)
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.object(sys, "platform", "win32"):
+            try:
+                spec.loader.exec_module(module)
+            except unittest.SkipTest as skip:   # left alone, it would turn this test into a skip
+                self.fail(f"the module skips at import time on Windows: {skip}")
+            with self.assertRaises(unittest.SkipTest):
+                module.setUpModule()
 
 
 if __name__ == "__main__":

@@ -4,9 +4,9 @@
     PYTHONPATH=tests python scripts/ci_run_modules.py test_skillsync_a test_skillsync_b        # verbosity 2, the log format of `-v`
     python scripts/ci_run_modules.py --tests-dir tests --durations 30 test_skillsync_a
 
-Why not `python -m unittest <names>`: it imports the names itself, so a module that raises `unittest.SkipTest` at import time (for example
-`tests/test_skillsync_install_sh.py` on native Windows) ends the whole process with a traceback. `discover` turns such a module into one skipped test
-(`unittest.loader.ModuleSkipped.<module>`, the id of the baseline in tests/skip-baseline.json) and any other import failure into a failed test
+Why not `python -m unittest <names>`: it imports the names itself, so a module that raises `unittest.SkipTest` at import time (the modules
+of this repository skip in `setUpModule`, which does not have this problem) ends the whole process with a traceback. `discover` turns such a module into
+one skipped test (`unittest.loader.ModuleSkipped.<module>`, the same id in both logs) and any other import failure into a failed test
 (`unittest.loader._FailedTest.<module>`); this runner makes the same two substitutions with the loader's own helpers, so the log, the skip check and the
 exit code are the same as in a discover run of the same modules.
 `sys.path` as in `python -m unittest discover -s tests` run from the repository root: `--tests-dir` first, then its parent directory (the root, once, not

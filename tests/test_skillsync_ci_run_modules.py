@@ -72,7 +72,7 @@ class RunnerTests(unittest.TestCase):
         self.assertGreaterEqual(len(result_lines(runner)), 8)       # the ok and skipped tests, the three substitutes and the summary
 
     def test_check_skips_reads_the_log_like_the_one_of_discover(self):
-        # the id of a module-level skip is the one of the baseline (`unittest.loader.ModuleSkipped.<module>`) in both logs
+        # the id of a module-level skip is the same in both logs (`unittest.loader.ModuleSkipped.<module>`)
         _, runner = self.run_command(str(RUNNER), '--tests-dir', self.directory, 'test_skillsync_modskip')
         sys.path.insert(0, str(ROOT / 'scripts'))
         try:

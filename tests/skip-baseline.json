@@ -2954,7 +2954,7 @@
     "category": "no-os-symlinks"
    },
    {
-    "id": "unittest.loader.ModuleSkipped.test_skillsync_install_sh",
+    "id": "setUpModule:test_skillsync_install_sh",
     "category": "posix-only"
    },
    {
