@@ -51,6 +51,11 @@ CERT_DAYS = 365
 CERT_MAX_DAYS = 825
 CA_PASSWORD_MIN = 12
 P12_PASSWORD_MIN = 8
+# The algorithms of the `.p12` (CORE-2111-P12-LEGACY): 3DES for the key and the certificates and a SHA-1 MAC, chosen for the macOS Keychain.
+# The OpenSSL 3+ default (PBES2 with AES-256, MAC SHA-256) is refused by the Keychain, and `-legacy` (RC2-40)
+# is unknown to LibreSSL and unreadable by OpenSSL 3+ without the legacy provider. The file only carries the identity to an import; its
+# strength rests on the password (docs/security.md).
+P12_ALGORITHMS = ('-keypbe', 'PBE-SHA1-3DES', '-certpbe', 'PBE-SHA1-3DES', '-macalg', 'sha1')
 NAME_MAX = 64
 MAX_CSR_BYTES = 16 * 1024
 MAX_PEM_BYTES = 64 * 1024
@@ -616,7 +621,7 @@ def export_report(cert=None, out=None, directory=None, ca_cert=None, stdin=None,
         password = _new_password(getpass or getpass_module.getpass, identity._text_language(), 'identity.team.prompt.p12Password',
                                  'identity.team.prompt.p12PasswordAgain', P12_PASSWORD_MIN)
         bundle = _ok(['pkcs12', '-export', '-inkey', os.fspath(key_path), '-in', os.fspath(cert_path), '-certfile', os.fspath(ca_path),
-                      '-passout', 'env:' + SECRET_VARIABLE], 'building the .p12 file', secret=password)
+                      *P12_ALGORITHMS, '-passout', 'env:' + SECRET_VARIABLE], 'building the .p12 file', secret=password)
         _create_file(target, bundle, 'the file %s already exists; it is never overwritten' % target.as_posix())
         return {'schema': SCHEMA, 'status': 'PASS', 'action': 'export', 'file': target.as_posix(), 'directory': folder.as_posix(),
                 'fingerprint': certificate_fingerprint(certificate)}

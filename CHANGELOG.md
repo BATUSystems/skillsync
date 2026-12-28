@@ -16,6 +16,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+### Fixed
+
+- **The `.p12` made by `identity export` uses a format chosen for the macOS Keychain (CORE-2111-P12-LEGACY).** The key and the certificates are encrypted with
+  `pbeWithSHA1And3-KeyTripleDES-CBC` and the file has a SHA-1 MAC (explicit `-keypbe`, `-certpbe` and `-macalg` of `openssl pkcs12`), instead of the
+  OpenSSL 3+ default (PBES2 with AES-256, MAC SHA-256) that the Keychain refused with "MAC verification failed". The file is read by OpenSSL 3+
+  without the legacy provider and by LibreSSL; these algorithms are weaker, so the protection of the file rests on its password. Export the file
+  again to replace a `.p12` made by 2.11.0; the repacking workaround is no longer needed.
+
 ## [2.11.0] - 2026-12-28
 
 ### Breaking
