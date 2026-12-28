@@ -313,7 +313,7 @@ class PlanRows(unittest.TestCase):
         from skillsync_workflow.dashboard import core
         self.assertIn('directoryLine', core.PLAN_ROW_INTERNAL)
         self.assertIn('branchLine', core.PLAN_ROW_INTERNAL)
-        self.assertIn('steps', core.PLAN_ROW_INTERNAL)   # public only with the contract of `/api/plans` (K4)
+        self.assertNotIn('steps', core.PLAN_ROW_INTERNAL)   # public since K4: `plans[].steps`
 
 
 if __name__ == '__main__':

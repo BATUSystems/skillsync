@@ -305,6 +305,10 @@
       "run": "2026-01-10-demo-feature",
       "spec": "docs/specs/2026-01-10-demo-feature.md",
       "status": "in_progress",
+      "steps": {
+        "done": 2,
+        "total": 5
+      },
       "title": "Plan: demo feature"
     }
   ],

@@ -76,7 +76,7 @@ REF_NAME_RE = re.compile(r'^(?!-)[\w.][\w./-]{0,120}$')
 PLAN_PR_RE = re.compile(r'^PR:\s*#(?P<num>\d+)\s*\(link:\s*(?P<url>https://[^\s)]+)\)\s*$', re.MULTILINE)
 APPROVE_KINDS = {'spec': 'GO plan', 'plan': 'GO implement', 'cp': 'CP', 'ready': 'READY'}
 
-PLAN_ROW_INTERNAL = ('mtime', 'complete', 'runAlive', 'activity', 'milestoneLine', 'directoryLine', 'branchLine', 'steps')  # used to choose a plan (`milestoneLine` for the milestone checks, `directoryLine`/`branchLine` for the link plan -> worktree, `steps` for `/api/plans` until the contract publishes it), not part of the contract
+PLAN_ROW_INTERNAL = ('mtime', 'complete', 'runAlive', 'activity', 'milestoneLine', 'directoryLine', 'branchLine')  # used to choose a plan (`milestoneLine` for the milestone checks, `directoryLine`/`branchLine` for the link plan -> worktree), not part of the contract
 SPEC_DONE = {'approved', 'implemented', 'done', 'accepted'}
 PLAN_APPROVED = {'approved', 'in_progress', 'done', 'implemented'}
 

@@ -64,7 +64,7 @@ WORKTREE_KINDS = {'main', 'worktree'}
 PLAN = ({'path': str, 'title': str, 'status': STR_OR_NONE, 'statusText': STR_OR_NONE, 'date': STR_OR_NONE, 'mtime': str,
          'fileSha': STR_OR_NONE, 'pr': (dict, type(None))}, {})
 PLAN_ROW = ({'path': str, 'title': str, 'status': STR_OR_NONE, 'spec': STR_OR_NONE, 'run': STR_OR_NONE},
-            {'milestone': str, 'card': str, 'release': str})
+            {'milestone': str, 'card': str, 'release': str, 'steps': dict, 'worktree': dict, 'copies': int})
 ACT = ({'key': str, 'roman': str, 'name': str, 'state': str, 'status': STR_OR_NONE, 'detail': STR_OR_NONE,
         'stages': list}, {'warning': STR_OR_NONE, 'percent': int, 'linkWarning': STR_OR_NONE})
 STAGE = ({'label': str, 'done': bool, 'tip': str, 'key': STR_OR_NONE}, {'state': str, 'since': str})

@@ -273,6 +273,10 @@
       "run": "2026-01-11-timing-demo",
       "spec": null,
       "status": "in_progress",
+      "steps": {
+        "done": 2,
+        "total": 4
+      },
       "title": "Plan: timing demo"
     }
   ],
