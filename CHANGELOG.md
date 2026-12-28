@@ -38,9 +38,13 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   node was no longer found, so its rest stayed in the open. An occurrence that spans parts of one block is now found in the joined text of the
   block (read without hidden characters, as `redact` reads a text) and masked first; that block is then shown as its masked text without the
   markup and the tag before it loses its id, as for a secret that formatting splits, so no id or link of the block spells the secret. A block
-  tag still ends the joined text, as it ends a line of what the reader sees. Known limit on the status page routes that render Markdown
-  (`GET /api/doc`, step results): their source is masked before it is rendered, so when a shorter secret stands whole in the source and a
-  longer one that holds it is split by Markdown markup, the shorter one is masked in the source and the rest of the longer one stays visible.
+  tag still ends the joined text, as it ends a line of what the reader sees.
+- **Secret mask of Markdown sources on the status page: an environment secret split by inline marks is masked (CORE-2111-PEM).** The
+  documents that the status page renders (`GET /api/doc`, plans, specs, checkpoints, step results) are masked in their source before parsing.
+  A secret that Markdown marks split (`` `short`rest ``, `**`, `_`, `~~`) was not found there, and a shorter secret that stood whole in one
+  element was masked alone, so the rest of a longer one stayed visible in the text and in the id of a heading. The source is now also searched
+  without the marks `` ` * _ ~ `` and the hidden characters, and each place found is masked in the source together with the marks inside it.
+  Not covered: a secret split by link syntax (`[...](...)`).
 - **Milestone tracker: a credential no longer uncovers the rest of another one or of an environment secret (CORE-2111-PEM).** The tracker
   cleaner (`milestone_tracker._clean`, states and errors of GitHub, Jira and Azure) replaced the credentials of the drivers one after another, the
   longest first, before `redact`: two credentials that overlapped in the text, or a credential that was a part of an environment secret, left the
