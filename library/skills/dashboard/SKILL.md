@@ -93,16 +93,16 @@ Jedna strona (jeden serwer projektu) obsługuje katalogi robocze projektu git: g
   `invalid_project`, `worktree_rejected`, `worktree_excluded`, `marker_unsafe` (`.skillsync` albo znacznik jest dowiązaniem), `marker_failed`.
   Dołącza `feature` przy założeniu worktree, starcie i wznowieniu planu w nim, a karta
   `dispatch` po `ASSIGN`; odłącza po oddaniu na bazę (`direct`), po `READY` albo zamknięciu PR-a (`pr`) i przy porzuceniu planu, nie przy samym `done`
-  ani przy `CP` w `pr`. Nieudane dołączenie to ostrzeżenie.
+  ani przy `CP` w `pr`. Nieudane dołączenie to ostrzeżenie, nie zatrzymanie.
 - **Widoczność zakładek.** Dołączona zakładka nie zależy od śladu pracy. Dołączone zakładki nieaktywne dłużej niż 7 dni (`dashboard.worktrees.inactive_days`)
   i ponad limit 16 widocznych są pod „pokaż wszystkie” (powody `inactive`, `limit`); niedołączone worktree są tam z powodem `unattached`, bez ścieżki.
   Aktywnością dołączonego worktree jest też czas znacznika: powtórzone `attach` odświeża tylko ten czas i przywraca zakładkę `inactive`.
   Wykluczenie wygrywa z dołączeniem. Kolejność: ostatnia aktywność, główny katalog pierwszy; oczekująca zgoda jest oznaczona.
-  `dashboard.worktrees.mode: auto` w manifeście głównego katalogu daje zakładkę worktree ze śladem pracy skillsync (wpis w `.skillsync/runs/` albo plan lub spec różny od głównego katalogu; bez śladu powód `trace`), a znacznik nie ma znaczenia. Rdzeń 2.2.x i starszy
+  `dashboard.worktrees.mode: auto` w manifeście głównego katalogu przywraca wybór z 2.2.x i starszych (zakładkę dostaje worktree ze śladem pracy skillsync: wpis w `.skillsync/runs/` albo plan lub spec różny od głównego katalogu; bez śladu powód `trace`), a znacznik nie ma znaczenia. Rdzeń 2.2.x i starszy
   kończy przy kluczu `mode` `serve` jako `BLOCKED`: dodaj go, gdy wszystkie maszyny mają 2.3.0.
 - **Pasek zakładek** (serwer bez `/api/plans` albo jedna widoczna zakładka): rysowany, gdy są worktree pod „pokaż wszystkie” albo zakładka zniknęła („usunięty albo odłączony”; ukryta: worktree istnieje, `skillsync dashboard attach KATALOG`).
 - **Zgody.** Zgoda jest zawsze dla worktree i sha swojej zakładki (pole `tab` żądania); inne zakładki jej nie widzą. Jedna sesja `approver` działa na wszystkich zakładkach.
-  Worktree bez zakładki nie przyjmuje zgód ze strony, dopóki go nie dołączysz.
+  Uwaga: worktree bez zakładki nie przyjmuje zgód ze strony, dopóki go nie dołączysz.
 - **Serwer osobny (standalone).** Gdy serwer projektu działa, a podano którąkolwiek flagę ustawień serwera (porty, nasłuch, hosty, proxy i adresy, `--allow-*`, `--local-only`, `--secure-cookies`, `--single-origin`, `--session-url`, `--poll`, `--verbose`),
   startuje osobny serwer z jedną zakładką, do którego inne katalogi się nie dopisują i który `dashboard url` bez `--port` wskazuje tylko wtedy, gdy serwera projektu nie ma
   (`dashboard url --port N`). Gdy żaden serwer projektu nie działa, te flagi startują serwer projektu. Standalone jest zawsze przy `--standalone`, `--no-approvals`, `--layer`

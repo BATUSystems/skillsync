@@ -93,16 +93,16 @@ One page (one project server) serves the working directories of a git project: t
   `invalid_project`, `worktree_rejected`, `worktree_excluded`, `marker_unsafe` (`.skillsync` or the marker is a link), `marker_failed`.
   `feature` attaches when it creates a worktree and when a plan starts or resumes in it, and a
   `dispatch` card after `ASSIGN`; it detaches after handing over to the base (`direct`), after `READY` or after the PR is closed (`pr`) and when the plan is abandoned, not at `done` alone
-  nor at `CP` in `pr`. A failed attach is a warning.
+  nor at `CP` in `pr`. A failed attach is a warning, not a stop.
 - **Tab visibility.** An attached tab does not depend on a trace of work. Attached tabs inactive for longer than 7 days (`dashboard.worktrees.inactive_days`)
   and over the limit of 16 visible ones sit under "show all" (reasons `inactive`, `limit`); worktrees that are not attached are there with the reason `unattached`, without a path.
   The activity of an attached worktree includes the time of the marker: a repeated `attach` refreshes only that time and brings back an `inactive` tab.
   Exclusion wins over attaching. Order: last activity, the main checkout first; a pending consent is marked.
-  `dashboard.worktrees.mode: auto` in the manifest of the main checkout gives a tab to a worktree with a trace of skillsync work (an entry in `.skillsync/runs/`, or a plan or spec that differs from the main checkout; without a trace the reason `trace`), and the marker has no meaning. A core 2.2.x or older
+  `dashboard.worktrees.mode: auto` in the manifest of the main checkout restores the choice of 2.2.x and older (a worktree with a trace of skillsync work gets a tab: an entry in `.skillsync/runs/` or a plan or spec that differs from the main checkout; no trace: reason `trace`), and the marker has no meaning. A core 2.2.x or older
   ends `serve` as `BLOCKED` at the `mode` key: add it when all machines have 2.3.0.
 - **Tab bar** (a server without `/api/plans` or one visible tab): drawn when there are worktrees under "show all" or a tab disappeared ("removed or detached"; hidden: `skillsync dashboard attach DIR`).
 - **Consents.** A consent is always for the worktree and sha of its own tab (the `tab` field of the request); other tabs do not see it. One `approver` session works on all tabs.
-  A worktree without a tab accepts no consents from the page until you attach it.
+  Note: a worktree without a tab accepts no consents from the page until you attach it.
 - **Standalone server.** When a project server is running and any server-settings flag is given (ports, bind, hosts, proxy and addresses, `--allow-*`, `--local-only`, `--secure-cookies`, `--single-origin`, `--session-url`, `--poll`, `--verbose`),
   a separate server with one tab starts, which other directories do not join and which `dashboard url` without `--port` picks only when no project server runs
   (`dashboard url --port N`). When no project server is running, these flags start the project server. A standalone server is always started by `--standalone`, `--no-approvals`,
