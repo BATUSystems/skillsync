@@ -228,16 +228,18 @@ def plan_files_for_run(root, run_id, record=None):
 
 def registered_plans(root):
     """`[(label, absolute path, text)]` of the readable plans registered outside the project (`checkpoint --plan`; label `external:<file>`),
-    one per file and none that is a file of `docs/plans` of the project (that one is read as a plan of the project)."""
+    none that is a file of `docs/plans` of the project (that one is read as a plan of the project). A file names one run in its `Przebieg:` line and
+    `external_plan_of_run` keeps it only for that run, so two runs never give the same file."""
     directory = Path(root) / 'docs' / 'plans'
-    own = sorted(directory.glob('*.md')) if not directory.is_symlink() and directory.is_dir() else []
+    # A link in `docs/plans` is not read as a plan of the project (`quality.plan_closure_findings` passes it by), so it does not hide the plan it points to.
+    own = [path for path in sorted(directory.glob('*.md')) if not path.is_symlink()] if not directory.is_symlink() and directory.is_dir() else []
     found = []
     for run in _registered_runs(root):
         external = external_plan_of_run(root, run)
         if external is None:
             continue
         path, text = external
-        if any(_same_file(path, other) for other in own) or any(_same_file(path, other) for _label, other, _text in found):
+        if any(_same_file(path, other) for other in own):
             continue
         found.append((f'external:{path.name}', path, text))
     return found

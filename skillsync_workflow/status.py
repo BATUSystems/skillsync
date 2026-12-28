@@ -23,6 +23,7 @@ from . import boundary, oserrors
 from . import i18n
 from . import plan_format
 from .plan_text import STATUS_TEXT_MAX, _STATUS, _STATUS_WINDOW_READ, _status_fields, status_word  # noqa: F401 (moved in M3; the readers of this module use these names)
+from .plan_text import SPEC_FULL, SPEC_LINE, SPEC_STATUSES  # noqa: F401 (moved in CORE-2120-SPEC-DRAFT-DOCTOR; the readers of this module use these names)
 from . import protocol_tokens as tokens
 from . import plan_closure
 from .layers import add_layer_argument
@@ -32,7 +33,6 @@ from .pathfmt import posix
 SCHEMA = 1
 PLAN_STATUSES = ('draft', 'approved', 'in_progress', 'done', 'archived')
 CLOSED_PLAN_STATUSES = ('done', 'archived')   # `status --open-plan` passes these by; `CLOSED` of the session start hook holds the same plan words
-SPEC_STATUSES = ('draft', 'approved', 'implemented', 'superseded')
 MAX_PLANS = 200
 MAX_DOCS = 200
 MAX_PLAN_BYTES = 512 * 1024
@@ -48,8 +48,6 @@ SUMMARY_MAX_LINES = 40
 SUMMARY_MAX_CHARS = 4000
 _PR = re.compile(r'^PR:\s*#(\d+)\s*\(link:\s*(\S+?)\)\s*$', re.MULTILINE)
 _TICKET = re.compile(r'^Ticket:\s*([A-Z][A-Z0-9_]+-\d+)\s*\(link:\s*(\S+?)\)\s*$', re.MULTILINE)
-SPEC_LINE = re.compile(r'^Spec:(.*)$', re.MULTILINE)
-SPEC_FULL = re.compile(r'^Spec:[ \t]*`?([^\s`]*)`?[ \t\r]*$')
 _SPEC_PLAN_LINE = re.compile(r'^Plan:.*$', re.MULTILINE)
 _SPEC_PLAN_FULL = re.compile(r'^Plan:[ \t]*`?([^\s`]*)`?[ \t\r]*$')
 

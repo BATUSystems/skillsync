@@ -103,13 +103,36 @@ class Check(unittest.TestCase):
                  'outside docs/specs': 'docs/other/x.md',
                  'not markdown': 'docs/specs/x.txt',
                  'backslash': 'docs\\specs\\x.md',
-                 'two words': 'docs/specs/x.md extra'}
+                 'two words': 'docs/specs/x.md extra',
+                 'drive colon': 'docs/specs/C:x.md',
+                 'readme': 'docs/specs/README.md'}
+        for written in ('x.txt', 'x.md', 'README.md'):   # files that would be read if the path were not rejected (a name with a colon cannot be made portably)
+            child(self.repo / 'docs' / 'specs', written).write_text(spec('draft'), encoding='utf-8')
         for name, value in cases.items():
             with self.subTest(name):
                 found = self.check(plan('done', spec=value))
                 self.assertEqual(len(found), 1, found)
+                self.assertIn('is not one docs/specs/<file>.md path', found[0])
                 self.assertIn('spec-unreadable', found[0])
+                self.assertNotIn(value, found[0])
                 self.assertNotIn('outside.md', found[0])
+
+    def test_a_spec_over_the_byte_limit_is_not_read(self):
+        """K4: the read stops at `SPEC_MAX_BYTES`; a larger spec says spec-unreadable, not a status."""
+        path = self.put_spec('draft')
+        with path.open('a', encoding='utf-8') as handle:
+            handle.write('x' * (plan_text.SPEC_MAX_BYTES + 1))
+        found = self.check(plan('done'))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('larger than', found[0])
+        self.assertIn('spec-unreadable', found[0])
+
+    def test_one_definition_of_the_spec_status_words(self):
+        """The words of `doctor` are the words of `status` (one definition, in `plan_text`)."""
+        from skillsync_workflow import status
+        self.assertIs(status.SPEC_STATUSES, plan_text.SPEC_STATUSES)
+        self.assertIs(status.SPEC_LINE, plan_text.SPEC_LINE)
+        self.assertIs(status.SPEC_FULL, plan_text.SPEC_FULL)
 
     def test_a_missing_or_statusless_spec_says_spec_unreadable(self):
         """Q3."""
@@ -216,6 +239,53 @@ class Doctor(WorkflowFixture):
         self.report('checkpoint', '--run-id', 'R1', '--step', 'S1', '--status', 'PASS', '--next', 'n', '--evidence', 'proof.txt',
                     '--plan', str(external))
         external.write_text(plan('done'), encoding='utf-8')
+        found = self.spec_findings(quality.plan_closure_findings(self.root))
+        self.assertEqual([label for label, _ in found], [f'external:{PLAN_NAME}'], found)
+
+
+    def register(self, external, run):
+        self.report('checkpoint', '--run-id', run, '--step', 'S1', '--status', 'PASS', '--next', 'n', '--evidence', 'proof.txt',
+                    '--plan', str(external))
+
+    def test_a_plan_of_the_project_registered_with_plan_warns_once(self):
+        """A run that registers a file of `docs/plans` of the project: that plan is read once, as a plan of the project."""
+        own = self.write(f'docs/plans/{PLAN_NAME}', plan('in_progress'))
+        self.write(SPEC_NAME, spec('draft'))
+        self.register(own, 'R1')
+        own.write_text(plan('done'), encoding='utf-8')
+        found = self.spec_findings(quality.plan_closure_findings(self.root))
+        self.assertEqual([label for label, _ in found], [f'docs/plans/{PLAN_NAME}'], found)
+
+    def test_one_external_plan_registered_by_two_runs_warns_once(self):
+        """The plan names one run in its `Przebieg:` line, so only that run keeps it (`external_plan_of_run`): one warning, not two."""
+        ops = self.base / 'ops'
+        external = ops / 'docs' / 'plans' / PLAN_NAME
+        external.parent.mkdir(parents=True)
+        (ops / 'docs' / 'specs').mkdir(parents=True)
+        descend(ops, SPEC_NAME).write_text(spec('draft'), encoding='utf-8')
+        for run in ('R1', 'R2'):
+            external.write_text(plan('in_progress', run=run), encoding='utf-8')
+            self.register(external, run)
+        external.write_text(plan('done', run='R2'), encoding='utf-8')
+        found = self.spec_findings(quality.plan_closure_findings(self.root))
+        self.assertEqual([label for label, _ in found], [f'external:{PLAN_NAME}'], found)
+
+    def test_a_link_in_docs_plans_does_not_hide_the_registered_plan(self):
+        """A symlink in `docs/plans` to the registered plan is not read as a plan of the project, so the registered one is still checked."""
+        ops = self.base / 'ops'
+        external = ops / 'docs' / 'plans' / PLAN_NAME
+        external.parent.mkdir(parents=True)
+        external.write_text(plan('in_progress'), encoding='utf-8')
+        (ops / 'docs' / 'specs').mkdir(parents=True)
+        descend(ops, SPEC_NAME).write_text(spec('draft'), encoding='utf-8')
+        self.register(external, 'R1')
+        external.write_text(plan('done'), encoding='utf-8')
+        link = self.root / 'docs' / 'plans' / PLAN_NAME
+        link.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            link.symlink_to(external)
+        except (OSError, NotImplementedError):
+            self.skipTest('symlinks unavailable')
         found = self.spec_findings(quality.plan_closure_findings(self.root))
         self.assertEqual([label for label, _ in found], [f'external:{PLAN_NAME}'], found)
 

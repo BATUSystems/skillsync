@@ -473,9 +473,10 @@ def review_rounds(names, kind):
 
 
 # CORE-2120-SPEC-DRAFT-DOCTOR: the status of the spec a plan binds with its `Spec:` line (`doctor`, `checkpoint --final`). Read only.
-_SPEC_LINE = re.compile(r'^Spec:(.*)$', re.MULTILINE)
-_SPEC_VALUE = re.compile(r'^[ \t]*`?([^\s`]*)`?[ \t\r]*$')
-SPEC_STATUS_WORDS = ('draft', 'approved', 'implemented', 'superseded')   # the same words as `status.SPEC_STATUSES`
+# The `Spec:` line readers and the spec status words live here; `status` imports them (one definition for `doctor`, `status` and `quality`).
+SPEC_LINE = re.compile(r'^Spec:(.*)$', re.MULTILINE)
+SPEC_FULL = re.compile(r'^Spec:[ \t]*`?([^\s`]*)`?[ \t\r]*$')
+SPEC_STATUSES = ('draft', 'approved', 'implemented', 'superseded')
 _SPEC_CLOSED = ('implemented', 'superseded')
 _SPEC_PAST_GO = ('approved', 'implemented', 'superseded')
 SPEC_MAX_BYTES = 512 * 1024
@@ -498,7 +499,7 @@ def spec_status_findings(plan_root, label, text, closing=False):
     that is not one `docs/specs/<file>.md` path or a spec that cannot be read or has no known status. A plan without a `Spec:` line gives nothing.
     `plan_root` is the directory above `docs/plans` of the plan (the project, or the plan repository of a plan registered outside it): the spec is
     read below it through `doctext.read_inside` (no link on the way, a byte limit); a rejected path is never read and never echoed."""
-    lines = _SPEC_LINE.findall(tokens.plan_header(text))
+    lines = SPEC_LINE.findall(tokens.plan_header(text))
     if not lines:
         return []
     match = _STATUS.search(text[:4000])
@@ -506,7 +507,7 @@ def spec_status_findings(plan_root, label, text, closing=False):
         return []
     if len(lines) > 1:
         return [f'Plan {label} has more than one `Spec:` line, so its spec status is not checked (spec-unreadable)']
-    value = _SPEC_VALUE.match(lines[0])
+    value = SPEC_FULL.match('Spec:' + lines[0])
     name = value.group(1) if value else ''
     if not _spec_path_ok(name):
         return [f'Plan {label}: the `Spec:` line is not one docs/specs/<file>.md path, so its spec status is not checked (spec-unreadable)']
@@ -516,8 +517,8 @@ def spec_status_findings(plan_root, label, text, closing=False):
         return [f'Plan {label}: spec {name} cannot be read (missing, not a regular file or a link on the way) (spec-unreadable)']
     if len(data) > SPEC_MAX_BYTES:
         return [f'Plan {label}: spec {name} is larger than {SPEC_MAX_BYTES} bytes, so its status is not checked (spec-unreadable)']
-    word, _text = _status_fields(data.decode('utf-8', 'replace').replace('\r\n', '\n'), SPEC_STATUS_WORDS)
-    if word not in SPEC_STATUS_WORDS:
+    word, _text = _status_fields(data.decode('utf-8', 'replace').replace('\r\n', '\n'), SPEC_STATUSES)
+    if word not in SPEC_STATUSES:
         return [f'Plan {label}: spec {name} has no status line with a known spec status (spec-unreadable)']
     if closing:
         if word in _SPEC_PAST_GO:

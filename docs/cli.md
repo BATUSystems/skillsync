@@ -527,9 +527,9 @@ Bramka kroków `[T]` czyta plan przebiegu z `<projekt>/docs/plans`. Gdy tego prz
 `doctor` i `checkpoint --final` sprawdzają spec z linii `Spec:` nagłówka planu (plany z `docs/plans` i plan zarejestrowany przez `--plan`). Tylko ostrzeżenia: bez zapisu do specu i planu,
 bez zmiany kodu wyjścia i rekordu `final`. Plan bez linii `Spec:` nie dostaje żadnego.
 
-- `doctor`, plan `done`, spec ze statusem innym niż `implemented` i `superseded`: ostrzeżenie `Plan <plik> is done but its spec <ścieżka> is still <status> (spec-not-implemented); set `Status: implemented` in the spec`.
-- `checkpoint --final` (plan zwykle jeszcze `in_progress`), spec wciąż `draft`: w `warnings` `Plan <plik>: spec <ścieżka> is still draft (spec-not-implemented); GO plan sets `Status: approved` in the spec, closing the plan sets `Status: implemented``.
-- Spec nieczytelny albo bez znanego statusu, kilka linii `Spec:` albo wartość inna niż jedna ścieżka `docs/specs/<plik>.md` (bezwzględna, z `..`, z `\`, spoza `docs/specs`): ostrzeżenie `spec-unreadable`; odrzuconej wartości komunikat nie powtarza.
+- `doctor`, plan `done`, spec ze statusem innym niż `implemented` i `superseded`: ostrzeżenie ``Plan <plik> is done but its spec <ścieżka> is still <status> (spec-not-implemented); set `Status: implemented` in the spec``.
+- `checkpoint --final` (plan zwykle jeszcze `in_progress`), spec wciąż `draft`: w `warnings` ``Plan <plik>: spec <ścieżka> is still draft (spec-not-implemented); GO plan sets `Status: approved` in the spec, closing the plan sets `Status: implemented` ``.
+- Spec nieczytelny albo bez znanego statusu, kilka linii `Spec:` albo wartość inna niż jedna ścieżka `docs/specs/<plik>.md` (bezwzględna, z `..`, z `\` albo `:`, spoza `docs/specs`, `README.md`): ostrzeżenie `spec-unreadable`; odrzuconej wartości komunikat nie powtarza.
 - Spec czyta się względem korzenia repozytorium planu (katalog nad jego `docs/plans`; dla planu zarejestrowanego to repozytorium ops, nie projekt), bez dowiązań po drodze (plik i katalogi, na Windows też junction) i do 512 KiB.
 
 #### `checkpoint --note`
