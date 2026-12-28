@@ -12,7 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - `skills/workflow/references/test-run.md` (PL and EN): a shared full run for several runs (for example a release candidate in a separate run on the same
   machine) is not attached with `--import` and does not bypass the `[T]` gate: the package step keeps its own `test-run`, and the plan “Result” references
-  the shared run (run id, steps and record sha).
+  the shared run (run id, steps and the commit sha the runs were made on).
 
 ## [2.11.0] - 2026-12-28
 
