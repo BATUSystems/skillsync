@@ -183,8 +183,10 @@ PRIVATE_KEY_WINDOW = 65536   # a private key block is masked up to its END line,
 
 def mask_private_key_blocks(text, mask='[REDACTED]'):
     """`text` with every block `-----BEGIN ... PRIVATE KEY...-----` up to the closing `-----END ...-----` masked as a whole. A block without an END
-    line within `PRIVATE_KEY_WINDOW` characters of its header is masked up to that limit (or to the end of the text). Linear: one pass over the
-    headers, one `find` per header, and a header inside a masked block is skipped."""
+    line within `PRIVATE_KEY_WINDOW` characters of its header is masked up to that limit (or to the end of the text). A block ends at the latest
+    where the next `-----BEGIN` starts: a block cut off before its END line (or before the dashes that close it) must not swallow the header of the
+    next block, which is masked from its own header (CORE-2111-PEM). Linear: one pass over the headers, a fixed number of `find` per header, and a
+    header inside a masked block is skipped."""
     if '-----BEGIN' not in text:
         return text
     pieces, done = [], 0
@@ -192,6 +194,9 @@ def mask_private_key_blocks(text, mask='[REDACTED]'):
         if found.start() < done or 'PRIVATE KEY' not in found.group(1):
             continue
         limit = min(len(text), found.start() + PRIVATE_KEY_WINDOW)
+        following = text.find('-----BEGIN', found.end(), limit)
+        if following >= 0:
+            limit = following
         end_line = text.find('-----END', found.end(), limit)
         end = limit
         if end_line >= 0:
