@@ -42,8 +42,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Milestone tracker: a credential no longer uncovers the rest of another one or of an environment secret (CORE-2111-PEM).** The tracker
   cleaner (`milestone_tracker._clean`, states and errors of GitHub, Jira and Azure) replaced the credentials of the drivers one after another, the
   longest first, before `redact`: two credentials that overlapped in the text, or a credential that was a part of an environment secret, left the
-  rest of the other one in the open. The credentials and the environment secrets are now masked together, every occurrence found first and
-  overlapping ones joined into one `[REDACTED]`.
+  rest of the other one in the open. The credentials and the environment secrets are now masked in one pass of `redact` with both lists
+  together: every occurrence found first, overlapping ones joined into one `[REDACTED]`, a text with hidden characters read without them.
 
 ## [2.11.0] - 2026-12-28
 

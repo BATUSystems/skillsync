@@ -55,6 +55,13 @@ class TrackerOrderOfSecrets(unittest.TestCase):
         result = self.cleaned(f'error {OUTER} end', {'GH_TOKEN': INNER, 'ORDER_0_TOKEN': OUTER}, [OUTER])
         self.assertEqual(result, 'error [REDACTED] end')
 
+    def test_a_hidden_character_inside_the_longer_secret(self):
+        """Review r1 M1: U+FE0F (not dropped by the cleaning of controls) inside the environment secret; the shorter credential in front of
+        it must not be masked on its own first and leave the tail."""
+        head = OUTER[:9]                               # a credential: the first 9 characters of the environment secret
+        result = self.cleaned(f'error {head}\ufe0f{OUTER[9:]} end', {'GH_TOKEN': head, 'ORDER_0_TOKEN': OUTER}, [OUTER])
+        self.assertEqual(result, 'error [REDACTED] end')
+
     def test_credentials_apart_are_masked_as_before(self):
         """Control: credentials that neither overlap nor touch each give a mask of their own."""
         result = self.cleaned(f'a {FIRST} b {SECOND} c', {'GH_TOKEN': FIRST, 'JIRA_TOKEN': SECOND}, [FIRST, SECOND])
