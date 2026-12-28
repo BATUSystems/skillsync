@@ -191,6 +191,75 @@ class PrivateKeyBlock(unittest.TestCase):
         self.assertEqual(redact(text), text)
 
 
+
+class PrivateKeyBlockBoundaries(unittest.TestCase):
+    """CORE-2111-PEM: a block that is cut off (an END line without its dashes, no END line at all) ends at the latest where the next header starts,
+    so the next block is masked from its own header and none of its body is left in the open (T1-T10 of the spec)."""
+    BODIES = ('MIIE' + 'owIBAAKCAQEA' + 'q' * 40, 'MIIC' + 'eAIBADANBgkq' + 'z' * 40, 'MIIB' + 'VQIBADANBgkq' + 'w' * 40)
+    EC_BEGIN = '-----BEGIN ' + 'EC PRIVATE ' + 'KEY-----'
+    EC_END = '-----END ' + 'EC PRIVATE ' + 'KEY-----'
+    CUT_END = PEM_END[:-5]   # the END line without its closing dashes
+
+    def assert_hidden(self, text, expected=None):
+        for name, mask in (('redact', redact), ('mask_token_shapes', secret_words.mask_token_shapes)):
+            with self.subTest(function=name):
+                out = mask(text)
+                for body in self.BODIES:
+                    for start in range(0, len(body) - 8, 8):   # no piece of a body, not only the whole of it
+                        self.assertNotIn(body[start:start + 8], out)
+                if expected is not None:
+                    self.assertEqual(out, expected)
+
+    def test_t1_a_cut_end_line_then_the_next_block(self):
+        a, b, _ = self.BODIES
+        self.assert_hidden(f'{PEM_BEGIN}\n{a}\n{self.CUT_END}\n{PEM_BEGIN}\n{b}\n{PEM_END}\n', f'{MASK}{MASK}\n')
+
+    def test_t2_a_cut_end_line_text_then_a_block_of_another_type(self):
+        a, b, _ = self.BODIES
+        self.assert_hidden(f'{PEM_BEGIN}\n{a}\n{self.CUT_END}\ntext\n{self.EC_BEGIN}\n{b}\n{self.EC_END}\nafter', f'{MASK}{MASK}\nafter')
+
+    def test_t3_three_blocks_the_middle_one_cut(self):
+        a, b, c = self.BODIES
+        self.assert_hidden(f'{PEM_BEGIN}\n{a}\n{PEM_END}\n{self.EC_BEGIN}\n{b}\n{self.EC_END[:-5]}\n{PEM_BEGIN}\n{c}\n{PEM_END}', f'{MASK}\n{MASK}{MASK}')
+
+    def test_t4_an_end_line_with_four_dashes_then_the_next_block(self):
+        a, b, _ = self.BODIES
+        self.assert_hidden(f'{PEM_BEGIN}\n{a}\n{PEM_END[:-1]}\n{PEM_BEGIN}\n{b}\n{PEM_END}', f'{MASK}{MASK}')
+
+    def test_t5_no_end_line_and_the_next_block_across_the_limit(self):
+        a, b, _ = self.BODIES
+        first = f'{PEM_BEGIN}\n{a}\n'
+        for gap in (200, 120, 60):   # the next header that many characters before the limit of the first block, its body across the limit
+            with self.subTest(gap=gap):
+                filler = 'x' * (secret_words.PRIVATE_KEY_WINDOW - len(first) - gap) + '\n'
+                tail = 'y' * 400
+                text = f'{first}{filler}{PEM_BEGIN}\n{b}{tail}\n{PEM_END}\nafter'
+                self.assert_hidden(text)
+                for mask in (redact, secret_words.mask_token_shapes):
+                    self.assertNotIn('y' * 8, mask(text))   # the body of the next block past the limit of the first one
+                    self.assertTrue(mask(text).endswith('\nafter'))
+
+    def test_t6_no_end_line_and_the_next_block_inside_the_window(self):
+        a, b, _ = self.BODIES
+        self.assert_hidden(f'{PEM_BEGIN}\n{a}\n{PEM_BEGIN}\n{b}\n{PEM_END}\nafter')
+
+    def test_t7_one_block_without_an_end_line_to_the_end_of_the_text(self):
+        a, _, _ = self.BODIES
+        self.assert_hidden(f'x {PEM_BEGIN}\n{a}\nrest', f'x {MASK}')
+
+    def test_t8_two_whole_blocks_one_after_the_other(self):
+        a, b, _ = self.BODIES
+        self.assert_hidden(f'{PEM_BEGIN}\n{a}\n{PEM_END}{PEM_BEGIN}\n{b}\n{PEM_END}', f'{MASK}{MASK}')
+
+    def test_t9_a_cut_end_line_at_the_end_of_the_text(self):
+        a, _, _ = self.BODIES
+        self.assert_hidden(f'x\n{PEM_BEGIN}\n{a}\n{self.CUT_END}', f'x\n{MASK}')
+
+    def test_t10_a_header_with_four_dashes_is_no_header(self):
+        # a known limit (spec, „Znane ograniczenie”): without a header the body is not masked as a block
+        text = '-----BEGIN ' + 'RSA PRIVATE ' + 'KEY----\n' + self.BODIES[0] + '\n'
+        self.assertEqual(secret_words.mask_private_key_blocks(text), text)
+
 class Sieves(unittest.TestCase):
     class Spy:
         def __init__(self, pattern):
