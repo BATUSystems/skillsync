@@ -53,6 +53,7 @@ class HtmlOrderOfSecrets(unittest.TestCase):
                 for secret in secrets:
                     for piece in windows(secret):
                         self.assertNotIn(piece, text, f'a piece of a secret stays in {result!r}')
+                        self.assertNotIn(piece.lower(), text.lower(), f'a piece of a secret stays in {result!r} (an id or a link spells it in lower case)')
         self.assertEqual(results[0], results[1])
         return results[0]
 
@@ -60,19 +61,44 @@ class HtmlOrderOfSecrets(unittest.TestCase):
         for secrets in ([SHORT, LONG], [LONG, SHORT]):
             with self.subTest(order=[len(secret) for secret in secrets]):
                 result = self.masked(f'<p><code>{SHORT}</code>{TAIL}</p>', secrets)
-                self.assertEqual(result, '<p><code>[REDACTED]</code></p>')   # masked where it starts, the markup stays
+                self.assertEqual(result, '<p>[REDACTED]</p>')   # the block becomes its masked text
 
     def test_two_secrets_overlapping_across_nodes(self):
         for secrets in ([FIRST, SECOND], [SECOND, FIRST]):
             with self.subTest(first=secrets[0] == FIRST):
                 result = self.masked(f'<p>a <b>{FIRST}</b>{SECOND[len(SHARED):]} b</p>', secrets)
-                self.assertEqual(result, '<p>a <b>[REDACTED]</b> b</p>')   # masked where it starts, the markup stays
+                self.assertEqual(result, '<p>a [REDACTED] b</p>')
 
     def test_one_part_ends_a_secret_and_starts_the_next(self):
         head, tail = NEIGHBOUR[:4], NEIGHBOUR[4:]
         start, rest = OTHER[:3], OTHER[3:]
         result = self.masked(f'<li>x {head}<em>{tail} y {start}</em>{rest} z</li>', [NEIGHBOUR, OTHER])
-        self.assertEqual(result, '<li>x [REDACTED]<em> y [REDACTED]</em> z</li>')
+        self.assertEqual(result, '<li>x [REDACTED] y [REDACTED] z</li>')
+
+    def test_a_heading_loses_the_id_that_spells_the_secret(self):
+        """Review r1 C1: the renderer makes the id of a heading from its words in lower case; a block with a crossing secret drops the id."""
+        result = self.masked(f'<h2 id="md-{LONG.lower()}">{SHORT}<strong>{TAIL}</strong></h2><p>next</p>', [SHORT, LONG])
+        self.assertEqual(result, '<h2>[REDACTED]</h2><p>next</p>')
+
+    def test_a_link_in_the_block_goes_with_its_markup(self):
+        result = self.masked(f'<li><a href="#md-{LONG.lower()}">{SHORT}<strong>{TAIL}</strong></a></li>', [SHORT, LONG])
+        self.assertEqual(result, '<li>[REDACTED]</li>')
+
+    def test_a_hidden_character_inside_the_longer_secret(self):
+        """Review r1 M1 and m1: a hidden character (U+FE0F, U+200B) inside the longer secret neither hides it nor stays as an open tail."""
+        cases = (f'<p>{SHORT[:5]}<b>{SHORT[5:]}</b>\ufe0f{TAIL}</p>', f'<p><code>{SHORT}</code>{TAIL[:4]}\ufe0f{TAIL[4:]}</p>',
+                 f'<p><code>{SHORT}</code>{TAIL[:4]}\u200b{TAIL[4:]}</p>')
+        for rendered in cases:
+            with self.subTest(rendered=ascii(rendered)):
+                self.assertEqual(self.masked(rendered, [SHORT, LONG]), '<p>[REDACTED]</p>')
+
+    def test_entities_around_and_inside_the_secret(self):
+        """Review r1 m3: the text parts are read unescaped and written escaped (a mutant without either fails here): a shorter secret with `&`
+        fills the bold part, the longer one runs on into a part that holds `<q>` as text."""
+        inner = 'Ab1' + '&' + 'Cd2E'                  # 8 characters with `&`
+        outer = inner + 'f3' + 'Gh'                   # 12 characters
+        result = self.masked(f'<p>x &lt;y&gt; <b>{inner.replace("&", "&amp;")}</b>{outer[len(inner):]} &lt;q&gt; &amp; z</p>', [inner, outer])
+        self.assertEqual(result, '<p>x &lt;y&gt; [REDACTED] &lt;q&gt; &amp; z</p>')
 
     def test_a_block_tag_ends_the_joined_text(self):
         """Control: a block tag ends a line of the visible text, so a secret is not looked for across it (the reader sees two lines): the

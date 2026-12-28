@@ -864,58 +864,73 @@ def visible_html_text(rendered):
     return html.unescape(_HTML_PART.sub('', _HTML_BLOCK.sub('\n', rendered)))
 
 
-def _mask_crossing_secrets(rendered, secrets):
-    """HTML of the renderers with every occurrence of a secret that runs over more than one text part of a block (`a<b>b</b>c`: the parts join
-    in the visible text) masked: the part where it starts gets `[REDACTED]` in place of its piece, the following parts lose theirs, the markup
-    stays. Occurrences inside one part are left to the masking of that part. A block tag ends the joined text, as in `visible_html_text`."""
-    parts = _HTML_PART.split(rendered)
-    run = []   # indexes of the text parts of the current joined text
+def _hidden_char(char):
+    """Whether a display hides `char` (the characters `_without_format_characters` drops)."""
+    return bool(_INVISIBLE.fullmatch(char)) or unicodedata.category(char) == 'Cf'
 
-    def flush():
-        texts = [html.unescape(parts[index]) for index in run]
-        bounds, at = [], 0
-        for text in texts:
-            bounds.append((at, at + len(text)))
-            at += len(text)
-        cuts = [[] for _ in texts]   # per part: (local start, local end, mask here) of the disjoint spans
-        for start, end in _secret_spans(''.join(texts), secrets):
-            touched = [number for number, (low, high) in enumerate(bounds) if low < end and start < high]
-            if len(touched) < 2:
-                continue
-            for number in touched:
-                low, high = bounds[number]
-                cuts[number].append((max(start, low) - low, min(end, high) - low, number == touched[0]))
-        for index, text, cut in zip(run, texts, cuts):
-            if cut:
-                pieces, done = [], 0
-                for low, high, mask in cut:   # in order: the spans are sorted and disjoint
-                    pieces += [text[done:low], '[REDACTED]' if mask else '']
-                    done = high
-                parts[index] = html.escape(''.join(pieces) + text[done:], quote=False)
-        run.clear()
 
-    for index, part in enumerate(parts):
-        if index % 2 == 0:
-            run.append(index)
-        elif _HTML_BLOCK.fullmatch(part):
-            flush()
-    flush()
-    return ''.join(parts)
+def _crossing_cut(fragment, secrets):
+    """`(fragment, cut)` for the HTML between two block tags: every occurrence of an environment secret that runs over more than one of its text
+    parts (`a<b>b</b>c`: they join in the visible text) is masked, `[REDACTED]` in the part where it starts and nothing of it in the following
+    parts; `cut` says whether there was one. The occurrences are looked for as `_redact` reads a text: when the joined text holds a hidden
+    character, without the hidden characters (and with the secrets read without them too), so a hidden character inside a secret neither hides
+    it nor stays inside the mask. An occurrence inside one part is left to the masking of that part."""
+    parts = _HTML_PART.split(fragment)
+    texts = [html.unescape(part) for part in parts[0::2]]
+    joined = ''.join(texts)
+    if not joined.isascii() and _HIDDEN_HINT.search(joined):
+        kept = [position for position, char in enumerate(joined) if not _hidden_char(char)]
+        plain = ''.join(joined[position] for position in kept)
+        found = _secret_spans(plain, [*secrets, *map(_without_format_characters, secrets)])
+        spans = [(kept[start], kept[end - 1] + 1) for start, end in found]
+    else:
+        spans = _secret_spans(joined, secrets)
+    bounds, at = [], 0
+    for text in texts:
+        bounds.append((at, at + len(text)))
+        at += len(text)
+    cuts = [[] for _ in texts]   # per text part: (local start, local end, mask here) of disjoint spans, in order
+    for start, end in spans:
+        touched = [number for number, (low, high) in enumerate(bounds) if low < end and start < high]
+        if len(touched) < 2:
+            continue
+        for number in touched:
+            low, high = bounds[number]
+            cuts[number].append((max(start, low) - low, min(end, high) - low, number == touched[0]))
+    if not any(cuts):
+        return fragment, False
+    for number, (text, cut) in enumerate(zip(texts, cuts)):
+        if cut:
+            pieces, done = [], 0
+            for low, high, mask in cut:
+                pieces += [text[done:low], '[REDACTED]' if mask else '']
+                done = high
+            parts[2 * number] = html.escape(''.join(pieces) + text[done:], quote=False)
+    return ''.join(parts), True
 
 
 def _redact_html(rendered, secrets):
     """The HTML with its secrets masked part by part. A secret that formatting splits between parts (`to**ken**=x`) shows only in the visible
     text between two block tags: that block alone becomes its text, masked, without any inline markup of the source, and the tag before it
-    loses its id (the id of a heading repeats its words). A secret of the environment that runs from one part into the next is masked first,
-    where it starts (`_mask_crossing_secrets`): masking the parts one by one would let a shorter secret in one part hide it."""
-    blocks = _HTML_BLOCKS.split(map_html(_mask_crossing_secrets(rendered, secrets), lambda text: _redact(text, secrets)))
-    for index in range(0, len(blocks), 2):   # the odd parts are the block tags
-        visible = html.unescape(_HTML_PART.sub('', blocks[index]))
+    loses its id (the id of a heading repeats its words). A block with an environment secret that runs from one part into the next becomes its
+    masked text the same way, with that secret masked first (`_crossing_cut`): masking the parts one by one would let a shorter secret in one part
+    hide it, and an id or a link of the block could still spell it."""
+    change = lambda text: _redact(text, secrets)   # noqa: E731
+    blocks = _HTML_BLOCKS.split(rendered)
+    for index, block in enumerate(blocks):
+        if index % 2:   # a block tag: only its attribute values
+            blocks[index] = map_html(block, change)
+            continue
+        fragment, cut = _crossing_cut(block, secrets)
+        masked = map_html(fragment, change)
+        visible = html.unescape(_HTML_PART.sub('', masked))
         shown = _redact(visible, secrets)
-        if shown != visible:
+        if cut or shown != visible:
             blocks[index] = html.escape(shown, quote=False)
             if index:
                 blocks[index - 1] = _HTML_ID.sub('', blocks[index - 1])
+        else:
+            blocks[index] = masked
     return ''.join(blocks)
 
 
