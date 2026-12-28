@@ -492,6 +492,23 @@ def validate_workflow(config):
             strings(value, f'readiness.risk_sections.{key}')
     else:
         strings(risk_sections, 'readiness.risk_sections')
+    selector = config.get('testing', {}).get('selector')   # types only; the existence of `narrows` is checked by smart-test and test-run
+    if selector is not None:
+        if not isinstance(selector, dict) or 'command' in selector:
+            raise ValueError('testing.selector must be a mapping with argv (command is not allowed)')
+        narrows = selector.get('narrows')
+        if not isinstance(narrows, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', narrows):
+            raise ValueError('testing.selector.narrows must be a check id')
+        for key in ('argv', 'run_argv'):
+            if not strings(selector.get(key), f'testing.selector.{key}'):
+                raise ValueError(f'testing.selector.{key} must be a nonempty list')
+        profiles = selector.get('profiles', ['quick'])
+        if not isinstance(profiles, list) or any(item not in ('quick', 'final') for item in profiles):
+            raise ValueError('testing.selector.profiles must be a subset of quick, final')
+        for key in ('timeout', 'run_timeout'):
+            value = selector.get(key, 1)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= 3600:
+                raise ValueError(f'testing.selector.{key} must be a number from 1 to 3600')
 
 
 SECRET_MIN_LENGTH = 8

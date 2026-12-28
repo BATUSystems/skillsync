@@ -509,6 +509,63 @@ class SelectorConfigValidation(unittest.TestCase):
         self.assertIn('selector', str(caught.exception))
 
 
+
+class SelectorReviewRound1(SelectorFixture):
+    """Fixes after review round 1 of F3: a secret cut by the stderr limit, `status` before the shape of the answer, a lone surrogate."""
+
+    STDERR_LIMIT = 256 * 1024
+    PASS_ANSWER = {'status': 'PASS', 'modules': [{'name': 'tests.test_a', 'reasons': ['changed']}], 'uncertain': False}
+
+    def script(self, name, body):
+        path = self.base / name
+        path.write_text(body, encoding='utf-8')
+        return [sys.executable, str(path)]
+
+    def secret_selector(self, before, layout):
+        """A selector that writes `before` bytes of padding to stderr, then the secret of `SELECTOR_R1_TOKEN` and more padding."""
+        return self.script(f'secret_{layout}_{before}.py', (
+            'import json, os, sys\n'
+            f'before, layout = {before}, {layout!r}\n'
+            "unit = (b'y' * 63 + b'\\n') if layout == 'lines' else (b'y' * 63 + b' ')\n"
+            'pad = (unit * (before // len(unit) + 1))[:before]\n'
+            "secret = os.environ['SELECTOR_R1_TOKEN'].encode()\n"
+            "sys.stderr.buffer.write(pad + secret + b'\\n' + b'z' * 4096)\n"
+            'sys.stderr.flush()\n'
+            f'print(json.dumps({self.PASS_ANSWER!r}))\n'))
+
+    def test_a_secret_cut_by_the_stderr_limit_leaves_no_piece_in_the_log(self):
+        secret = 'Qv7' + 'Lm4Xr' * 6 + 'Tz9'   # assembled at run time: no token literal in the repository
+        with mock.patch.dict(os.environ, {'SELECTOR_R1_TOKEN': secret}):
+            self.configure(argv=self.secret_selector(100, 'lines'))   # control: a whole secret early in stderr is masked
+            control = in_project(self.root, self.smart('--run')['selector']['log']).read_text(encoding='utf-8')
+            self.assertNotIn(secret[:8], control)
+            for layout in ('lines', 'one-line'):
+                for offset in (4, 9, 20, len(secret) - 1):   # the secret starts `offset` bytes before the limit
+                    with self.subTest(layout=layout, offset=offset):
+                        self.forget_runs()
+                        self.configure(argv=self.secret_selector(self.STDERR_LIMIT - offset, layout))
+                        selector = self.smart('--run')['selector']
+                        self.assertEqual(selector['status'], 'PASS', selector)
+                        text = in_project(self.root, selector['log']).read_text(encoding='utf-8')
+                        self.assertIn('truncated', text)
+                        self.assertIn('y' * 63, text)   # the log is cut, not emptied
+                        pieces = [secret[:size] for size in range(4, len(secret) + 1) if secret[:size] in text]
+                        self.assertEqual(pieces, [], 'a piece of the secret cut by the limit stayed in the log')
+
+    def test_a_failed_status_without_modules_is_not_pass(self):
+        self.configure(argv=self.script('blocked.py', "print('{\"status\": \"BLOCKED\"}')\n"))
+        report = self.smart('--run')
+        self.assertEqual((report['selector']['status'], report['selector']['fallback_reason']), ('FALLBACK', 'not-pass'))
+        self.assertIs(self.unit_check(report)['narrowed'], False)
+        self.assertTrue(self.full_record.exists(), 'the full check did not run')
+
+    def test_a_lone_surrogate_in_reasons_is_invalid_output(self):
+        answer = json.dumps(self.PASS_ANSWER).replace('"changed"', '"\\ud800"')
+        self.configure(argv=self.script('surrogate.py', f'print({answer!r})\n'))
+        report = self.smart('--run')
+        self.assertEqual((report['selector']['status'], report['selector']['fallback_reason']), ('FALLBACK', 'invalid-output'))
+        self.assertTrue(self.full_record.exists(), 'the full check did not run')
+
 K5_VARIABLE = frozenset({'cache_key', 'log', 'duration_seconds'})
 
 
