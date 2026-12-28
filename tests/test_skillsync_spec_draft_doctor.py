@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from skillsync_workflow import plan_text, quality  # noqa: E402
 from test_skillsync_workflow import WorkflowFixture  # noqa: E402
+from tmp_paths import child, descend  # noqa: E402
 
 SPEC_NAME = 'docs/specs/2026-12-24-x.md'
 PLAN_NAME = '2026-12-24-x.md'
@@ -48,7 +49,7 @@ class Check(unittest.TestCase):
         (self.repo / 'docs' / 'plans').mkdir(parents=True)
 
     def put_spec(self, status='draft', name=SPEC_NAME):
-        path = self.repo / name
+        path = descend(self.repo, name)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(spec(status), encoding='utf-8')
         return path
@@ -115,7 +116,7 @@ class Check(unittest.TestCase):
         found = self.check(plan('done'))
         self.assertEqual(len(found), 1, found)
         self.assertIn('spec-unreadable', found[0])
-        (self.repo / SPEC_NAME).write_text('# Spec without a status line\n', encoding='utf-8')
+        descend(self.repo, SPEC_NAME).write_text('# Spec without a status line\n', encoding='utf-8')
         found = self.check(plan('done'))
         self.assertEqual(len(found), 1, found)
         self.assertIn('spec-unreadable', found[0])
@@ -132,7 +133,7 @@ class Check(unittest.TestCase):
         target = Path(self.temp.name) / 'target.md'
         target.write_text(spec('draft'), encoding='utf-8')
         try:
-            (self.repo / SPEC_NAME).symlink_to(target)
+            descend(self.repo, SPEC_NAME).symlink_to(target)
         except (OSError, NotImplementedError):
             self.skipTest('symlinks unavailable')
         found = self.check(plan('done'))
@@ -143,7 +144,7 @@ class Check(unittest.TestCase):
         """K4: a directory symlink (a junction on Windows) in place of `docs/specs`."""
         target = Path(self.temp.name) / 'elsewhere'
         target.mkdir()
-        (target / Path(SPEC_NAME).name).write_text(spec('draft'), encoding='utf-8')
+        child(target, Path(SPEC_NAME).name).write_text(spec('draft'), encoding='utf-8')
         specs = self.repo / 'docs' / 'specs'
         specs.rmdir()
         if os.name == 'nt':
@@ -192,7 +193,7 @@ class Doctor(WorkflowFixture):
         external.parent.mkdir(parents=True)
         external.write_text(plan('in_progress'), encoding='utf-8')
         (ops / 'docs' / 'specs').mkdir(parents=True)
-        (ops / SPEC_NAME).write_text(spec('draft'), encoding='utf-8')
+        descend(ops, SPEC_NAME).write_text(spec('draft'), encoding='utf-8')
         self.write(SPEC_NAME, spec('implemented'))   # a spec of the same name in the project must not be the one read
         self.report('checkpoint', '--run-id', 'R1', '--step', 'S1', '--status', 'PASS', '--next', 'n', '--evidence', 'proof.txt',
                     '--plan', str(external))
@@ -200,7 +201,7 @@ class Doctor(WorkflowFixture):
         found = self.spec_findings(quality.plan_closure_findings(self.root))
         self.assertEqual([label for label, _ in found], [f'external:{PLAN_NAME}'], found)
         self.assertIn('spec-not-implemented', found[0][1])
-        (ops / SPEC_NAME).write_text(spec('implemented'), encoding='utf-8')
+        descend(ops, SPEC_NAME).write_text(spec('implemented'), encoding='utf-8')
         self.assertEqual(self.spec_findings(quality.plan_closure_findings(self.root)), [])
 
     def test_a_registered_plan_next_to_project_plans(self):
@@ -211,7 +212,7 @@ class Doctor(WorkflowFixture):
         external.parent.mkdir(parents=True)
         external.write_text(plan('in_progress'), encoding='utf-8')
         (ops / 'docs' / 'specs').mkdir(parents=True)
-        (ops / SPEC_NAME).write_text(spec('approved'), encoding='utf-8')
+        descend(ops, SPEC_NAME).write_text(spec('approved'), encoding='utf-8')
         self.report('checkpoint', '--run-id', 'R1', '--step', 'S1', '--status', 'PASS', '--next', 'n', '--evidence', 'proof.txt',
                     '--plan', str(external))
         external.write_text(plan('done'), encoding='utf-8')
@@ -247,7 +248,7 @@ class Closing(WorkflowFixture):
         external.parent.mkdir(parents=True)
         external.write_text(plan('in_progress'), encoding='utf-8')
         (ops / 'docs' / 'specs').mkdir(parents=True)
-        (ops / SPEC_NAME).write_text(spec('draft'), encoding='utf-8')
+        descend(ops, SPEC_NAME).write_text(spec('draft'), encoding='utf-8')
         self.report('checkpoint', '--run-id', 'R1', '--step', 'S1', '--status', 'PASS', '--next', 'n', '--evidence', 'proof.txt',
                     '--plan', str(external))
         result = self.final()
