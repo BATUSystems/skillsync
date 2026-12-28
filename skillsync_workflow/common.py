@@ -864,11 +864,51 @@ def visible_html_text(rendered):
     return html.unescape(_HTML_PART.sub('', _HTML_BLOCK.sub('\n', rendered)))
 
 
+def _mask_crossing_secrets(rendered, secrets):
+    """HTML of the renderers with every occurrence of a secret that runs over more than one text part of a block (`a<b>b</b>c`: the parts join
+    in the visible text) masked: the part where it starts gets `[REDACTED]` in place of its piece, the following parts lose theirs, the markup
+    stays. Occurrences inside one part are left to the masking of that part. A block tag ends the joined text, as in `visible_html_text`."""
+    parts = _HTML_PART.split(rendered)
+    run = []   # indexes of the text parts of the current joined text
+
+    def flush():
+        texts = [html.unescape(parts[index]) for index in run]
+        bounds, at = [], 0
+        for text in texts:
+            bounds.append((at, at + len(text)))
+            at += len(text)
+        cuts = [[] for _ in texts]   # per part: (local start, local end, mask here) of the disjoint spans
+        for start, end in _secret_spans(''.join(texts), secrets):
+            touched = [number for number, (low, high) in enumerate(bounds) if low < end and start < high]
+            if len(touched) < 2:
+                continue
+            for number in touched:
+                low, high = bounds[number]
+                cuts[number].append((max(start, low) - low, min(end, high) - low, number == touched[0]))
+        for index, text, cut in zip(run, texts, cuts):
+            if cut:
+                pieces, done = [], 0
+                for low, high, mask in cut:   # in order: the spans are sorted and disjoint
+                    pieces += [text[done:low], '[REDACTED]' if mask else '']
+                    done = high
+                parts[index] = html.escape(''.join(pieces) + text[done:], quote=False)
+        run.clear()
+
+    for index, part in enumerate(parts):
+        if index % 2 == 0:
+            run.append(index)
+        elif _HTML_BLOCK.fullmatch(part):
+            flush()
+    flush()
+    return ''.join(parts)
+
+
 def _redact_html(rendered, secrets):
     """The HTML with its secrets masked part by part. A secret that formatting splits between parts (`to**ken**=x`) shows only in the visible
     text between two block tags: that block alone becomes its text, masked, without any inline markup of the source, and the tag before it
-    loses its id (the id of a heading repeats its words)."""
-    blocks = _HTML_BLOCKS.split(map_html(rendered, lambda text: _redact(text, secrets)))
+    loses its id (the id of a heading repeats its words). A secret of the environment that runs from one part into the next is masked first,
+    where it starts (`_mask_crossing_secrets`): masking the parts one by one would let a shorter secret in one part hide it."""
+    blocks = _HTML_BLOCKS.split(map_html(_mask_crossing_secrets(rendered, secrets), lambda text: _redact(text, secrets)))
     for index in range(0, len(blocks), 2):   # the odd parts are the block tags
         visible = html.unescape(_HTML_PART.sub('', blocks[index]))
         shown = _redact(visible, secrets)
@@ -927,30 +967,40 @@ def _mask_text(text, secrets):
     return _mask_short_pairs(text)
 
 
-def _mask_secrets(text, secrets):
-    """`text` with every occurrence of every secret as `[REDACTED]`, whatever the order of `secrets`. The occurrences are all found in the
-    text as given (each secret without overlapping itself, like `str.replace`), and occurrences that overlap become one mask: replacing one
-    secret after another would let a shorter secret that is a part of a longer one (or that overlaps it in the text) uncover the rest of it.
-    Occurrences that only touch stay separate masks, so a text without overlaps reads as before."""
-    spans = []
+def _secret_spans(text, secrets):
+    """The sorted `(start, end)` spans of `text` that hold a secret: every occurrence of every secret (each secret without overlapping itself,
+    like `str.replace`), occurrences that overlap joined into one span; occurrences that only touch stay separate spans. An empty secret is skipped."""
+    found = []
     for secret in secrets:
         if not secret:
             continue
         at = text.find(secret)
         while at >= 0:
-            spans.append((at, at + len(secret)))
+            found.append((at, at + len(secret)))
             at = text.find(secret, at + len(secret))
+    found.sort()
+    spans = []
+    for begin, finish in found:
+        if spans and begin < spans[-1][1]:   # overlaps the open span
+            spans[-1] = (spans[-1][0], max(spans[-1][1], finish))
+        else:
+            spans.append((begin, finish))
+    return spans
+
+
+def _mask_secrets(text, secrets):
+    """`text` with every occurrence of every secret as `[REDACTED]`, whatever the order of `secrets`. The occurrences are all found in the
+    text as given (each secret without overlapping itself, like `str.replace`), and occurrences that overlap become one mask: replacing one
+    secret after another would let a shorter secret that is a part of a longer one (or that overlaps it in the text) uncover the rest of it.
+    Occurrences that only touch stay separate masks, so a text without overlaps reads as before."""
+    spans = _secret_spans(text, secrets)
     if not spans:
         return text
-    spans.sort()
-    pieces, done, start, end = [], 0, spans[0][0], spans[0][1]
-    for begin, finish in spans[1:]:
-        if begin < end:   # overlaps the open mask
-            end = max(end, finish)
-            continue
+    pieces, done = [], 0
+    for start, end in spans:
         pieces += [text[done:start], '[REDACTED]']
-        done, start, end = end, begin, finish
-    pieces += [text[done:start], '[REDACTED]', text[end:]]
+        done = end
+    pieces.append(text[done:])
     return ''.join(pieces)
 
 

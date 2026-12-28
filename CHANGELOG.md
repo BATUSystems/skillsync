@@ -30,6 +30,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   in the text first and overlapping occurrences become one `[REDACTED]`; occurrences that only touch stay separate masks, so a text without
   overlaps is masked as before. Occurrences of one secret that overlap each other (a periodic secret) are found like `str.replace` finds them.
 
+### Fixed
+
+- **Secret mask of the status page HTML: an environment secret that runs from one text part into the next is masked (CORE-2111-PEM).**
+  `common.redact` masked each text node of an HTML field (`html`, `moreHtml`, `…Html`) on its own before it looked at the visible text of the
+  block; a shorter secret that filled one node (`<code>…</code>`) was masked there, and a longer or overlapping secret that ran on into the next
+  node was no longer found, so its rest stayed in the open. An occurrence that spans parts of one block is now masked first, in the part where it
+  starts, and the markup stays; a block tag still ends the joined text, as it ends a line of what the reader sees.
+
 ## [2.11.0] - 2026-12-28
 
 ### Breaking
