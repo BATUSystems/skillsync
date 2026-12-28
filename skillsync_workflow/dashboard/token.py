@@ -766,8 +766,10 @@ def plan_sources(project, root, manifest):
     except ValueError as error:
         return [], [str(error)]
     unknown = dashboard_listen.blocking_unknown_keys(main)
-    if unknown:
-        return [], [str(unknown)]
+    if unknown:   # an unknown key of ANOTHER `dashboard.*` entry blocks `serve`; a project that asks for `dashboard.plans` is told why the plans are not read (never silently)
+        project = main.get("dashboard") if isinstance(main, dict) else None
+        asked = isinstance(project, dict) and project.get("plans") is not None
+        return [], ([f"dashboard.plans: ignored, another key of the dashboard configuration blocks the server ({str(unknown)[:200]})"] if asked else [])
     return dashboard_plan_sources.plan_sources(main)
 
 

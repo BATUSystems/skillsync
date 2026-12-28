@@ -648,6 +648,7 @@
   "items",
   "items[].card",
   "items[].copies",
+  "items[].copyTabs",
   "items[].id",
   "items[].milestone",
   "items[].mtime",

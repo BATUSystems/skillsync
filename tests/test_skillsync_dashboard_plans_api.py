@@ -13,6 +13,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -291,7 +292,7 @@ class PublicRows(unittest.TestCase):
     def test_the_lists_are_what_the_contract_says(self):
         self.assertEqual(srv.PUBLIC_PLANS_KEYS, {'schema', 'truncated', 'count', 'items', 'here'})
         self.assertEqual(srv.PUBLIC_WORKTREE_KEYS, {'id', 'name', 'branch', 'state', 'reason', 'candidates'})
-        self.assertEqual(srv.PUBLIC_PLANS_ITEM_KEYS, srv.PUBLIC_PLAN_KEYS | {'id', 'tab', 'readOnly', 'sha', 'mtime'})
+        self.assertEqual(srv.PUBLIC_PLANS_ITEM_KEYS, srv.PUBLIC_PLAN_KEYS | {'id', 'tab', 'readOnly', 'sha', 'mtime', 'copyTabs'})
         self.assertNotIn('problems', srv.PUBLIC_PLANS_KEYS)
         for path in ('/api/plans', '/api/plan-doc'):
             self.assertIn(path, dashboard_tls.TLS_DATA_PATHS)
@@ -361,6 +362,7 @@ class Routes(TabsCase):
         self.write_plan(self.root_a, self.link_text(self.root_b.name))
         self.write_plan(self.root_b, self.link_text(self.root_b.name))
         self.newest_run_in_b()
+        self.signed('/api/plans')   # the status takes the links of the list that was built last (it never builds it): the page asks for the list first
         code, status = self.signed(f'/api/status?tab={self.id_a}')
         self.assertEqual(code, 200)
         row = next(item for item in status['plans'] if item['path'] == NEWPLAN)
@@ -370,6 +372,65 @@ class Routes(TabsCase):
         demo = next(item for item in status['plans'] if item['path'] == DEMO)
         self.assertEqual(demo['worktree']['state'], 'none')
         self.assertIn('steps', demo)
+
+    def test_the_status_never_waits_for_the_build_of_the_list(self):
+        """M3: a cold list is built in the background; the status answers at once (without `worktree`), and other routes are not held by the build."""
+        self.write_plan(self.root_a, self.link_text(self.root_b.name))
+        gate, started = threading.Event(), threading.Event()
+        self.addCleanup(gate.set)
+
+        real = api.collect
+
+        def slow(*args, **kwargs):
+            started.set()
+            gate.wait(20)
+            return real(*args, **kwargs)
+        self.reg._plans_cache = None
+        with mock.patch.object(srv.dashboard_plans_api, 'collect', slow):
+            begun = time.monotonic()
+            code, status = self.signed(f'/api/status?tab={self.id_a}')
+            self.assertEqual(code, 200)
+            self.assertLess(time.monotonic() - begun, 10, 'the status did not wait for the 20 s build')
+            self.assertTrue(started.wait(10), 'the build runs in the background')
+            row = next(item for item in status['plans'] if item['path'] == NEWPLAN)
+            self.assertNotIn('worktree', row, 'a cold list: no link yet')
+            for path in ('/healthz', f'/api/status?tab={self.id_b}', '/api/tabs'):   # the lock of the build holds nothing else
+                code, _body = self.signed(path)
+                self.assertEqual(code, 200, path)
+            gate.set()
+            for _ in range(100):
+                if self.reg._plans_cache is not None:
+                    break
+                time.sleep(0.1)
+            self.assertIsNotNone(self.reg._plans_cache, 'the background build ended')
+        code, status = self.signed(f'/api/status?tab={self.id_a}')
+        self.assertIn('worktree', next(item for item in status['plans'] if item['path'] == NEWPLAN), 'the next status has the links')
+
+    def test_a_stale_list_is_used_as_it_is_and_one_refresh_runs_at_a_time(self):
+        self.write_plan(self.root_a, self.link_text(self.root_b.name))
+        self.signed('/api/plans')
+        with mock.patch.object(srv, 'PLANS_CACHE_S', 0.0), mock.patch.object(srv, 'plans_state', wraps=srv.plans_state) as state:
+            self.reg._plans_refreshing.acquire()   # a refresh is running: the request starts none
+            try:
+                code, status = self.signed(f'/api/status?tab={self.id_a}')
+            finally:
+                self.reg._plans_refreshing.release()
+            self.assertEqual(code, 200)
+            self.assertIn('worktree', next(item for item in status['plans'] if item['path'] == NEWPLAN), 'the old links are shown')
+            self.assertEqual(state.call_count, 0)
+
+    def test_a_plan_linked_to_a_worktree_without_its_copy_names_the_tabs_that_hold_it(self):
+        self.write_plan(self.root_a, self.link_text(self.root_b.name))   # the plan lies in A only, the name of the directory is B's (and A's: both are named alike)
+        self.newest_run_in_b()
+        _, answer = self.signed('/api/plans')
+        row = self.row(answer)
+        self.assertEqual(row['copyTabs'], [self.id_a])
+        self.assertEqual(row['worktree']['id'], self.id_b)
+        code, status = self.signed(f'/api/status?p={row["id"]}')
+        self.assertEqual(code, 200)
+        self.assertEqual(status['plan']['path'], NEWPLAN, 'the tab that holds the file, never another plan')
+        _, in_a = self.signed(f'/api/status?tab={self.id_a}&plan={NEWPLAN}')
+        self.assertEqual(status['project'], in_a['project'])
 
     def test_the_cache_serves_the_poll_and_a_changed_file_breaks_it(self):
         self.write_plan(self.root_a, self.link_text(self.root_b.name))
@@ -466,6 +527,85 @@ class Routes(TabsCase):
                 self.assertEqual(code, 404)
 
 
+class RunView(Tree):
+    """M1: the run of a plan of `dashboard.plans` read from the root of a worktree: only a plain run directory of the right shape, no link, no absolute path."""
+
+    LOG = 'RUN=2026-12-22T10:00:00+00:00\n- 10:05 zrobione: K1; w toku: K2\n- 10:40 K2 trwa\n'
+
+    def put_run(self, root, run_id='2026-12-22-ops', log=LOG):
+        directory = root / '.skillsync' / 'runs' / run_id
+        directory.mkdir(parents=True, exist_ok=True)
+        if log is not None:
+            (directory / 'checkpoints.md').write_text(log, encoding='utf-8')
+        return directory
+
+    def view(self, root, run_id='2026-12-22-ops'):
+        from skillsync_workflow.dashboard import plan_run
+        return plan_run.run_view(root, run_id, plan_text('Plan: Ops'))
+
+    def test_the_progress_the_checkpoints_and_the_ids_come_from_the_run_directory(self):
+        root = self.tab('wt-a').root
+        self.put_run(root)
+        shown = self.view(root)
+        self.assertEqual(shown['id'], '2026-12-22-ops')
+        self.assertEqual([item['time'] for item in shown['checkpoints']], ['10:40', '10:05'], 'the newest first')
+        self.assertEqual((shown['checkpointsTotal'], shown['reported'], shown['inProgress'], shown['start']), (2, ['K1'], ['K2'], '2026-12-22T10:00:00+00:00'))
+        self.assertNotIn(str(self.tmp), json.dumps(shown))
+
+    def test_a_run_id_of_another_shape_reads_nothing(self):
+        root = self.tab('wt-a').root
+        self.put_run(root)
+        outside = child(self.tmp, 'outside')
+        outside.mkdir()
+        (outside / 'checkpoints.md').write_text(self.LOG, encoding='utf-8')
+        for run_id in ('../../outside', '..', '.', '2026-12-22-ops/../x', '/etc', str(outside), '', None, 'a b', '2026-12-22-ops\0'):
+            with self.subTest(run=run_id):
+                self.assertIsNone(self.view(root, run_id))
+
+    def test_a_run_directory_that_is_a_link_is_not_read(self):
+        root = self.tab('wt-a').root
+        outside = child(self.tmp, 'elsewhere')
+        outside.mkdir()
+        (outside / 'checkpoints.md').write_text(self.LOG + '- 11:00 SEKRET-POZA\n', encoding='utf-8')
+        runs = root / '.skillsync' / 'runs'
+        runs.mkdir(parents=True)
+        try:
+            os.symlink(str(outside), str(runs / '2026-12-22-ops'))
+        except (OSError, NotImplementedError):
+            self.skipTest('no symlinks')
+        self.assertIsNone(self.view(root))
+
+    def test_a_skillsync_directory_or_a_runs_directory_that_is_a_link_is_not_read(self):
+        root = self.tab('wt-a').root
+        real = child(self.tmp, 'real-skillsync')
+        (real / 'runs' / '2026-12-22-ops').mkdir(parents=True)
+        (real / 'runs' / '2026-12-22-ops' / 'checkpoints.md').write_text(self.LOG, encoding='utf-8')
+        try:
+            os.symlink(str(real), str(root / '.skillsync'))
+        except (OSError, NotImplementedError):
+            self.skipTest('no symlinks')
+        self.assertIsNone(self.view(root))
+
+    def test_a_log_that_is_a_link_is_no_log_and_its_content_is_never_read(self):
+        root = self.tab('wt-a').root
+        directory = self.put_run(root, log=None)
+        outside = child(self.tmp, 'secret.md')
+        outside.write_text(self.LOG + '- 11:00 SEKRET-POZA\n', encoding='utf-8')
+        try:
+            os.symlink(str(outside), str(directory / 'checkpoints.md'))
+        except (OSError, NotImplementedError):
+            self.skipTest('no symlinks')
+        shown = self.view(root)
+        self.assertEqual((shown['checkpoints'], shown['checkpointsTotal']), ([], 0))
+        self.assertNotIn('SEKRET-POZA', json.dumps(shown))
+
+    def test_a_missing_directory_and_a_missing_log(self):
+        root = self.tab('wt-a').root
+        self.assertIsNone(self.view(root))
+        self.put_run(root, log=None)
+        self.assertEqual(self.view(root)['checkpoints'], [])
+
+
 class SingleTab(TabsCase):
     SINGLE = True
 
@@ -542,6 +682,64 @@ class SourceRoutes(TabsCase):
         self.assertEqual((code, body['code']), (404, 'unavailable'))
         self.assertNotIn(str(self.tmp), json.dumps(body))
         self.assertNotIn('Poza', json.dumps(body))
+
+    def run_plan(self, name, run_id, text=None):
+        plan = child(self.repo / 'docs' / 'plans', name)
+        plan.write_text(text or plan_text('Plan: Run', header=f'Przebieg: {run_id}\n'), encoding='utf-8')
+        self.reg._plans_cache = None
+        return plan
+
+    def run_of(self, name):
+        _, answer = self.signed('/api/plans')
+        row = next(item for item in answer['items'] if item['path'].endswith(name))
+        return row, self.signed(f'/api/plan-doc?p={row["id"]}')
+
+    def test_the_document_of_a_plan_carries_the_run_of_the_worktree_that_holds_it(self):
+        self.run_plan('2026-12-23-run.md', '2026-12-23-run')
+        directory = Path(self.root_b) / '.skillsync' / 'runs' / '2026-12-23-run'
+        directory.mkdir(parents=True)
+        (directory / 'checkpoints.md').write_text('RUN=2026-12-23T08:00:00+00:00\n- 08:10 zrobione: K1; w toku: K2\n', encoding='utf-8')
+        row, (code, doc) = self.run_of('2026-12-23-run.md')
+        self.assertEqual((row['worktree']['state'], row['worktree']['reason'], row['worktree']['id']), ('linked', 'run', self.id_b))
+        self.assertEqual(code, 200, doc)
+        self.assertEqual((doc['run']['id'], doc['run']['inProgress'], doc['run']['reported']), ('2026-12-23-run', ['K2'], ['K1']))
+        self.assertEqual(doc['run']['checkpoints'][0]['time'], '08:10')
+        self.assertNotIn(str(self.tmp), json.dumps(doc))
+        code, raw = self.http('GET', f'/api/plan-doc?p={row["id"]}')   # a reader without a session: the same run, no path
+        self.assertEqual(code, 200)
+        self.assertIn('2026-12-23-run', raw.decode('utf-8'))
+        self.assertNotIn(str(self.tmp), raw.decode('utf-8'))
+
+    def test_a_plan_without_a_linked_worktree_or_with_an_unsafe_run_has_no_run(self):
+        self.run_plan('2026-12-23-none.md', '2026-12-23-none')   # no run directory anywhere
+        _row, (code, doc) = self.run_of('2026-12-23-none.md')
+        self.assertEqual(code, 200)
+        self.assertNotIn('run', doc)
+        self.run_plan('2026-12-23-bad.md', '../../outside')
+        outside = child(self.tmp, 'outside')
+        outside.mkdir(exist_ok=True)
+        (outside / 'checkpoints.md').write_text('- 08:10 SEKRET-POZA\n', encoding='utf-8')
+        _row, (code, doc) = self.run_of('2026-12-23-bad.md')
+        self.assertEqual(code, 200)
+        self.assertNotIn('run', doc)
+        self.assertNotIn('SEKRET-POZA', json.dumps(doc))
+
+    def test_a_run_directory_that_is_a_link_in_the_worktree_gives_no_run(self):
+        self.run_plan('2026-12-23-link.md', '2026-12-23-link')
+        elsewhere = child(self.tmp, 'elsewhere')
+        elsewhere.mkdir()
+        (elsewhere / 'checkpoints.md').write_text('- 08:10 SEKRET-POZA\n', encoding='utf-8')
+        runs = Path(self.root_b) / '.skillsync' / 'runs'
+        runs.mkdir(parents=True, exist_ok=True)
+        try:
+            os.symlink(str(elsewhere), str(runs / '2026-12-23-link'))
+        except (OSError, NotImplementedError):
+            self.skipTest('no symlinks')
+        row, (code, doc) = self.run_of('2026-12-23-link.md')
+        self.assertEqual(code, 200)
+        self.assertNotEqual(row['worktree']['reason'], 'run', 'a link is not a run directory')
+        self.assertNotIn('run', doc)
+        self.assertNotIn('SEKRET-POZA', json.dumps(doc))
 
     def test_a_deleted_file_is_a_refusal_not_an_error(self):
         row = self.ident()

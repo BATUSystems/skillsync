@@ -148,6 +148,8 @@ LIST_TAIL = r"""
     m.view.update(Object.assign({}, model, { mode: 'milestones', pins: { milestones: { active: true }, done: { count: 0, active: false } } })); out.runs.msPins = describe(m.root).pins;
     // no selected plan: the first row is the one in the tab order
     m.view.update(Object.assign({}, model, { selected: null })); out.runs.noSel = describe(m.root).groups.map((g) => g.rows.map((r) => r.tabindex));
+    // the selected plan is hidden by the filter (the filter `waiting` keeps only the waiting ones): the first visible row is the entry of the Tab key
+    m.view.update(Object.assign({}, model, { filter: 'waiting', selected: input.ids.a1 })); out.runs.hiddenSel = describe(m.root).groups.map((g) => g.rows.map((r) => [r.id, r.tabindex]));
     m.view.update(Object.assign({}, model, { showAll: true })); out.runs.shown = describe(m.root).other;
     // states without plans
     m.view.update(Object.assign({}, model, { items: [], state: 'loading', hidden: null, tabs: [] })); out.runs.loading = describe(m.root);
@@ -213,6 +215,14 @@ LIST_TAIL = r"""
     out.runs.menuDisabled = { action: m.calls.action.slice(), stillOpen: Boolean(m.root.querySelector('.pl-menu')) };
     m.root.querySelector('.pl-groups').dispatchEvent(new Ev('keydown', { key: 'Escape', target: m.root.querySelector('.pl-menu-item') }));
     out.runs.menuEscape = { closed: !m.root.querySelector('.pl-menu'), focus: doc.focused ? doc.focused.getAttribute('data-pl-focus') : null };
+    // the arrows inside the open menu walk its items and never leave for the list
+    const bm = mk();
+    bm.view.update(Object.assign({}, done, { items: done.items.map((it) => (it.id === input.ids.g7 ? Object.assign({}, it, { actions: [{ action: 'archive', disabled: false }, { action: 'archive', disabled: true }, { action: 'unarchive', disabled: false }] }) : it)) }));
+    bm.root.querySelector('.pl-menu-btn').click();
+    const menuItems = arr(bm.root.querySelectorAll('.pl-menu-item'));
+    const menuKey = (key, from) => { const ev = new Ev('keydown', { key, target: from }); doc.focused = null; bm.root.querySelector('.pl-groups').dispatchEvent(ev); return { prevented: ev.defaultPrevented, focus: doc.focused ? doc.focused.getAttribute('data-pl-focus') : null }; };
+    out.runs.menuKeys = { count: menuItems.length, down: menuKey('ArrowDown', menuItems[0]), downAtEnd: menuKey('ArrowDown', menuItems[2]), up: menuKey('ArrowUp', menuItems[1]), upAtTop: menuKey('ArrowUp', menuItems[0]), home: menuKey('Home', menuItems[2]), end: menuKey('End', menuItems[0]),
+      names: menuItems.map((el) => el.getAttribute('data-pl-focus')) };
     // an active plan has no menu
     const plans = Object.assign({}, done, { mode: 'plans' });
     m.view.update(plans);
@@ -248,6 +258,17 @@ LIST_TAIL = r"""
     runs.ambiguous = bind(Object.assign({}, base, { page: false, state: 'ambiguous', reason: 'name-collision', name: '', branch: '', candidates: ['WT-X', 'WT-Y'], doc: { state: 'error', html: '' } }));
     runs.hidden = bind(Object.assign({}, base, { page: false, state: 'linked-hidden', reason: 'inactive', doc: { state: 'ready', html: '<p>plan</p>' } }));
     runs.readOnly = bind(Object.assign({}, base, { page: false, readOnly: true, external: true, reason: 'run', doc: { state: 'ready', html: '<h1>x</h1>' } }));
+    runs.hiddenUnattached = bind(Object.assign({}, base, { page: false, state: 'linked-hidden', reason: 'unattached', doc: null }));
+    runs.hiddenLimit = bind(Object.assign({}, base, { page: false, state: 'linked-hidden', reason: 'limit', doc: null }));
+    runs.noCopy = bind(Object.assign({}, base, { page: false, noCopy: true, doc: { state: 'ready', html: '<p>copy</p>' } }));
+    const withRun = { id: '2026-12-23-run', inProgress: ['K2', 'K3'], checkpoints: [{ time: '08:10', text: 'zrobione: K1 <b>x</b>' }, { time: '08:00', text: 'start' }],
+      tests: { sections: [{ step: 'K1', title: 'pierwszy', state: 'passed', counts: { passed: 4, failed: 0, running: 0, waiting: 0 } }, { step: '', title: '', state: 'failed', counts: { passed: 1, failed: 2, running: 0, waiting: 3 } }] } };
+    runs.run = bind(Object.assign({}, base, { page: false, readOnly: true, external: true, reason: 'run', run: withRun, doc: { state: 'ready', html: '<h1>x</h1>' } }));
+    runs.runItems = arr(root.querySelectorAll('.pl-run-log li')).map(text);
+    runs.runTests = arr(root.querySelectorAll('.pl-run-tests li')).map((li) => ({ text: text(li), cls: li.getAttribute('class') }));
+    runs.runTags = (() => { const tags = []; walk(root.querySelector('.pl-run'), (n) => { if (n instanceof E && n.localName === 'b') tags.push(n.localName); }); return tags; })();
+    runs.runEmpty = bind(Object.assign({}, base, { page: false, readOnly: true, external: true, reason: 'run', run: { id: '2026-12-23-run', inProgress: [], checkpoints: [], tests: null }, doc: null }));
+    runs.runNone = bind(Object.assign({}, base, { page: false, readOnly: true, external: true, reason: 'run', run: null, doc: null }));
     runs.readOnlyNone = bind(Object.assign({}, base, { page: false, readOnly: true, external: true, state: 'none', reason: 'no-directory', name: '', branch: '', steps: null }));
     runs.reasons = REASONS_PLACEHOLDER.map((reason) => bind(Object.assign({}, base, { state: reason === 'unattached' || reason === 'inactive' || reason === 'limit' || reason === 'trace' || reason === 'hidden' ? 'linked-hidden' : 'linked', reason, page: true })).text);
     runs.hostile = bind(Object.assign({}, base, { name: '<b>x</b>', branch: '`b`', candidates: ['`c`', 'd'], reason: 'newest', newest: true }));
@@ -325,6 +346,23 @@ class PlanListRenderer(unittest.TestCase):
         self.assertEqual((rows[IDS["b2"]]["pct"], rows[IDS["b2"]]["card"], rows[IDS["b2"]]["cardAria"]), ("75%", "C1", "Karta: Card-1"))
         self.assertEqual((rows[IDS["d4"]]["card"], rows[IDS["a1"]]["chip"]), ("Zo", None), "no digit: the first two letters")
         self.assertEqual(rows[IDS["k11"]]["card"], "")
+
+    def test_a_selected_plan_that_the_filter_hides_leaves_the_tab_entry_to_the_first_visible_row(self):
+        rows = [row for group in self.pl["hiddenSel"] for row in group]
+        self.assertTrue(rows)
+        self.assertNotIn(IDS["a1"], [row[0] for row in rows], "the filter hides the selected plan")
+        self.assertEqual([row[0] for row in rows if row[1] == "0"], [rows[0][0]])
+
+    def test_the_arrows_inside_the_menu_of_a_row_walk_its_items_and_never_reach_the_list(self):
+        keys = self.pl["menuKeys"]
+        self.assertEqual(keys["count"], 3)
+        first, second, third = keys["names"]
+        self.assertEqual((keys["down"]["focus"], keys["down"]["prevented"]), (second, True))
+        self.assertEqual(keys["downAtEnd"]["focus"], first, "the walk wraps")
+        self.assertEqual(keys["up"]["focus"], first)
+        self.assertEqual(keys["upAtTop"]["focus"], third)
+        self.assertEqual((keys["home"]["focus"], keys["end"]["focus"]), (first, third))
+        self.assertTrue(all(name.startswith("act:") for name in (keys["down"]["focus"], keys["up"]["focus"])), "the focus stays on the items of the menu")
 
     def test_the_selected_row_is_marked_and_is_the_one_in_the_tab_order(self):
         rows = [r for g in self.pl["full"]["groups"] for r in g["rows"]]
@@ -441,10 +479,39 @@ class PlanListRenderer(unittest.TestCase):
         self.assertIn("Nie udało się wczytać dokumentu planu.", ambiguous["text"])
         self.assertIn("Nie wiadomo, które worktree realizuje plan", ambiguous["empty"])
         self.assertEqual(hidden["chips"], ["Realizacja ukryta"])
-        self.assertIn("Worktree jest nieaktywne ponad 7 dni (inactive).", hidden["text"])
+        self.assertIn("Worktree jest nieaktywne dłużej niż dashboard.worktrees.inactive_days (inactive).", hidden["text"])
+        self.assertNotIn("7 dni", hidden["text"], "the number of days is the one of the configuration, never a literal")
         self.assertIn("Worktree planu jest ukryte", hidden["empty"])
-        self.assertEqual(hidden["code"], ["skillsync dashboard attach KATALOG"])
+        self.assertEqual(hidden["code"], ["dashboard.worktrees.inactive_days", "skillsync dashboard attach KATALOG"])
         self.assertEqual(hidden["doc"], "DOC:<p>plan</p>", "the html comes from the host only through mountHtml")
+
+    def test_the_hint_of_a_hidden_worktree_follows_the_reason(self):
+        bind = self.pl["bind"]
+        self.assertEqual(bind["hiddenUnattached"]["code"], ["skillsync dashboard attach KATALOG"])
+        self.assertIn("Postęp i zgody nie są ładowane", bind["hiddenUnattached"]["empty"])
+        self.assertEqual(bind["hiddenLimit"]["code"], ["skillsync dashboard attach KATALOG", "skillsync dashboard detach KATALOG"])
+        self.assertIn("poza tym limitem", bind["hiddenLimit"]["empty"])
+        self.assertIn("inactive_days", bind["hidden"]["empty"])
+
+    def test_a_plan_linked_to_a_worktree_without_its_copy_says_so_and_loads_no_page(self):
+        run = self.pl["bind"]["noCopy"]
+        self.assertIn("Plan nie ma kopii w worktree", run["empty"])
+        self.assertEqual(run["doc"], "DOC:<p>copy</p>")
+
+    def test_the_run_of_a_plan_of_another_repository_is_drawn_as_text_and_read_only(self):
+        bind = self.pl["bind"]
+        self.assertIn("Przebieg 2026-12-23-run", bind["run"]["text"])
+        self.assertIn("W toku: K2, K3", bind["run"]["text"])
+        self.assertIn("Checkpointy (2)", bind["run"]["text"])
+        self.assertEqual(bind["runItems"], ["08:10 zrobione: K1 <b>x</b>", "08:00 start"])
+        self.assertEqual(bind["runTags"], [], "the text of a checkpoint is text")
+        self.assertEqual([item["text"] for item in bind["runTests"]],
+                         ["K1 pierwszy: zaliczone 4, niezaliczone 0, w toku 0, czeka 0", "bez kroku: zaliczone 1, niezaliczone 2, w toku 0, czeka 3"])
+        self.assertEqual([item["cls"] for item in bind["runTests"]], ["", "s-warn"])
+        self.assertIn("Przebieg nie ma jeszcze checkpointów.", bind["runEmpty"]["text"])
+        self.assertNotIn("Testy kroków", bind["runEmpty"]["text"])
+        self.assertNotIn("Przebieg 2026", bind["runNone"]["text"], "no run: no section")
+        self.assertIn("Plan z osobnego repo: tylko do odczytu", bind["run"]["empty"], "the note stays: no consents here")
 
     def test_a_plan_of_another_repository_is_read_only_and_its_document_is_mounted_by_the_host(self):
         run, none = self.pl["bind"]["readOnly"], self.pl["bind"]["readOnlyNone"]
@@ -605,6 +672,46 @@ class PlanPageAdapter(unittest.TestCase):
         self.assertEqual(self.fetches(out, "/api/doc"), [])
         bind = out["log"]["bindModels"][-1]
         self.assertEqual((bind["readOnly"], bind["external"], bind["page"], bind["doc"]["state"], bind["doc"]["html"]), (True, True, False, "ready", "<p>remote</p>"))
+
+    def test_a_plan_linked_to_a_worktree_without_a_copy_of_it_is_a_document_of_the_tab_that_holds_it(self):
+        nocopy = pitem("b2", "Plan without a copy", "linked", "name", TAB_B, TAB_C, path="docs/plans/b2.md", copyTabs=[TAB_C])
+        out = page(routes={"/api/plans": plans_route(nocopy, LINKED)}, search="?p=" + IDS["b2"])
+        bind = out["log"]["bindModels"][-1]
+        self.assertEqual((bind["state"], bind["noCopy"], bind["page"], bind["doc"]["state"]), ("linked", True, False, "ready"))
+        self.assertEqual(self.fetches(out, "/api/doc"), ["/api/doc?path=docs%2Fplans%2Fb2.md&tab=" + TAB_C], "the copy is read where it lies")
+        self.assertTrue(all("plan=docs%2Fplans%2Fb2.md" not in url for url in self.fetches(out, "/api/status")), "the status of the worktree would pick another plan")
+        held = pitem("b2", "Plan with a copy", "linked", "name", TAB_B, TAB_B, path="docs/plans/b2.md", copyTabs=[TAB_B, TAB_C])
+        out = page(routes={"/api/plans": plans_route(held, NONE_)}, search="?p=" + IDS["b2"])
+        self.assertTrue(any("tab=" + TAB_B in url and "plan=" in url for url in self.fetches(out, "/api/status")), "a worktree that holds a copy is the page")
+
+    def test_the_run_of_a_plan_of_another_repository_goes_to_the_binding_line_and_a_plan_of_a_worktree_gets_none(self):
+        run = {"id": "2026-12-23-run", "inProgress": ["K2"], "checkpoints": [{"time": "08:10", "text": "zrobione: K1"}] * 60, "extra": "x",
+               "tests": {"sections": [{"step": "K1", "title": "t", "state": "failed", "counts": {"passed": 1, "failed": 2, "running": "x", "waiting": -1}}]}}
+        out = page(routes={"/api/plans": plans_route(REMOTE, LINKED), "/api/plan-doc": {"status": 200, "body": {"html": "<p>remote</p>", "run": run}}}, search="?p=" + IDS["f6"])
+        bind = out["log"]["bindModels"][-1]
+        self.assertEqual((bind["readOnly"], bind["page"]), (True, False), "still no page of a worktree and no consent")
+        shown = bind["run"]
+        self.assertEqual((shown["id"], shown["inProgress"], len(shown["checkpoints"])), ("2026-12-23-run", ["K2"], 40), "cut to the size the page shows")
+        self.assertNotIn("extra", shown)
+        self.assertEqual(shown["tests"]["sections"][0]["counts"], {"passed": 1, "failed": 2, "running": 0, "waiting": 0})
+        out = page(routes={"/api/plans": plans_route(REMOTE, LINKED), "/api/plan-doc": {"status": 200, "body": {"html": "<p>remote</p>", "run": {"id": 5}}}}, search="?p=" + IDS["f6"])
+        self.assertIsNone(out["log"]["bindModels"][-1]["run"], "a run that is not an object with an id is nothing")
+        out = page(routes={"/api/plans": plans_route(HIDDEN, LINKED), "/api/doc": {"status": 200, "body": {"html": "<p>x</p>", "run": run}}}, search="?p=" + IDS["i9"])
+        self.assertIsNone(out["log"]["bindModels"][-1]["run"], "only a plan of another repository has a run on this line")
+
+    def test_an_address_that_names_a_plan_survives_a_list_that_comes_after_three_seconds(self):
+        routes = {"/api/plans": {"hold": "plans"}}
+        steps = [{"op": "timeouts"}, {"op": "release", "name": "plans", "body": plans_route(HIDDEN, LINKED)["body"]}]
+        out = page(routes=routes, search="?p=" + IDS["i9"], steps=steps)
+        self.assertEqual(out["location"]["search"], "?p=" + IDS["i9"], "the address is not rewritten while the list is late")
+        self.assertEqual(self.fetches(out, "/api/doc"), ["/api/doc?path=docs%2Fplans%2Fi9.md&tab=" + TAB_C])
+        bind = out["log"]["bindModels"][-1]
+        self.assertEqual((bind["state"], bind["page"], bind["doc"]["state"]), ("linked-hidden", False, "ready"))
+        self.assertEqual(out["log"]["pl"][-1]["selected"], IDS["i9"])
+        steps = [{"op": "timeouts"}, {"op": "release", "name": "plans", "body": plans_route(LINKED, NONE_)["body"]}]
+        out = page(routes={"/api/plans": {"hold": "plans"}}, search="?p=" + IDS["b2"], steps=steps)
+        self.assertEqual(out["location"]["search"], "?p=" + IDS["b2"])
+        self.assertTrue(any("tab=" + TAB_B in url and "plan=" in url for url in self.fetches(out, "/api/status")), "the late list opens the worktree of the plan from the address")
 
     def test_an_ambiguous_plan_is_a_document_too(self):
         out = page(routes={"/api/plans": plans_route(AMBIG, LINKED)}, search="?p=" + IDS["e5"])

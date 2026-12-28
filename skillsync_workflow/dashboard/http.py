@@ -51,6 +51,7 @@ from . import core as engine
 from .. import dashboard_history
 from .. import dashboard_plan_sources
 from .. import dashboard_plans_api
+from . import plan_run
 from .. import plan_worktree_link
 from .. import dashboard_listen
 from . import ports
@@ -1730,6 +1731,7 @@ class TabRegistry:
         self._history_cache = None   # (key, time, answer) of `history_response`
         self._plans_cache = None   # (key, time, state) of `plans_state`
         self._plans_lock = threading.Lock()   # one build of the list at a time: the polls that arrive meanwhile wait for it and take its answer
+        self._plans_refreshing = threading.Lock()   # held by the thread in the background that builds the list for `/api/status` (one at a time)
         self._plan_sources_cache = None   # (time, sources, problems) of `dashboard.plans` (the manifest of the main checkout is read at most `PLAN_SOURCES_CACHE_S` apart)
         self._logged: dict[str, float] = {}   # `log_limited` table of the registry (a lasting refusal is not logged on every refresh)
         self._synced = None   # `tabs_state()` as the state files hold it (`mark_synced`); False after a write that failed; None while no listener tracks it
@@ -2236,6 +2238,34 @@ def plans_state(registry: "TabRegistry") -> dict:
         return state
 
 
+def plans_links(registry: "TabRegistry") -> dict | None:
+    """The `links` of the LAST built list of plans for `/api/status`, never waiting for a build: the answer of a request must not take the seconds that the cold list costs
+    (and never waits for the lock of `plans_state`). A cold cache (nothing built yet) answers None and a stale one is used as it is; in both cases the refresh is
+    started in a thread in the background (one at a time) and a later request has the new links."""
+    cached = registry._plans_cache
+    if cached is None or time.monotonic() - cached[1] >= PLANS_CACHE_S:
+        _refresh_plans_in_background(registry)
+    return None if cached is None else cached[2]["links"]
+
+
+def _refresh_plans_in_background(registry: "TabRegistry") -> None:
+    if not registry._plans_refreshing.acquire(blocking=False):
+        return
+
+    def work():
+        try:
+            plans_state(registry)
+        except Exception as exc:  # noqa: BLE001 - the list is an aid; nothing here may end the thread with a trace
+            log(f"plans: {exc!r}")
+        finally:
+            registry._plans_refreshing.release()
+
+    try:
+        threading.Thread(target=work, name="plans-refresh", daemon=True).start()
+    except RuntimeError:   # no thread to start (the process is closing)
+        registry._plans_refreshing.release()
+
+
 def plans_response(registry: "TabRegistry") -> dict:
     """`GET /api/plans`: `{schema, truncated, count, items[], problems[]}` (the private parts of `plans_state` left out)."""
     state = plans_state(registry)
@@ -2258,8 +2288,27 @@ def plan_document(registry: "TabRegistry", plan_id, lang: str) -> dict | None:
         return None
     text = redact(document["text"])
     title, _fields = engine.parse_header(text)
-    return redact({"path": document["path"], "title": title or document["path"], "status": engine.doc_status(text)[0], "mtime": engine._iso(document["mtime"]),
-                   "size": document["size"], "truncated": False, "readOnly": True, "html": render_markdown(text, document["path"], lang=lang)})
+    answer = {"path": document["path"], "title": title or document["path"], "status": engine.doc_status(text)[0], "mtime": engine._iso(document["mtime"]),
+              "size": document["size"], "truncated": False, "readOnly": True, "html": render_markdown(text, document["path"], lang=lang)}
+    run = plan_run_of(registry, found["worktree"], text, document["path"])
+    if run is not None:
+        answer["run"] = run
+    return redact(answer)
+
+
+def plan_run_of(registry: "TabRegistry", worktree: dict, text: str, rel: str) -> dict | None:
+    """`run` of `GET /api/plan-doc`: the run of the `Przebieg:` line of the plan, read from the root of the worktree the plan is linked to (a registered, visible tab only;
+    never a path from the request or from the document). None for a plan that is not linked, a worktree that is hidden or shut, a missing or unsafe run directory."""
+    if not isinstance(worktree, dict) or worktree.get("state") != "linked" or worktree.get("id") not in registry.ids() or registry.is_shut(worktree["id"]):
+        return None
+    board = registry.board(worktree["id"])
+    run_id = dashboard_plans_api.parse_source_plan({"text": text, "path": rel}).get("run")
+    if board is None or not run_id:
+        return None
+    try:
+        return plan_run.run_view(Path(board.root), run_id, text)
+    except (OSError, ValueError):
+        return None
 
 
 def public_approvals(approvals: dict) -> dict:
@@ -2481,7 +2530,7 @@ PUBLIC_HISTORY_TAB_KEYS = frozenset(("id", "name", "branch", "main"))
 # A row of `plans[]` of `/api/status` and the answer and the rows of `/api/plans` (CORE-2120-KOKPIT-PLANY K4). `worktree` and `steps` have their own lists below.
 PUBLIC_PLAN_KEYS = frozenset(("path", "title", "status", "spec", "run", "milestone", "card", "release", "steps", "worktree", "copies"))
 PUBLIC_PLANS_KEYS = frozenset(("schema", "truncated", "count", "items", "here"))
-PUBLIC_PLANS_ITEM_KEYS = PUBLIC_PLAN_KEYS | {"id", "tab", "readOnly", "sha", "mtime"}
+PUBLIC_PLANS_ITEM_KEYS = PUBLIC_PLAN_KEYS | {"id", "tab", "readOnly", "sha", "mtime", "copyTabs"}
 PUBLIC_WORKTREE_KEYS = frozenset(("id", "name", "branch", "state", "reason", "candidates"))
 PUBLIC_STEPS_KEYS = frozenset(("done", "total"))
 _ABSOLUTE_LOOKING = re.compile(r"^(?:[\\/]|[A-Za-z]:|~)")
@@ -3913,17 +3962,19 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         if not found or found["tab"] is None:
             return query
         worktree = found["worktree"]
-        tab = worktree["id"] if worktree["state"] == "linked" and worktree["id"] in self.tabs.ids() else found["tab"]
+        holds = found.get("copyTabs")   # the worktree of the link may hold no copy of the plan: then the status shows the tab that does, never another plan
+        tab = worktree["id"] if worktree["state"] == "linked" and worktree["id"] in self.tabs.ids() and (holds is None or worktree["id"] in holds) else found["tab"]
         return {**query, "tab": [tab], "plan": [found["rel"]]}
 
     def _link_plans(self, data: dict, tab_id: str) -> None:
-        """`plans[].worktree` of the status of a server with several tabs: the link of every plan of the tab `tab_id` (from the list of `/api/plans`)."""
+        """`plans[].worktree` of the status of a server with several tabs: the link of every plan of the tab `tab_id`, from the list that was built last (`plans_links`:
+        the request never builds it; a plan without a link in it, and every plan while the list is cold, has no `worktree`)."""
         try:
-            links = plans_state(self.tabs)["links"]
+            links = plans_links(self.tabs)
         except Exception as exc:  # noqa: BLE001 - the list is an aid: the status stays answerable
             log(f"plans: {exc!r}")
             return
-        if isinstance(data.get("plans"), list):   # new row objects: the lists of a status the board keeps are never changed
+        if links is not None and isinstance(data.get("plans"), list):   # new row objects: the lists of a status the board keeps are never changed
             data["plans"] = [{**row, "worktree": dict(links[(tab_id, row.get("path"))])} if (tab_id, row.get("path")) in links else row for row in data["plans"]]
 
     def _public_titles(self, board: "Board", data: dict) -> None:

@@ -213,6 +213,7 @@ def _public_row(item, ident, worktree, readonly):
     if not readonly:
         out['copies'] = item.get('copies', 1)
         out['tab'] = item['tab']
+        out['copyTabs'] = list(item.get('copyTabs') or [item['tab']])   # the tabs that hold a copy of the plan (the page opens it as a board only where one exists)
     else:
         out['readOnly'] = True
     if item.get('sha'):
@@ -224,7 +225,7 @@ def _public_row(item, ident, worktree, readonly):
 
 def collect(tabs, entries, hidden, files=(), *, limit=MAX_ROWS, per_tab=MAX_PER_TAB):
     """`{schema, truncated, count, items[], links, index}`: `items` are the rows of `/api/plans`; `links` is `{(tab id, relative path): worktree}` for the plans
-    of the tabs (the link of every copy, for `plans[]` of `/api/status`); `index` is `{plan id: {tab, rel, source, worktree}}` (private: the page asks by id).
+    of the tabs (the link of every copy, for `plans[]` of `/api/status`); `index` is `{plan id: {tab, rel, source, worktree, copyTabs}}` (private: the page asks by id).
     `tabs`: `TabRoot` (the default tab first); `entries`, `hidden`: views of the linker; `files`: rows of `dashboard_plan_sources.read_plans`."""
     tabs = list(tabs)
     linker = _Linker(tabs, entries, hidden)
@@ -277,5 +278,5 @@ def collect(tabs, entries, hidden, files=(), *, limit=MAX_ROWS, per_tab=MAX_PER_
     for item, ident, source, found_link, readonly in rows:
         worktree = _worktree(found_link)
         items.append(_public_row(item, ident, worktree, readonly))
-        index[ident] = {'tab': item['tab'], 'rel': item['rel'], 'source': source if readonly else None, 'worktree': worktree}
+        index[ident] = {'tab': item['tab'], 'rel': item['rel'], 'source': source if readonly else None, 'worktree': worktree, 'copyTabs': None if readonly else list(item.get('copyTabs') or [item['tab']])}
     return {'schema': SCHEMA, 'truncated': cut, 'count': len(items), 'items': items, 'links': links, 'index': index}

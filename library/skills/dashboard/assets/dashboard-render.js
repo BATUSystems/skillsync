@@ -679,10 +679,14 @@
     "ui.plans.filter.waiting": "Czeka",
     "ui.plans.filterAria": "Filtr statusu",
     "ui.plans.hiddenPlan.body": "Postęp i zgody nie są ładowane z worktree, którego Kokpit nie pokazuje. Dołącz je poleceniem `skillsync dashboard attach KATALOG`.",
+    "ui.plans.hiddenPlan.bodyInactive": "Kokpit chowa worktree bez aktywności dłużej niż `dashboard.worktrees.inactive_days` dni. Wznów w nim pracę, zwiększ tę wartość w manifeście albo przypnij je poleceniem `skillsync dashboard attach KATALOG`.",
+    "ui.plans.hiddenPlan.bodyLimit": "Kokpit pokazuje ograniczoną liczbę zakładek, a to worktree jest poza tym limitem. Przypnij je poleceniem `skillsync dashboard attach KATALOG` albo odłącz zbędne poleceniem `skillsync dashboard detach KATALOG`.",
     "ui.plans.hiddenPlan.title": "Worktree planu jest ukryte",
     "ui.plans.listAria": "Lista planów (strzałki, Enter)",
     "ui.plans.loading": "Wczytuję listę planów…",
     "ui.plans.milestones": "Milestone’y",
+    "ui.plans.noCopy.body": "Plan wskazuje worktree, które nie ma jego kopii, więc pokazujemy treść z worktree, które ją ma. Zgody są tylko tam, gdzie plan leży.",
+    "ui.plans.noCopy.title": "Plan nie ma kopii w worktree",
     "ui.plans.noVersion": "Bez wersji",
     "ui.plans.none.body": "Pokazujemy treść planu z repozytorium. Kroki, checkpointy i testy pojawią się, gdy po „GO plan” powstanie worktree.",
     "ui.plans.none.title": "Plan jeszcze nie jest realizowany",
@@ -694,10 +698,10 @@
     "ui.plans.otherTitle": "Inne worktree",
     "ui.plans.pinsAria": "Widoki serwera",
     "ui.plans.problems": "Źródło planów zgłosiło problemy: {n}",
-    "ui.plans.readOnlyPlan.body": "Treść planu czyta osobna trasa odczytu dokumentu. Zgody i zmiana statusu są tylko w worktree, które realizuje plan.",
+    "ui.plans.readOnlyPlan.body": "Treść planu czyta osobna trasa odczytu dokumentu. Zgody i zmiana statusu są tylko w worktree, które realizuje plan; postęp, checkpointy i testy pokazujemy z worktree po linii „Przebieg:”, gdy je Kokpit widzi.",
     "ui.plans.readOnlyPlan.title": "Plan z osobnego repo: tylko do odczytu",
     "ui.plans.reason.hidden": "Worktree jest ukryte.",
-    "ui.plans.reason.inactive": "Worktree jest nieaktywne ponad 7 dni (inactive).",
+    "ui.plans.reason.inactive": "Worktree jest nieaktywne dłużej niż dashboard.worktrees.inactive_days (inactive).",
     "ui.plans.reason.limit": "Worktree jest poza limitem widocznych zakładek (limit).",
     "ui.plans.reason.main": "z linii „Katalog:” planu: główny katalog",
     "ui.plans.reason.name": "z linii „Katalog:” planu",
@@ -716,6 +720,14 @@
     "ui.plans.reason.unattached": "Worktree jest niedołączone (unattached).",
     "ui.plans.rowAria": "{title}: {status}, {pct}%",
     "ui.plans.rowAriaMore": "{title}: {status}, {pct}%, {more}",
+    "ui.plans.run.aria": "Przebieg planu",
+    "ui.plans.run.checkpoints": "Checkpointy ({n})",
+    "ui.plans.run.empty": "Przebieg nie ma jeszcze checkpointów.",
+    "ui.plans.run.inProgress": "W toku: {ids}",
+    "ui.plans.run.tests": "Testy kroków",
+    "ui.plans.run.testsLine": "{step}: zaliczone {passed}, niezaliczone {failed}, w toku {running}, czeka {waiting}",
+    "ui.plans.run.testsNoStep": "bez kroku",
+    "ui.plans.run.title": "Przebieg {id}",
     "ui.plans.search": "Szukaj planu",
     "ui.plans.status.abandoned": "porzucony",
     "ui.plans.status.archived": "zarchiwizowany",
@@ -5341,6 +5353,16 @@
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Escape" && menuFor) { const id = menuFor; menuFor = null; pendingFocus = "menu:" + id; render(); return; }
       if (!PL_KEYS.includes(e.key)) return;
+      const menu = e.target && typeof e.target.closest === "function" ? e.target.closest('[role="menu"]') : null;
+      if (menu) {   // the arrows inside the menu of a row walk its items (they never move the focus to the list)
+        const items = Array.from(menu.querySelectorAll('[role="menuitem"]'));
+        if (!items.length) return;
+        const at = items.indexOf(e.target);
+        const to = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (Math.max(at, 0) + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : items.length - 1)) % items.length;
+        e.preventDefault();
+        items[to].focus({ preventScroll: false });
+        return;
+      }
       const rows = root.querySelectorAll(".pl-row");
       const list = Array.from(rows);
       if (!list.length) return;
@@ -5366,7 +5388,7 @@
       const label = more.length ? t("ui.plans.rowAriaMore", { title: plain(item.title), status, pct, more: more.join(", ") }) : t("ui.plans.rowAria", { title: plain(item.title), status, pct });
       const chip = item.readOnly ? t("ui.plans.chip.readOnly") : item.worktree && item.worktree.state === "linked-hidden" ? t("ui.plans.chip.hidden") : "";
       return h("button", { type: "button", class: "pl-row" + (selected ? " is-sel" : ""), "data-pl-id": item.id, "data-pl-focus": "row:" + item.id, "aria-label": label,
-        "aria-current": selected ? "true" : null, tabindex: selected || (!model.selected && model.__first === item.id) ? "0" : "-1", on: { click: () => { pendingFocus = "row:" + item.id; call("onSelect", item.id); } } },
+        "aria-current": selected ? "true" : null, tabindex: selected || (!model.__shown && model.__first === item.id) ? "0" : "-1", on: { click: () => { pendingFocus = "row:" + item.id; call("onSelect", item.id); } } },
       h("span", { class: "pl-dot " + plDot(item), "aria-hidden": "true" }),
       h("span", { class: "pl-title" }, item.title),
       chip ? h("span", { class: "pl-chip" }, chip) : null,
@@ -5427,6 +5449,7 @@
       const done = m.mode === "done";
       const rows = planListRows(m.items, { mode: done ? "done" : "plans", filter: m.filter, query: m.query });
       m.__first = rows.length ? rows[0].id : null;
+      m.__shown = Boolean(m.selected) && rows.some((row) => row.id === m.selected);   // a selected plan that the filter hides leaves the Tab entry to the first visible row
       hosts.pins.setAttribute("aria-label", t("ui.plans.pinsAria"));
       fill(hosts.pins,
         m.pins && m.pins.milestones ? pin("milestones", t("ui.plans.milestones"), "i-flag", m.pins.milestones, null) : null,
@@ -5482,6 +5505,7 @@
   // ------------------------------------------------------------------ powiązanie wybranego planu z worktree (K5): wiersz „Realizacja”, stany bez ładowanej strony, treść planu tylko do odczytu
   // Model `update(model)`: null (nic nie rysuje, korzeń ukryty) albo
   //   { lang, title, state: "linked" | "none" | "ambiguous" | "linked-hidden", reason, name, branch, candidates: [name], newest: bool, readOnly, external, steps: { done, total } | null,
+  //     noCopy: bool (plan związany z worktree, które nie ma jego kopii), run: { id, checkpoints[], inProgress[], tests } | null (plan tylko do odczytu),
   //     actions: [{ action, disabled }], page: bool (strona planu z worktree stoi pod spodem: nie rysujemy komunikatu ani treści), doc: { state: "loading" | "ready" | "error", html } | null }.
   // `deps`: t, mountHtml(el, html), onAction(action).
   const PB_REASON = { "name+branch": "nameBranch", "name+copy": "nameCopy", "no-directory": "noDirectory", "not-found": "notFound", "no-main": "noMain", "name-collision": "nameCollision", "no-run-record": "noRunRecord" };
@@ -5523,7 +5547,8 @@
     }
     function body(m) {
       if (m.page) return null;
-      const kind = m.readOnly ? "readOnlyPlan" : m.state === "linked-hidden" ? "hiddenPlan" : m.state === "ambiguous" ? "ambiguousPlan" : m.state === "none" ? "none" : "";
+      const kind = m.readOnly ? "readOnlyPlan" : m.noCopy ? "noCopy" : m.state === "linked-hidden" ? "hiddenPlan" : m.state === "ambiguous" ? "ambiguousPlan" : m.state === "none" ? "none" : "";
+      const bodyKey = kind === "hiddenPlan" && (m.reason === "inactive" || m.reason === "limit") ? "ui.plans.hiddenPlan.body" + (m.reason === "inactive" ? "Inactive" : "Limit") : "ui.plans." + kind + ".body";
       const total = m.steps && m.steps.total > 0 ? m.steps.total : 0;
       const pct = total ? Math.round((m.steps.done * 100) / total) : 0;
       const fillEl = h("div", { class: "fill" });
@@ -5531,13 +5556,33 @@
       const label = total ? t("ui.plans.steps", { pct, done: m.steps.done, total }) : t("ui.plans.stepsNone");
       const progress = h("div", { class: "pl-prog" }, h("span", { class: "strong" }, label),
         h("div", { class: "bar thin", role: "progressbar", "aria-label": label, "aria-valuenow": String(pct), "aria-valuemin": "0", "aria-valuemax": "100" }, fillEl));
-      const note = kind ? h("div", { class: "empty pl-empty" }, h("p", { class: "strong" }, t("ui.plans." + kind + ".title")), h("p", { class: "t-hint" }, rich(t("ui.plans." + kind + ".body")))) : null;
+      const note = kind ? h("div", { class: "empty pl-empty" }, h("p", { class: "strong" }, t("ui.plans." + kind + ".title")), h("p", { class: "t-hint" }, rich(t(bodyKey)))) : null;
       let content = null;
       if (m.doc) {
         if (m.doc.state === "ready" && typeof deps.mountHtml === "function") { content = h("article", { class: "md pl-doc" }); deps.mountHtml(content, String(m.doc.html || "")); }
         else content = h("p", { class: "t-hint", role: "status" }, t(m.doc.state === "error" ? "ui.plans.docError" : "ui.plans.docLoading"));
       }
-      return [progress, note, content];
+      return [progress, note, runBlock(m.run), content];
+    }
+    // The run of a plan of another repository (`/api/plan-doc` → `run`): in-progress steps, tests of the steps and the newest checkpoints; read only, no action.
+    function runBlock(run) {
+      if (!run || typeof run !== "object") return null;
+      const list = (items) => (Array.isArray(items) ? items : []);
+      const checkpoints = list(run.checkpoints), tests = run.tests && typeof run.tests === "object" ? run.tests : null;
+      const parts = [h("p", { class: "strong" }, t("ui.plans.run.title", { id: String(run.id || "") }))];
+      const inProgress = list(run.inProgress);
+      if (inProgress.length) parts.push(h("p", { class: "t-hint" }, t("ui.plans.run.inProgress", { ids: inProgress.join(", ") })));
+      if (tests && list(tests.sections).length) {
+        parts.push(h("p", { class: "strong" }, t("ui.plans.run.tests")));
+        parts.push(h("ul", { class: "pl-run-tests" }, list(tests.sections).map((section) => {
+          const counts = section.counts || {}, name = section.title ? section.step + " " + section.title : section.step || t("ui.plans.run.testsNoStep");
+          return h("li", { class: section.state === "failed" ? "s-warn" : "" }, t("ui.plans.run.testsLine", { step: name, passed: counts.passed || 0, failed: counts.failed || 0, running: counts.running || 0, waiting: counts.waiting || 0 }));
+        })));
+      }
+      parts.push(h("p", { class: "strong" }, t("ui.plans.run.checkpoints", { n: checkpoints.length })));
+      parts.push(checkpoints.length ? h("ul", { class: "pl-run-log" }, checkpoints.map((item) => h("li", null, h("code", null, String(item.time || "")), " ", String(item.text || ""))))
+        : h("p", { class: "t-hint" }, t("ui.plans.run.empty")));
+      return h("section", { class: "pl-run", "aria-label": t("ui.plans.run.aria") }, parts);
     }
     function render() {
       const m = model;

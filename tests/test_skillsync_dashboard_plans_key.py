@@ -205,6 +205,24 @@ class MainManifestOnly(Base):
             found, problems = token.plan_sources(project, str(worktree), {})
         self.assertEqual((len(found), problems), (1, []))
 
+    def test_an_unknown_key_of_another_dashboard_entry_is_a_problem_of_the_plans_not_a_silence(self):
+        from skillsync_workflow.dashboard import token
+        main_dir = child(self.tmp, 'main-co')
+        (main_dir / '.github').mkdir(parents=True)
+        project = SimpleNamespace(main_path=str(main_dir))
+        asked = {'dashboard': {'plans': [str(self.repo)], 'future_key': 1}}
+        (main_dir / '.github' / '.skillsync.yaml').write_text(f'name: x\ndashboard:\n  future_key: 1\n  plans:\n    - {self.repo}\n', encoding='utf-8')
+        with mock.patch.object(listen, 'machine_section', return_value=machine([self.allowed])):
+            found, problems = token.plan_sources(project, str(main_dir), asked)
+        self.assertEqual(found, [])
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].startswith('dashboard.plans: ignored'), problems)
+        self.assertIn('future_key', problems[0])
+        self.assertNotIn(str(self.tmp), problems[0])
+        (main_dir / '.github' / '.skillsync.yaml').write_text('name: x\ndashboard:\n  future_key: 1\n', encoding='utf-8')   # no `plans` asked: nothing to explain
+        with mock.patch.object(listen, 'machine_section', return_value=machine([self.allowed])):
+            self.assertEqual(token.plan_sources(project, str(main_dir), {'dashboard': {'future_key': 1}}), ([], []))
+
     def test_without_a_main_checkout_there_is_nothing(self):
         from skillsync_workflow.dashboard import token
         found, problems = token.plan_sources(SimpleNamespace(main_path=None), str(self.tmp), manifest([str(self.repo)]))

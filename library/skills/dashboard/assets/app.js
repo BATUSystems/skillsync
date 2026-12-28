@@ -567,7 +567,10 @@
   const planOf = (id) => st.pl.items.find((item) => item.id === id) || null;
   const planTab = (item) => (item.worktree && item.worktree.state === "linked" && item.worktree.id ? item.worktree.id : item.tab || null);
   // A plan has the page of its worktree only when it is linked to a visible tab; every other plan (no worktree, hidden, ambiguous, another repository) is read as a document.
-  const onBoard = (item) => !item.readOnly && Boolean(item.worktree) && item.worktree.state === "linked" && st.tabs.some((tab) => tab.id === item.worktree.id);
+  // The worktree of the link must hold a copy of the plan: else the status of that worktree would choose another plan by itself (`noCopy`: the plan is read as a document of the tab that has it).
+  const linkedVisible = (item) => !item.readOnly && Boolean(item.worktree) && item.worktree.state === "linked" && st.tabs.some((tab) => tab.id === item.worktree.id);
+  const hasCopy = (item) => !Array.isArray(item.copyTabs) || item.copyTabs.includes(item.worktree.id);
+  const onBoard = (item) => linkedVisible(item) && hasCopy(item);
   const histRows = () => ((st.hist.data || st.histLite || { items: [] }).items);
   const histOf = (item) => histRows().find((row) => row.path === item.path && (!item.sha || row.sha === item.sha)) || null;
   const planWaiting = (item) => { const tab = planTab(item); if (!tab) return false; return tab === st.tab || !st.multi ? openWaiting(st.data) : Boolean(st.light[tab]); };
@@ -623,7 +626,8 @@
     if (!item) return null;
     const wt = item.worktree || {}, doc = st.pdoc && st.pdoc.id === item.id ? st.pdoc : null;
     return { lang: board.lang(), title: item.title, state: wt.state, reason: wt.reason, name: wt.name || "", branch: wt.branch || "", candidates: wt.candidates || [], newest: wt.reason === "newest",
-      readOnly: Boolean(item.readOnly), external: Boolean(item.readOnly), steps: item.steps, page: onBoard(item), doc: doc ? { state: doc.state, html: doc.html } : null };
+      readOnly: Boolean(item.readOnly), external: Boolean(item.readOnly), noCopy: linkedVisible(item) && !hasCopy(item), steps: item.steps, page: onBoard(item),
+      run: item.readOnly && doc && doc.run ? doc.run : null, doc: doc ? { state: doc.state, html: doc.html } : null };
   }
   function renderPlans() {
     if (!plansView || !plansMode()) return;
@@ -655,7 +659,7 @@
     const items = body.items.filter((it) => it && typeof it.id === "string" && PLAN_RE.test(it.id) && typeof it.path === "string" && it.path).slice(0, 1000).map((it) => {
       const wt = it.worktree && typeof it.worktree === "object" ? it.worktree : {};
       const row = { id: it.id, path: text(it.path, 400), title: text(it.title, 400) || text(it.path, 400), status: typeof it.status === "string" ? it.status : "", tab: typeof it.tab === "string" && TAB_RE.test(it.tab) ? it.tab : null,
-        readOnly: it.readOnly === true, sha: text(it.sha, 64), mtime: typeof it.mtime === "string" ? it.mtime : "", copies: Math.max(1, num(it.copies)),
+        readOnly: it.readOnly === true, copyTabs: Array.isArray(it.copyTabs) ? it.copyTabs.filter((id) => typeof id === "string" && TAB_RE.test(id)).slice(0, 64) : null, sha: text(it.sha, 64), mtime: typeof it.mtime === "string" ? it.mtime : "", copies: Math.max(1, num(it.copies)),
         worktree: { id: typeof wt.id === "string" && TAB_RE.test(wt.id) ? wt.id : null, name: text(wt.name, 200), branch: text(wt.branch, 200), state: LINK_STATES.includes(wt.state) ? wt.state : "none", reason: text(wt.reason, 40),
           candidates: Array.isArray(wt.candidates) ? wt.candidates.filter((n) => typeof n === "string").map((n) => text(n, 200)).slice(0, 16) : [] } };
       for (const key of ["card", "release", "milestone"]) if (typeof it[key] === "string" && it[key]) row[key] = text(it[key], 80);
@@ -681,7 +685,10 @@
       st.plansApi = true;
       Object.assign(pl, data, { state: "ready", error: "" });
       reconcilePlans();
-      if (first && st.started) { showPanels(); }
+      if (first && st.started) {
+        if (st.lateAddress) { st.lateAddress = false; if (st.p && !st.archive && !st.ms && planOf(st.p)) choosePlan(st.p, { push: false }); }   // the list came after the first paint (>3 s): the address `?p=` is served now, not dropped
+        showPanels();
+      }
       renderBar();
     } catch {
       if (mine === pl.seq && st.plansApi === true) { pl.state = pl.items.length ? "ready" : "error"; pl.error = board.t("ui.noConnection"); renderBar(); }
@@ -693,6 +700,18 @@
     if (st.p && !planOf(st.p)) st.p = null;
     const item = st.bind ? planOf(st.bind) : null;
     if (item) loadPlanDoc(item);
+  }
+  // The run of a plan of another repository (`/api/plan-doc` → `run`): only the fields the page shows, cut to their sizes.
+  function cleanRun(run) {
+    if (!run || typeof run !== "object" || typeof run.id !== "string") return null;
+    const ids = (list) => (Array.isArray(list) ? list.filter((v) => typeof v === "string").slice(0, 60).map((v) => text(v, 40)) : []);
+    const tests = run.tests && typeof run.tests === "object" && Array.isArray(run.tests.sections) ? { sections: run.tests.sections.slice(0, 30).filter((x) => x && typeof x === "object").map((x) => {
+      const c = x.counts && typeof x.counts === "object" ? x.counts : {}, n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+      return { step: typeof x.step === "string" ? text(x.step, 40) : "", title: typeof x.title === "string" ? text(x.title, 200) : "", state: typeof x.state === "string" ? text(x.state, 20) : "",
+        counts: { passed: n(c.passed), failed: n(c.failed), running: n(c.running), waiting: n(c.waiting) } };
+    }) } : null;
+    return { id: text(run.id, 120), inProgress: ids(run.inProgress), tests,
+      checkpoints: Array.isArray(run.checkpoints) ? run.checkpoints.slice(0, 40).filter((x) => x && typeof x === "object").map((x) => ({ time: text(x.time, 8), text: text(x.text, 600) })) : [] };
   }
   async function loadPlanDoc(item) {
     const key = item.id + "|" + (item.sha || "") + "|" + (item.mtime || "");
@@ -707,7 +726,7 @@
       const body = (await r.json().catch(() => ({}))) || {};
       if (mine !== st.pdocSeq) return;
       if (!r.ok) throw new Error("HTTP " + r.status);
-      st.pdoc = { key, id: item.id, state: "ready", html: typeof body.html === "string" ? body.html : "" };
+      st.pdoc = { key, id: item.id, state: "ready", html: typeof body.html === "string" ? body.html : "", run: item.readOnly ? cleanRun(body.run) : null };
     } catch {
       if (mine !== st.pdocSeq) return;
       st.pdoc = { key, id: item.id, state: "error", html: "" };
@@ -1326,7 +1345,7 @@
     let patience = null;
     await Promise.race([Promise.all([loadTabs(), loadPlans()]), new Promise((resolve) => { patience = setTimeout(resolve, 3000); })]);
     if (typeof clearTimeout === "function") clearTimeout(patience);
-    if (plansMode()) startPlanAddress();
+    if (plansMode()) startPlanAddress(); else if (st.p) st.lateAddress = true;
     st.started = true;
     if (inArchive()) { showPanels(); renderBar(); loadArchive(); }
     let hash = decodeHash();
