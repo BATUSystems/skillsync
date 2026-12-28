@@ -61,9 +61,8 @@ class DocManifest(WorkflowFixture):
 
     def test_plan_status_changes_with_the_manifest(self):
         path = self.put(PLAN, fit(b'# Plan\n\nStatus: draft\n\nrest\n'))
-        for action, source, target in (('approve', 'draft', 'approved'),):
-            report = self.doc('plan', action, PLAN, '--manifest', self.manifest_file)
-            self.assertEqual((report['status'], report['from'], report['to']), ('PASS', source, target))
+        report = self.doc('plan', 'approve', PLAN, '--manifest', self.manifest_file)
+        self.assertEqual((report['status'], report['from'], report['to']), ('PASS', 'draft', 'approved'))
         path.write_bytes(path.read_bytes().replace(b'Status: approved', b'Status: done'))
         for action, source, target in (('archive', 'done', 'archived'), ('unarchive', 'archived', 'done')):
             with self.subTest(action):
@@ -80,6 +79,7 @@ class DocManifest(WorkflowFixture):
         self.assertEqual((report['status'], report['from'], report['to']), ('PASS', 'approved', 'archived'))
         self.assertIn(b'Status: archived', path.read_bytes())
         self.assertEqual(self.outside_listing(), ['manifest.yaml'])
+        self.assertTrue((self.ops / '.skillsync/audit/plan-status.jsonl').is_file(), 'K4: the audit stays under <path>')
 
     def test_without_the_flag_a_repository_without_a_manifest_is_refused_as_before(self):
         path = self.put(SPEC, b'Status: draft\n')

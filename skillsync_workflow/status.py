@@ -1565,7 +1565,7 @@ def _cmd_doc(args):
     folder = 'specs' if args.doc_kind == 'spec' else 'plans'
     try:
         try:
-            root, manifest = read_project(args.path, args.manifest)
+            root, _ = read_project(args.path, args.manifest)
         except (ValueError, yaml.YAMLError) as error:   # a bad --manifest file is refused with the flag in the reason (K3)
             if args.manifest is None or '--manifest' in str(error):
                 raise
