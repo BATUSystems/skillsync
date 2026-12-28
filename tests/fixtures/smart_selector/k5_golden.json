@@ -1,0 +1,127 @@
+{
+  "fallback-plan": {
+    "affected_modules": [
+      "core"
+    ],
+    "base": null,
+    "checks": [
+      {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('1 passed')"
+        ],
+        "cwd": "<root>",
+        "id": "core",
+        "kind": "test",
+        "required": true,
+        "timeout": 300.0
+      }
+    ],
+    "direct_files": [],
+    "fallback": true,
+    "files": [
+      "core/base.py",
+      "zz.py"
+    ],
+    "profile": "quick",
+    "reasons": [
+      {
+        "path": "zz.py",
+        "reason": "unmapped-or-deleted-unknown"
+      }
+    ],
+    "status": "NOT_RUN",
+    "test_only": null,
+    "uncovered": [
+      "zz.py"
+    ],
+    "warnings": []
+  },
+  "plan": {
+    "affected_modules": [
+      "core"
+    ],
+    "base": null,
+    "checks": [
+      {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('1 passed')"
+        ],
+        "cwd": "<root>",
+        "id": "core",
+        "kind": "test",
+        "required": true,
+        "timeout": 300.0
+      }
+    ],
+    "direct_files": [],
+    "fallback": false,
+    "files": [
+      "core/base.py"
+    ],
+    "profile": "quick",
+    "reasons": [],
+    "status": "NOT_RUN",
+    "test_only": null,
+    "uncovered": [],
+    "warnings": []
+  },
+  "run": {
+    "affected_modules": [
+      "core"
+    ],
+    "base": null,
+    "checks": [
+      {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('1 passed')"
+        ],
+        "cwd": "<root>",
+        "id": "core",
+        "kind": "test",
+        "required": true,
+        "timeout": 300.0
+      }
+    ],
+    "direct_files": [],
+    "execution": {
+      "interrupted": false,
+      "results": [
+        {
+          "exit_code": 0,
+          "id": "core",
+          "reason": "Check completed with required evidence",
+          "required": true,
+          "status": "PASS",
+          "tests_run": 1,
+          "tests_skipped": 0
+        }
+      ],
+      "status": "PASS"
+    },
+    "fallback": false,
+    "files": [
+      "core/base.py"
+    ],
+    "profile": "quick",
+    "reasons": [],
+    "status": "PASS",
+    "summary": {
+      "blocked": 0,
+      "failed": 0,
+      "not_run": 0,
+      "passed": 1,
+      "planned": 1,
+      "ran": 1,
+      "tests_counted": 1
+    },
+    "test_only": null,
+    "uncovered": [],
+    "warnings": []
+  }
+}
