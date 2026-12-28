@@ -39,7 +39,19 @@ def split(secret, *markers):
 def two_nodes():
     """The pair of the review: the shorter secret stands whole in one inline element, the rest of the longer one after it."""
     return {'code span': f'`{SHORT}`{TAIL}', 'heading': f'## {SHORT}**{TAIL}**', 'emphasis': f'*{SHORT}*{TAIL}',
-            'strike': f'~~{SHORT}~~{TAIL}', 'hidden character too': f'**{SHORT}**\u200b{TAIL[:3]}\ufe0f{TAIL[3:]}'}
+            'strike': f'~~{SHORT}~~{TAIL}', 'hidden character too': f'**{SHORT}**\u200b{TAIL[:3]}\ufe0f{TAIL[3:]}',
+            # review M123 r1, M3-1: the renderer strips the content of a code span, so white space at its edges joins the text too
+            'code span, space before the closing tick': f'`{SHORT} `{TAIL}', 'code span, space after the opening tick': f'{SHORT}` {TAIL}`',
+            'code span, line wrapped inside': f'`{SHORT}\n`{TAIL}', 'heading, code span with spaces': f'## `  {SHORT}  `{TAIL}',
+            # review M123 r2, M-B: the renderer drops the prefix of a quoted line and joins the lines of the quote
+            'quote, code span wrapped': f'> `{SHORT}\n> `{TAIL}', 'nested quote, code span wrapped': f'> > `{SHORT}\n> >  `{TAIL}',
+            'quote, space after the opening tick': f'> {SHORT}`\n> {TAIL}`',
+            # review M123 r3, R3-1: a lone CR ends a line for the renderer, and it strips any white space around the quote mark
+            'quote, lone CR': f'> `{SHORT}\r> `{TAIL}`', 'quote, no-break space before the mark': f'> `{SHORT}\n\u00a0> `{TAIL}`',
+            'quote, form feed before the mark': f'> `{SHORT}\n\x0c> `{TAIL}`',
+            'nested quote, no-break space between the marks': f'>\u00a0> `{SHORT}\n>\u00a0> `{TAIL}`',
+            # review M123 r3, R3-n2: an autolink drops its angle brackets
+            'autolink': f'<https://example.invalid/{SHORT}>{TAIL}'}
 
 
 def one_secret():
@@ -49,7 +61,11 @@ def one_secret():
             'own markers, plain': (MARKED, MARKED), 'own markers, split by others': (MARKED, split(MARKED, '`', '`')),
             'own markers, in a heading': (MARKED, '## ' + split(MARKED, '**', '**')),
             'own markers, one dropped': (MARKED, MARKED.replace('_', '**')),
-            'own markers, first piece in code': (MARKED, f'`{MARKED[:4]}`{MARKED[4:]}')}
+            'own markers, first piece in code': (MARKED, f'`{MARKED[:4]}`{MARKED[4:]}'),
+            'code span with spaces at its edge': (PLAIN, f'`{PLAIN[:6]} `{PLAIN[6:]}'),
+            # review M123 r2, m-A: the renderer strips Unicode white space at the edges of a code span too
+            'code span, no-break space at its edge': (PLAIN, f'`{PLAIN[:6]}\u00a0`{PLAIN[6:]}'),
+            'code span, ideographic space at its edge': (PLAIN, f'`{PLAIN[:6]}\u3000`{PLAIN[6:]}')}
 
 
 class Leaks(unittest.TestCase):
@@ -104,6 +120,37 @@ class ReadMasked(Leaks):
                 self.assertIn('[REDACTED]', result)
                 self.assertTrue(result.startswith('a ') and result.endswith(' z\n'), 'the text around the secret is gone')
 
+    def test_a_secret_with_white_space_next_to_a_mark(self):
+        """Review M123 r2, M-A: white space of the secret itself stands next to a mark, which the renderer keeps (outside a code span) or drops
+        (at the edge of one); the secret is found either way, alone and as the longer one of a pair."""
+        spaced = PLAIN[:5] + ' ' + PLAIN[5:9] + ' ' + PLAIN[9:]
+        for text in (f'{spaced[:5]} `{spaced[6:10]}` {spaced[11:]}', f'*{spaced[:5]}* {spaced[6:]}', f'`{spaced[:5]} `{spaced[6:]}'):
+            with self.subTest(text=len(text)):
+                self.environment(spaced)
+                result = self.read(f'a {text} z\n')
+                self.assert_no_piece(result, [spaced, PLAIN])
+                self.assertTrue(result.startswith('a ') and result.endswith(' z\n'), 'the text around the secret is gone')
+        longer = SHORT + ' ' + TAIL
+        for secrets in ((SHORT, longer), (longer, SHORT)):
+            self.environment(*secrets)
+            # review M123 r3, R3-2: without any mark the renderer still joins the lines of a paragraph and of a quote
+            for text in (f'`{SHORT}` {TAIL}', f'**{SHORT}** {TAIL}', f'{SHORT} `{TAIL}`', f'{SHORT}\n{TAIL}', f'> {SHORT}\n> {TAIL}'):
+                with self.subTest(text=text.replace(SHORT, 'S').replace(TAIL, 'T'), first=len(secrets[0])):
+                    result = self.read(f'a\n\n{text}\n\nz\n')
+                    self.assertFalse(TAIL[:4] in result, 'the tail of the longer secret stays')
+                    self.assert_no_piece(result, [SHORT])
+
+    def test_linear_on_long_white_space(self):
+        """Review M123 r2, m-B: a long run of white space that no backtick ends (and a long line that no quote mark starts) costs linear time."""
+        import time
+        self.environment(PLAIN)
+        text = f'`{PLAIN[:6]}`{PLAIN[6:]}' + ' ' * 200_000 + 'x\n' + ' ' * 200_000 + 'y\n'
+        started = time.monotonic()
+        result = self.read(text)
+        self.assertLess(time.monotonic() - started, 10, 'the mask is not linear')
+        self.assertIn('[REDACTED]', result)
+        self.assert_no_piece(result[:100], [PLAIN])
+
     def test_only_the_secret_and_the_markers_inside_it_are_replaced(self):
         self.environment(PLAIN)
         self.assertEqual(self.read(f'# a_b\n\n*c* **{split(PLAIN, "*", "`")}** d_e\n'), '# a_b\n\n*c* **[REDACTED]** d_e\n')
@@ -128,6 +175,22 @@ class ReadMasked(Leaks):
         text = f'# *T* {SHORT}\n\n`{LONG}` _x_ {MARKED} **y**\n'
         self.assertEqual(self.read(text), '# *T* [REDACTED]\n\n`[REDACTED]` _x_ [REDACTED] **y**\n')
         self.assertEqual(self.read(text), redact(text))
+
+    def test_control_a_short_form_without_markers_is_not_searched(self):
+        """Review M123 r1, m3-1: a secret whose form without the marks is shorter than `SECRET_MIN_LENGTH` (here 4 letters of 8 characters)
+        would hide every occurrence of an ordinary word (D6); it is still found whole in the source."""
+        secret = '__' + 'ro' + 'ot' + '__'
+        self.environment(secret)
+        self.assertEqual(self.read('the root of *x* and the rooted tree\n'), 'the root of *x* and the rooted tree\n')
+        self.assertEqual(self.read(f'a {secret} *z*\n'), 'a [REDACTED] *z*\n')
+
+    def test_control_the_threshold_of_a_form(self):
+        """Review M123 r4, R4-n1: a form of 7 characters is not searched for, a form of 8 is (`SECRET_MIN_LENGTH`)."""
+        seven, eight = '`' + PLAIN[:3] + ' ' + PLAIN[3:7] + '`', '`' + PLAIN[:4] + ' ' + PLAIN[4:8] + '`'
+        self.environment(seven)
+        self.assertEqual(self.read(f'*{PLAIN[:7]}* z\n'), f'*{PLAIN[:7]}* z\n')
+        self.environment(eight)
+        self.assertEqual(self.read(f'*{PLAIN[:8]}* z\n'), '*[REDACTED]* z\n')
 
     def test_control_a_secret_of_markers_only_hides_nothing_else(self):
         self.environment('*' * 9, 'a' + '_' * 8 + 'b')
