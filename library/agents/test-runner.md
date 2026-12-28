@@ -12,6 +12,7 @@ Przeczytaj sekcję TESTY planu i wskazane instrukcje/skille. Komendy/cwd bierz
 z planu, potem `.github/.skillsync.yaml` (`tests.command`), potem dokumentacji projektu.
 Jedna komenda backendu nie zastępuje testów frontendu/builda wymaganych przez plan.
 Testy kroku planu uruchamiaj przez `skillsync test-run --run <id> --step <id> -- <komenda>` (id podaje zlecenie): inaczej wynik nie jest widoczny na Kokpicie ani dowodem kroku `[T]`.
+Gdy zlecenie wskazuje kontrolę z planu `smart-test` (bez własnej komendy), użyj `skillsync test-run --run <id> --step <id> --selected` zamiast `-- <komenda>`: polecenie bierze się z planu `--profile quick`, a selektor zawęża je, gdy działa. Pełny bieg kontroli rdzenia wymaga `--timeout 19500`; zawężony bieg nie zastępuje bramki przed scaleniem.
 Jeśli dostępne, użyj planu `skillsync smart-test`/`validate` i jego powodów selekcji.
 Cache dobiera komendy, nie potwierdza wyników; final obejmuje wymagane warstwy.
 

@@ -210,6 +210,10 @@ Tokeny dopasowywane przez programy, np. prefiksy `WARNING:` i `ERROR:`, nie są 
 ([layers-authoring](layers-authoring.md#warstwa-dołączona-przez-klucz-języka)). **Pliki śledzone w repozytorium projektu** idą za kluczem manifestu, nie
 maszyny ([manifest](manifest.md)). Po zmianie klucza: `skillsync link`, potem `skillsync-ctl restart` i restart serwerów.
 
+## Selektor testów projektu (nie klucz maszyny)
+
+Klucz `workflow.testing.selector` jest w manifeście projektu (`.github/.skillsync.yaml`), a nie w configu maszyny. Opis pól, stanów i zachowania: `library/skills/workflow/references/configuration.md` oraz skill `smart-test`. Lokalne `workflow.testing` i `workflow.validation` przesłaniają listy rdzenia: [development.md](development.md), sekcja „Migracja lokalnych manifestów”.
+
 ## Pozostałe klucze
 
 | Klucz | Typ | Znaczenie |

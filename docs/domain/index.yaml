@@ -204,3 +204,7 @@ entries:
     title: "Plik backlogu projektu bez trackera i plik postępu (workflow.backlog): format, reguła tylko odczytu i tylko dopisu, kotwica, reguła dnia, linia Backlog:"
     tags: [skillsync, backlog, workflow, progress, checkpoints, terminology, untrusted, feature]
     paths: ['skillsync_workflow/backlog.py', 'skillsync_workflow/backlog_cli.py', 'skillsync_workflow/quality.py', 'tests/test_skillsync_backlog*.py', 'library/skills/feature/references/ticket-intake.md', 'library/skills/feature/references/measurement.md', 'library/skills/feature/references/plan-details.md']
+  - path: poziomy-testow-i-zakres-wlasciciela.md
+    title: "Poziomy testów rdzenia (krok [T], bramka przed scaleniem, wydanie), zakres właściciela i selektor testów"
+    tags: [skillsync, test-run, smart-test, selector, merge, ci, release, testing, terminology]
+    paths: ['skillsync_workflow/selection.py', 'skillsync_workflow/testing/test_run.py', 'scripts/merge_modules.py', 'scripts/ci_plan.py', 'scripts/ci_run_modules.py', 'library/workflow/projects/BATUSystems-Skillsync.yaml', 'tests/test_skillsync_smart_selection*.py', 'tests/test_skillsync_merge_modules_owner.py', 'tests/test_skillsync_test_run*.py']

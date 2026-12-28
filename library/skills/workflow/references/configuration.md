@@ -41,6 +41,8 @@ nie ustawiaj go na dowolny tekst. allow_skips wymaga uzasadnionego zakresu.
 requires_env zawiera nazwy zmiennych, nigdy ich wartości. Zasób współdzielony między
 projektami musi mieć ten sam unikalny identyfikator. Brak izolacji nie znika dzięki worktree.
 
+`workflow.testing.selector` (opcjonalny; mapa scala się, a w liście zastępuje ją w całości): `narrows` to id kontroli z `validation.checks`, która ma `argv`; `argv` to polecenie selektora bez powłoki, z podstawieniami `{base}` (sha bazy; bez bazy element jest pomijany) i `{files_from}` (plik z jedną zmienioną ścieżką w wierszu, usuwany po biegu); `run_argv` to początek polecenia biegu zawężonego, nazwy modułów (`tests.*`, bez prefiksu) dopisuje selektor na końcu; `profiles` (domyślnie `[quick]`, podzbiór `quick`, `final`); `timeout` (1–3600 s, domyślnie 180 s) to limit selektora; `run_timeout` (opcjonalny, 1–3600 s) zastępuje limit zawężonej kontroli. Klucz `command` w selektorze jest odrzucany. Selektor to zaufana konfiguracja, jak `command`. Przykład: `library/workflow/projects/BATUSystems-Skillsync.yaml`.
+
 `route --topic`, `readiness --risk`, `review --risk` planują zakres. `doctor` jest read-only.
 Szczegółowe argumenty sprawdzaj przez skillsync <komenda> --help.
 Windows: obok skryptu skillsync musi być cały katalog skillsync_workflow; stary pojedynczy

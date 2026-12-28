@@ -272,6 +272,20 @@ biegu przed wydaniem; nie widzi importów dynamicznych ani poleceń znanych tylk
 importowany moduł (`cli.py`, `common.py`) daje szeroki zestaw, co jest zamierzone. Mapa z biegów testów zawęża regułę `import`
 i dokłada testy regułą `loads` („Mapa ładowanych modułów” niżej). Wyjątki zawężające: zmiana `skillsync_workflow/__init__.py` ograniczona do wierszy `__version__` (podniesienie wersji) nie uruchamia reguły `import`, tylko wybiera testy wspominające `__version__` (reguła `version`); fikstura jest dobierana nazwą pliku, dwoma ostatnimi składnikami ścieżki (`docs/releases.md`) albo nazwą katalogu, o ile nie jest ogólna (`GENERIC_DIRS`: `docs`, `fixtures`, `data`, `expected`...).
 
+### Tryb właściciela (`merge_modules.py --scope owner`)
+
+`python3 scripts/merge_modules.py --scope owner --worktree [--base REV] [--head REV] [--files-from FILE] --json` wylicza testy, które są właścicielem zmiany. Używa go selektor `workflow.testing.selector` (`smart-test --run`, `test-run --selected`). Domyślny `--scope merge` (zestaw przy scalaniu, wyżej) nie zmienia się. `--worktree` liczy zmiany od `--base` (bez `--base`: zmiany lokalne, także nieśledzone, których git nie ignoruje) do drzewa roboczego; `--files-from` dodaje ścieżki z pliku (jedna na linię). Tryb nie używa mapy wczytań: z `--no-map` i `--system` daje błąd użycia.
+
+Powody w wyniku (`modules[].reasons`, każdy w formie `<reguła>: …`): `direct` (test, albo pomocnik `tests/`, który sam importuje zmieniony lub usunięty moduł produktu, `scripts/` albo pomocnika), `command` (test uruchamia zmieniony moduł przez polecenie: element listy argv po wrapperze z `WRAPPER_NAMES` albo listy przekazanej do `run_cli`/`skillsync_cli`; polecenie mapuje się na moduł z tabeli `COMMAND_MODULES` (albo `COMMAND_MODULE`) w `skillsync_workflow/__init__.py`, czytanej statycznie bez importu pakietu). Słowo komendy w innym miejscu (klucz słownika, argument innej komendy) powodu nie daje. Znane ograniczenie: pomocnik `[…, SKILLSYNC_PATH, *args]` nie daje powodu `command`; łapie to bramka przed scaleniem.
+
+`uncertain: true` (scalający uruchamia cały zestaw, a `--names` nic nie wypisuje i kończy się kodem 2) przy zmianie ścieżki z `UNCERTAIN_PATHS` (m.in. `skillsync_workflow/cli.py`, `layers.py`, `guardhook.py`, `machine_config.py`), ścieżki spoza zakresu analizy, pliku produktu, którego nie da się sparsować, modułu testu nie leżącego wprost w `tests/`, albo braku tabeli komend.
+
+### Migracja lokalnych manifestów (2.12.0)
+
+Mapy scalają się rekurencyjnie, lista zastępuje całą wartość (`skillsync_workflow/common.py:184-191`, `deep_merge`). Lokalny `workflow.testing` (np. z własnym `rules`) albo `workflow.validation` (np. z `checks` z `timeout: 300`) przesłania więc listy z ustawień rdzenia, a z nimi selektor i kontrole. Po aktualizacji usuń z lokalnych manifestów oba klucze: `workflow.testing` i `workflow.validation`. Pozostałe klucze `workflow` zostają. Sprawdzenie: `skillsync smart-test <projekt> --base <baza> --profile quick --run` (wymaga przydziału zasobów; uruchamia testy) ma w polu `selector` stan `PASS` albo `FALLBACK` z powodem, a nie `INACTIVE` z `reason: not-planned`.
+
+Poziomy testów (krok `[T]`, bramka przed scaleniem, wydanie) i ich granice: [poziomy testów](domain/poziomy-testow-i-zakres-wlasciciela.md).
+
 ### Granice pakietów (`scripts/import_graph.py`, `scripts/packages.yaml`)
 
 `scripts/packages.yaml` (`version: 1`) przypisuje każdy moduł `skillsync_workflow` do dokładnie jednego pakietu logicznego. Kolejność

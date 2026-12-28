@@ -8,7 +8,11 @@
 - Translations of `skills/feature/references/retro-quality.md` (proposals for a file above its size budget do not grow it net,
   `target_bytes`) and `skills/skillsync/SKILL.md` (size limits, `budgets` in `layer.yaml`). Layer authors: `skillsync layers check --json`,
   field `budgets`.
+- Skills and roles: `smart-test`, `workflow/references/test-run.md`, `workflow/references/configuration.md`, `skillsync`; agents `test-runner` and `implementer` run the `[T]` step through `test-run --selected` (CORE-2120-TESTSCOPE).
+- Local manifests: `workflow.testing` and `workflow.validation` in a local manifest replace the whole list from the core settings; remove both keys after the upgrade.
+- Core project settings: the test selector is configured, and the `skillsync-unit` check has a timeout of 19500 s (was 180 s).
 
 ### Added
 
 - The layer itself (CORE-1130-I18N). Translated files are listed in `translations.lock.yaml`.
+- The test selector of the owner of a change: `workflow.testing.selector` in `smart-test --run` and `test-run --selected` (with `--base` and `--layer`), a failure runs the check in full with a reason. `scripts/merge_modules.py --scope owner` (CORE-2120-TESTSCOPE).

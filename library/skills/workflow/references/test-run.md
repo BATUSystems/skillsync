@@ -20,6 +20,18 @@ Projekt bez `.github/.skillsync.yaml`: dodaj przed `--` opcję `--manifest <plik
 - `vstest.console` (.NET Framework, także pełna ścieżka, w dowolnej wielkości liter, z `.exe` lub bez) `test-run` rozpoznaje jako narzędzie `vstest` (nowa wartość `tool` w zdarzeniach testów; obsługuje je adapter `dotnet`). Rozpoznaje też `cmd /c vstest.console.exe …` i wąsko `cmd /c "vstest.console.exe X.dll …"` (całe polecenie w jednym słowie w cudzysłowie: `cmd`, `/c` lub `/k`, trzecie słowo ze spacją). Raport TRX znajduje po poleceniu: `/ResultsDirectory:<katalog>` (także `-`/`--`, w dowolnej wielkości liter, `/ResultsDirectory <katalog>`; katalog poza projektem wskazany wprost jest dozwolony) i `/Logger:trx;LogFileName=<plik>` (bezwzględna ścieżka wskazuje plik, względna liczy się od `ResultsDirectory`, a bez niego od `TestResults`); bez żadnego z nich domyślny `TestResults` w katalogu biegu. Liczą się tylko pliki zapisane od startu biegu, a `--junit` ma pierwszeństwo. Bez TRX (tylko dla `vstest`) liczby bierze z bloku podsumowania konsoli, po angielsku i po polsku (`Total tests`/`Łączna liczba testów`, `Passed`/`Zakończone pomyślnie`, `Failed`/`Zakończone niepowodzeniem`, `Skipped`/`Pominięte`/`Pominięto`; brak linii = 0). Przy innej stronie kodowej polskie litery bywają zniekształcone: blok czyta się wtedy po kształcie, a brak liczby daje `BLOCKED`, nie `PASS`; prawdą jest TRX. `/ListTests`, `/lt`, `/Help`, `/?` i pokrewne nic nie uruchamiają i adapter ich nie wybiera.
 - skrypt kontrolny bez licznika testów, który drukuje wiersze `PASS`/`FAIL`, uruchamiaj z `--format lines`. Gdy licznika mimo to brak, bieg z `--allow-no-count <powód>` nie jest dowodem kroku `[T]` dla `checkpoint --status PASS`, bo bramka wymaga `total > 0`. Krok zamknij wtedy przez `checkpoint --no-tests <powód>`, z liczbą biegów i ścieżką raportu w powodzie; to zwolnienie, nie dowód.
 
+## Zakres właściciela: `--selected`
+
+`skillsync test-run <projekt> --run <id> --step <id> --selected [--base REV] [--layer ID=PATH ...] [--timeout S]` bierze polecenie z planu `skillsync smart-test --profile quick`: z jedynej kontroli testowej planu dla zmian. Zmiany to `--base REV` albo lokalne zmiany.
+
+- `--base ""` (pusty) i plan bez jednej kontroli testowej, plan BLOCKED albo brak zmian dają `BLOCKED` przed startem (kod 2, bez zdarzeń). `--base` i `--layer` działają tylko z `--selected` (inaczej `BLOCKED`, kod 2). `--selected` nie łączy się z `-- <polecenie>` ani z `--import` (`BLOCKED`, kod 2).
+- Selektor aktywny i zwracający listę: stderr dostaje `test-run: check <id> narrowed to N test modules`, biegną tylko te moduły.
+- W pozostałych przypadkach biegnie pełna kontrola, a stderr podaje powód: `test-run: full run of check <id> (fallback_reason: …)`. Wartość `inactive` znaczy brak selektora albo selektor zawężający inną kontrolę.
+- Zdarzenie `start` ma pole `selection` (`narrowed`, `count`, `fallback_reason`, `digest`, `log`). Pełna lista modułów z powodami jest w `<n>.selection.json` obok zdarzeń tej próby; zdarzenie niesie tylko jej ścieżkę.
+- Zmiana drzewa między selekcją a startem zawężonego biegu wypisuje ostrzeżenie na stderr; krok trzeba wtedy uruchomić ponownie.
+- Limit czasu to `--timeout` (domyślnie 3600 s). Limit kontroli z `workflow.testing` nie dotyczy `--selected`. Pełny bieg kontroli `skillsync-unit` rdzenia wymaga `--timeout 19500`.
+- Zawężony bieg obejmuje tylko moduły z listy. Pełną weryfikację dają bramka przed scaleniem i wydanie, nie krok `[T]`.
+
 ## Który krok i który przebieg
 
 - Zlecenie dla podumysła **zawiera `--run` i `--step`**; bez `--step` komenda wybiera jedyny krok „w toku” z checkpointów, a przy kilku krokach „w toku” kończy się `BLOCKED` (kod 2): nie zgaduj.

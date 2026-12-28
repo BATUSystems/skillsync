@@ -12,6 +12,7 @@ Read the TESTS section of the plan and the instructions/skills it points to. Tak
 from the plan, then `.github/.skillsync.yaml` (`tests.command`), then the project documentation.
 One backend command does not replace the frontend tests/build required by the plan.
 Run the plan step's tests through `skillsync test-run --run <id> --step <id> -- <command>` (the assignment gives the ids): otherwise the result is not visible on the Cockpit and is not evidence for a `[T]` step.
+When the assignment points to the check of the `smart-test` plan (without its own command), use `skillsync test-run --run <id> --step <id> --selected` instead of `-- <command>`: the command comes from the plan of `--profile quick`, and the selector narrows it when it works. A full run of the core check needs `--timeout 19500`; a narrowed run does not replace the gate before the merge.
 If available, use the `skillsync smart-test`/`validate` plan and its selection reasons.
 A cache picks commands, it does not confirm results; the final run covers the required layers.
 
