@@ -16,6 +16,20 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+### Security
+
+- **Secret mask: a private key block ends at the next private key header (CORE-2111-PEM).** A block whose END line was cut off (no closing
+  dashes, or four of them) ended inside the header of the next block, and a block without an END line ended at its 64 KiB limit inside the next
+  block; either way that header was skipped and the body of the next key was left in the open by `common.redact` and
+  `secret_words.mask_token_shapes`. A block now ends at the latest where the header of the next private key block starts, and every such
+  header is masked from itself; any other `-----BEGIN` (a certificate, a bare one in a comment) cuts nothing. Known limit: a key body without a
+  recognised header (a header with four dashes) is not masked as a block of its own.
+- **Secret mask: a shorter environment secret no longer uncovers the rest of a longer one (CORE-2111-PEM).** `common.redact` replaced the
+  environment secrets one after another in the order of the environment; when a shorter secret was a part of a longer one (or overlapped it in
+  the text) and came first, the longer one was not found any more and its rest stayed in the open. Every occurrence of every secret is now found
+  in the text first and overlapping occurrences become one `[REDACTED]`; occurrences that only touch stay separate masks, so a text without
+  overlaps is masked as before. Occurrences of one secret that overlap each other (a periodic secret) are found like `str.replace` finds them.
+
 ### Fixed
 
 - **The `.p12` made by `identity export` uses a format chosen for the macOS Keychain (CORE-2111-P12-LEGACY).** The key and the certificates are encrypted with
@@ -23,6 +37,27 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   OpenSSL 3+ default (PBES2 with AES-256, MAC SHA-256) that the Keychain refused with "MAC verification failed". The file is read by OpenSSL 3+
   without the legacy provider and by LibreSSL; these algorithms are weaker, so the protection of the file rests on its password. Export the file
   again to replace a `.p12` made by 2.11.0; the repacking workaround is no longer needed.
+- **Secret mask of HTML fields: an environment secret that runs from one text part into the next is masked (CORE-2111-PEM).**
+  `common.redact` masked each text node of an HTML field (`html`, `moreHtml`, `…Html`) on its own before it looked at the visible text of the
+  block; a shorter secret that filled one node (`<code>…</code>`) was masked there, and a longer or overlapping secret that ran on into the next
+  node was no longer found, so its rest stayed in the open. An occurrence that spans parts of one block is now found in the joined text of the
+  block (read without hidden characters, as `redact` reads a text) and masked first; that block is then shown as its masked text without the
+  markup and the tag before it loses its id, as for a secret that formatting splits, so no id or link of the block spells the secret. A block
+  tag still ends the joined text, as it ends a line of what the reader sees.
+- **Secret mask of Markdown sources on the status page: an environment secret split by inline marks is masked (CORE-2111-PEM).** The
+  documents that the status page renders (`GET /api/doc`, plans with their `## Wynik` section, specs, checkpoints) are masked in their source
+  before parsing. A secret that Markdown marks split (`` `short`rest ``, `**`, `_`, `~~`) was not found there, and a shorter secret that stood
+  whole in one element was masked alone, so the rest of a longer one stayed visible in the text and in the id of a heading. The source is now
+  also searched without the characters the renderer may drop or move: the marks `` ` * _ ~ ``, the angle brackets `<` `>` (the prefix of a
+  quoted line, an autolink), any white space (the renderer strips the edges of a code span and joins the lines of a paragraph and of a quote,
+  and a secret may hold spaces of its own) and the hidden characters, for forms of at least 8 characters read the same way. The search does
+  not follow the syntax of the renderer, so in doubt it masks more. Each place found is masked in the source together with what lies inside it.
+  Not covered: a secret split by link syntax (`[...](...)`) or by `\|` in a table cell, and a secret written with Markdown escapes (`ab\_cd`).
+- **Milestone tracker: a credential no longer uncovers the rest of another one or of an environment secret (CORE-2111-PEM).** The tracker
+  cleaner (`milestone_tracker._clean`, states and errors of GitHub, Jira and Azure) replaced the credentials of the drivers one after another, the
+  longest first, before `redact`: two credentials that overlapped in the text, or a credential that was a part of an environment secret, left the
+  rest of the other one in the open. The credentials and the environment secrets are now masked in one pass of `redact` with both lists
+  together: every occurrence found first, overlapping ones joined into one `[REDACTED]`, a text with hidden characters read without them.
 
 ## [2.11.0] - 2026-12-28
 
