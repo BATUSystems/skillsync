@@ -20,8 +20,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - **Secret mask: a private key block ends at the next header (CORE-2111-PEM).** A block whose END line was cut off (no closing dashes, or four
   of them), or which had no END line, ended inside the header of the next block; that header was skipped and the body of the next key was left in
-  the open by `common.redact` and `secret_words.mask_token_shapes`. A block now ends at the latest where the next `-----BEGIN` starts, and the next
-  block is masked from its own header. Known limit: a key body without a recognised header (a header with four dashes) is not masked as a block.
+  the open by `common.redact` and `secret_words.mask_token_shapes` (also when the next header crossed the 64 KiB limit of the block). A block now
+  ends at the latest where the header of the next private key block starts, and every such header is masked from itself; any other `-----BEGIN`
+  (a certificate, a bare one in a comment) cuts nothing. Known limit: a key body without a recognised header (a header with four dashes) is not
+  masked as a block of its own.
 
 ## [2.11.0] - 2026-12-28
 

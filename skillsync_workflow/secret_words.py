@@ -184,19 +184,16 @@ PRIVATE_KEY_WINDOW = 65536   # a private key block is masked up to its END line,
 def mask_private_key_blocks(text, mask='[REDACTED]'):
     """`text` with every block `-----BEGIN ... PRIVATE KEY...-----` up to the closing `-----END ...-----` masked as a whole. A block without an END
     line within `PRIVATE_KEY_WINDOW` characters of its header is masked up to that limit (or to the end of the text). A block ends at the latest
-    where the next `-----BEGIN` starts: a block cut off before its END line (or before the dashes that close it) must not swallow the header of the
-    next block, which is masked from its own header (CORE-2111-PEM). Linear: one pass over the headers, a fixed number of `find` per header, and a
-    header inside a masked block is skipped."""
+    where the header of the next private key block starts: a block cut off before its END line (or before the dashes that close it) must not swallow
+    that header, and the next block is masked from its own header. Any other `-----BEGIN` (a certificate, a bare one in a comment, a broken header)
+    cuts nothing (CORE-2111-PEM). Linear: one pass over the headers, a fixed number of `find` per header over parts that do not overlap."""
     if '-----BEGIN' not in text:
         return text
+    heads = [found for found in _PRIVATE_KEY.finditer(text) if 'PRIVATE KEY' in found.group(1)]
     pieces, done = [], 0
-    for found in _PRIVATE_KEY.finditer(text):
-        if found.start() < done or 'PRIVATE KEY' not in found.group(1):
-            continue
-        limit = min(len(text), found.start() + PRIVATE_KEY_WINDOW)
-        following = text.find('-----BEGIN', found.end(), limit)
-        if following >= 0:
-            limit = following
+    for index, found in enumerate(heads):
+        following = heads[index + 1].start() if index + 1 < len(heads) else len(text)
+        limit = min(following, found.start() + PRIVATE_KEY_WINDOW)
         end_line = text.find('-----END', found.end(), limit)
         end = limit
         if end_line >= 0:
