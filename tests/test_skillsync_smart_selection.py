@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_skillsync_workflow import WorkflowFixture  # noqa: E402
 from layers_helpers import needs_mode_enforcement, needs_os_symlinks, needs_posix  # noqa: E402
-from tmp_paths import descend  # noqa: E402
+from tmp_paths import child, descend  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -517,7 +517,7 @@ class SelectorReviewRound1(SelectorFixture):
     PASS_ANSWER = {'status': 'PASS', 'modules': [{'name': 'tests.test_a', 'reasons': ['changed']}], 'uncertain': False}
 
     def script(self, name, body):
-        path = self.base / name
+        path = child(self.base, name)
         path.write_text(body, encoding='utf-8')
         return [sys.executable, str(path)]
 
