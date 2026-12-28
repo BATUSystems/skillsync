@@ -16,6 +16,7 @@ from .common import emit, masking_secrets, matches, project_file, redact, workfl
 from .project_context import load_layer_project
 from .layers import add_layer_argument
 from .fsutil import ensure_dir
+from .pathfmt import posix
 from .quality import _terminate_tree, _wait_quietly, log_directory, plan_validation, run_validation
 
 
@@ -405,7 +406,7 @@ def execute_selector(root, plan, manifest, library, *, log_dir=None):
             except OSError:
                 pass
     try:
-        field["log"] = str(_write_selector_log(root, log_dir, stderr, cut))
+        field["log"] = posix(_write_selector_log(root, log_dir, stderr, cut))
     except (OSError, ValueError) as error:
         field["log_error"] = redact(str(error))
     if timed_out:
