@@ -23,6 +23,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   not one `docs/specs/<file>.md` path, or a spec that cannot be read or has no known status, gives `spec-unreadable`. Plans of `docs/plans` and plans registered outside the
   project (`checkpoint --plan`, read below their own plan repository) are checked; the spec is read without following a link and up to 512 KiB. Warnings only: no file is
   written, exit codes and the `final` record do not change; a plan without a `Spec:` line gets nothing.
+- **`spec approve` and `plan approve|archive|unarchive|abandon` take `--manifest FILE` (CORE-2120-SPEC-APPROVE-MANIFEST).** A plans repository without
+  `.github/.skillsync.yaml` changes the Status line with the command instead of by hand: the manifest comes from the file, the document and the lock stay under the project path.
+  A bad manifest file (missing, a directory, invalid YAML, not a mapping) is `BLOCKED` (exit 2) with `--manifest` in the reason and the document unchanged. Without the flag nothing changes.
 
 ## [2.11.0] - 2026-12-28
 

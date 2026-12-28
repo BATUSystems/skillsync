@@ -8,6 +8,7 @@
 - Translations of `skills/feature/references/retro-quality.md` (proposals for a file above its size budget do not grow it net,
   `target_bytes`) and `skills/skillsync/SKILL.md` (size limits, `budgets` in `layer.yaml`). Layer authors: `skillsync layers check --json`,
   field `budgets`.
+- Translation of `skills/skillsync/SKILL.md`: `--manifest FILE` in `plan approve|archive|unarchive|abandon` and `spec approve` (CORE-2120-SPEC-APPROVE-MANIFEST).
 
 ### Added
 

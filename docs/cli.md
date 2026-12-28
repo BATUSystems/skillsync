@@ -597,11 +597,13 @@ Kody `retro-decide`: `PASS` 0, `BLOCKED` 2 (JSON z `reason`, bez zmian na dysku 
 |---|---|
 | `plan new <projekt> <slug> [--spec PLIK] [--json]` | nowy plik `docs/plans/<data>-<slug>.md` ze szkieletem planu (`draft`); istniejącego nie nadpisuje |
 | `plan check <projekt> <plik> [--json]` | kontrola formatu planu (F1–F6); tylko odczyt |
-| `spec approve <projekt> <plik> [--expect-sha SHA] [--json]` | zgoda „GO plan”: status speca `draft` → `approved` i usunięcie dopisku „czeka na … GO plan” (inne dopiski zostają) |
-| `plan approve <projekt> <plik> [--expect-sha SHA] [--json]` | zgoda „GO implement”: status planu `draft` → `approved` i usunięcie dopisku „czeka na GO implement”; plan łamiący F1–F6 dostaje `BLOCKED` ([blokada](#blokada-formatu-planu-przy-go-implement)) |
-| `plan archive <projekt> <plik> [--expect-sha SHA] [--json]` | status planu `done` → `archived` (poza kolejkami, bez `needsHuman`); zapis pod blokadą `.skillsync/locks/plan-status.lock` wspólną z przyciskami strony (zajęta po 5 s: `BLOCKED`, kod 2) |
-| `plan unarchive <projekt> <plik> [--expect-sha SHA] [--json]` | status planu `archived` → `done`; plan z linią `Porzucony:` wraca do `approved` i traci linię |
-| `plan abandon <projekt> <plik> [--expect-sha SHA] [--json]` | status [porzuconego](workflow.md#plan-porzucony) planu `approved` → `archived` z linią `Porzucony: <data UTC>`; inny plan = `BLOCKED` (kod 2); zapis pod tą samą blokadą i z audytem `.skillsync/audit/plan-status.jsonl` (`via: cli`); wynik: `reason`, `plan`, `from`, `to`, `sha`, `warnings` (np. nie zapisany audyt `done`) |
+| `spec approve <projekt> <plik> [--expect-sha SHA] [--manifest PLIK] [--json]` | zgoda „GO plan”: status speca `draft` → `approved` i usunięcie dopisku „czeka na … GO plan” (inne dopiski zostają) |
+| `plan approve <projekt> <plik> [--expect-sha SHA] [--manifest PLIK] [--json]` | zgoda „GO implement”: status planu `draft` → `approved` i usunięcie dopisku „czeka na GO implement”; plan łamiący F1–F6 dostaje `BLOCKED` ([blokada](#blokada-formatu-planu-przy-go-implement)) |
+| `plan archive <projekt> <plik> [--expect-sha SHA] [--manifest PLIK] [--json]` | status planu `done` → `archived` (poza kolejkami, bez `needsHuman`); zapis pod blokadą `.skillsync/locks/plan-status.lock` wspólną z przyciskami strony (zajęta po 5 s: `BLOCKED`, kod 2) |
+| `plan unarchive <projekt> <plik> [--expect-sha SHA] [--manifest PLIK] [--json]` | status planu `archived` → `done`; plan z linią `Porzucony:` wraca do `approved` i traci linię |
+| `plan abandon <projekt> <plik> [--expect-sha SHA] [--manifest PLIK] [--json]` | status [porzuconego](workflow.md#plan-porzucony) planu `approved` → `archived` z linią `Porzucony: <data UTC>`; inny plan = `BLOCKED` (kod 2); zapis pod tą samą blokadą i z audytem `.skillsync/audit/plan-status.jsonl` (`via: cli`); wynik: `reason`, `plan`, `from`, `to`, `sha`, `warnings` (np. nie zapisany audyt `done`) |
+
+`--manifest PLIK` w `spec approve` i `plan approve|archive|unarchive|abandon`: manifest projektu z pliku poza repozytorium (np. repozytorium planów bez `.github/.skillsync.yaml`); katalog projektu, plik dokumentu i blokada zostają pod `<projekt>`, obok pliku manifestu nic nie powstaje. Zły plik (brak, katalog, zły YAML, nie mapa): `BLOCKED` (kod 2) z `--manifest` w `reason`, dokument bez zmian. Bez flagi zachowanie bez zmian.
 
 `--expect-sha` to 40-znakowe sha bloba gita pliku w wersji pokazanej użytkownikowi (inny plik = odmowa). Wynik JSON ma pole `warnings` (ostrzeżenie `preImplement`; nie zmienia statusu ani kodu). Kody: `PASS` 0, `BLOCKED` 2. `spec snapshot` opisano niżej.
 
