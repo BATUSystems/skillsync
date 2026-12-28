@@ -522,6 +522,16 @@ Bramka kroków `[T]` czyta plan przebiegu z `<projekt>/docs/plans`. Gdy tego prz
 - Gdy przebieg nazywa więcej niż jeden plan (z `docs/plans` i zewnętrzny albo kilka w `docs/plans`), bramka sumuje kroki `[T]` wszystkich i każdy `PASS` dostaje ostrzeżenie `tests-gate-ambiguous: more than one plan names run <id> (<pliki>); the test steps of all of them are checked`.
 - Przy `--final` ustalenia (`tests-not-run`, `tests-waived`, `tests-step-not-marked`) dla planu zewnętrznego mają etykietę `external:<plik>`, a ostrzeżenie `plan-closure:` mówi `the plan of run <id> lies outside the project (<plik>); the Zamknięcie: line was not written`.
 
+#### Status specu przy planie `done` i przy `--final`
+
+`doctor` i `checkpoint --final` sprawdzają spec z linii `Spec:` nagłówka planu (plany z `docs/plans` i plan zarejestrowany przez `--plan`). Tylko ostrzeżenia: bez zapisu do specu i planu,
+bez zmiany kodu wyjścia i rekordu `final`. Plan bez linii `Spec:` nie dostaje żadnego.
+
+- `doctor`, plan `done`, spec ze statusem innym niż `implemented` i `superseded`: ostrzeżenie `Plan <plik> is done but its spec <ścieżka> is still <status> (spec-not-implemented); set `Status: implemented` in the spec`.
+- `checkpoint --final` (plan zwykle jeszcze `in_progress`), spec wciąż `draft`: w `warnings` `Plan <plik>: spec <ścieżka> is still draft (spec-not-implemented); GO plan sets `Status: approved` in the spec, closing the plan sets `Status: implemented``.
+- Spec nieczytelny albo bez znanego statusu, kilka linii `Spec:` albo wartość inna niż jedna ścieżka `docs/specs/<plik>.md` (bezwzględna, z `..`, z `\`, spoza `docs/specs`): ostrzeżenie `spec-unreadable`; odrzuconej wartości komunikat nie powtarza.
+- Spec czyta się względem korzenia repozytorium planu (katalog nad jego `docs/plans`; dla planu zarejestrowanego to repozytorium ops, nie projekt), bez dowiązań po drodze (plik i katalogi, na Windows też junction) i do 512 KiB.
+
 #### `checkpoint --note`
 
 `--note TEKST` dopisuje do `.skillsync/runs/<run-id>/checkpoints.md` jedną linię `- HH:MM TEKST` (czas lokalny), którą czyta Kokpit; katalog i plik powstają w razie potrzeby, nowy plik zaczyna się linią `RUN=<iso>`. Kody wyjścia i JSON na stdout są takie same jak bez flagi.

@@ -16,6 +16,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+### Added
+
+- **`doctor` and `checkpoint --final` warn about a spec left behind (CORE-2120-SPEC-DRAFT-DOCTOR).** A `done` plan whose spec (the `Spec:` line of its header) is neither
+  `implemented` nor `superseded` gets the `doctor` warning `spec-not-implemented`; at `checkpoint --final` a spec still `draft` is said in `warnings`. A `Spec:` value that is
+  not one `docs/specs/<file>.md` path, or a spec that cannot be read or has no known status, gives `spec-unreadable`. Plans of `docs/plans` and plans registered outside the
+  project (`checkpoint --plan`, read below their own plan repository) are checked; the spec is read without following a link and up to 512 KiB. Warnings only: no file is
+  written, exit codes and the `final` record do not change; a plan without a `Spec:` line gets nothing.
+
 ## [2.11.0] - 2026-12-28
 
 ### Breaking
