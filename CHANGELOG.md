@@ -16,6 +16,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+## [2.11.1] - 2026-12-28
+
+### Breaking
+
+- None.
+
 ### Security
 
 - **Secret mask: a private key block ends at the next private key header (CORE-2111-PEM).** A block whose END line was cut off (no closing

@@ -8,6 +8,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - None.
 
+## [2.11.1] - 2026-12-28
+
+### Breaking
+
+- None.
+
+### Changed
+
+- No changes in the layer; its version follows the generator 2.11.1 (`skillsync doctor` compares the two).
+
 ## [2.11.0] - 2026-12-28
 
 ### Breaking
