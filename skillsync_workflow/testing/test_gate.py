@@ -204,6 +204,11 @@ def external_plan_of_run(root, run_id, record=None):
 
 def plans_for_run(root, run_id, record=None):
     """`[(name, text)]` of every readable plan that names the run: those of `docs/plans` (sorted) and the one registered outside the project."""
+    return [(name, text) for name, text, _path in plan_files_for_run(root, run_id, record)]
+
+
+def plan_files_for_run(root, run_id, record=None):
+    """`[(name, text, path)]` as `plans_for_run`, with the path of each file (`external:<file>` for the one registered outside the project)."""
     found = []
     directory = Path(root) / 'docs' / 'plans'
     if not directory.is_symlink() and directory.is_dir():
@@ -218,7 +223,24 @@ def plans_for_run(root, run_id, record=None):
         path, text = external
         if not any(_same_file(path, other) for _name, _text, other in found):
             found.append((f'external:{path.name}', text, path))
-    return [(name, text) for name, text, _path in found]
+    return found
+
+
+def registered_plans(root):
+    """`[(label, absolute path, text)]` of the readable plans registered outside the project (`checkpoint --plan`; label `external:<file>`),
+    one per file and none that is a file of `docs/plans` of the project (that one is read as a plan of the project)."""
+    directory = Path(root) / 'docs' / 'plans'
+    own = sorted(directory.glob('*.md')) if not directory.is_symlink() and directory.is_dir() else []
+    found = []
+    for run in _registered_runs(root):
+        external = external_plan_of_run(root, run)
+        if external is None:
+            continue
+        path, text = external
+        if any(_same_file(path, other) for other in own) or any(_same_file(path, other) for _label, other, _text in found):
+            continue
+        found.append((f'external:{path.name}', path, text))
+    return found
 
 
 def _same_file(first, second):

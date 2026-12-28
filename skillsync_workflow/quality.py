@@ -1125,10 +1125,11 @@ def plan_closure_findings(root, agentflow=False):
     """Ostrzeżenia o niezamkniętych planach: `done` bez zamknięcia przebiegu (ocena: `plan_closure.closure_verdict`),
     `in_progress` ze wszystkimi krokami `Progress` odhaczonymi albo z linią zamknięcia, `approved` ze skończoną pracą
     (`status.finished_work`) i linia zamknięcia o złym kształcie: [(ścieżka, powód)]. Tylko odczyt."""
+    from . import plan_text   # CORE-2120-SPEC-DRAFT-DOCTOR: a `done` plan whose spec is not `implemented` (lazy, as below)
     directory = Path(root) / 'docs' / 'plans'
     if directory.is_symlink() or not directory.is_dir():
         from .testing import test_gate   # no plans in the project, but a run may have one registered outside it (`checkpoint --plan`)
-        return test_gate.plan_findings(root)
+        return test_gate.plan_findings(root) + _registered_spec_findings(root)
     found = []
     for path in sorted(directory.glob('*.md')):
         if path.is_symlink() or not path.is_file() or path.name.lower() == 'readme.md':
@@ -1143,6 +1144,8 @@ def plan_closure_findings(root, agentflow=False):
         status = _STATUS.search(head)
         word = status_word(status) if status else ''
         label = f'docs/plans/{path.name}'
+        if word == 'done':
+            found += [(label, reason) for reason in plan_text.spec_status_findings(root, label, text)]
         closing = protocol_tokens.closure_line(text)
         waiting = plan_text_needs_human(word, text) if word in ('in_progress', 'approved') else []
         if word == 'approved' and not waiting:   # open or act-only steps: an `approved` plan gets no remark, with a closure line or not
@@ -1180,6 +1183,17 @@ def plan_closure_findings(root, agentflow=False):
     found += test_gate.plan_findings(root)
     from . import plan_fresh   # CORE-1150: a plan that is stale against the checkpoints and the log of runs (hosts without hooks see it here)
     found += plan_fresh.plan_findings(root)
+    return found + _registered_spec_findings(root)
+
+
+def _registered_spec_findings(root):
+    """`spec-not-implemented`/`spec-unreadable` of the plans registered outside the project (`checkpoint --plan`, label `external:<file>`): the spec
+    is read below the plan repository (the directory above its `docs/plans`), never below the project."""
+    from . import plan_text
+    from .testing import test_gate
+    found = []
+    for label, path, text in test_gate.registered_plans(root):
+        found += [(label, reason) for reason in plan_text.spec_status_findings(path.parent.parent.parent, label, text)]
     return found
 
 

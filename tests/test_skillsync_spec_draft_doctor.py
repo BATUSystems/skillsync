@@ -180,7 +180,7 @@ class Doctor(WorkflowFixture):
         self.assertEqual([label for label, _ in found], [f'docs/plans/{PLAN_NAME}'], found)
         self.assertIn('spec-not-implemented', found[0][1])
         report = self.report('doctor')
-        messages = [f.get('message', '') for f in report['findings'] if f['level'] == 'warning']
+        messages = [f.get('reason', '') for f in report['findings'] if f['level'] == 'warning']
         self.assertTrue(any('spec-not-implemented' in m for m in messages), report['findings'])
         self.write(SPEC_NAME, spec('implemented'))
         self.assertEqual(self.spec_findings(quality.plan_closure_findings(self.root)), [])
