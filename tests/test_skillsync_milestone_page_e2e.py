@@ -1,4 +1,7 @@
 """CORE-2100 F5.4: the milestone view of the status page in a real browser (spec K9, K10, K13, K14, K20, K21, K23; mockup `milestone-page`).
+Since CORE-2120-KOKPIT-PLANY the page navigates by the list of plans (`#wplans`: the permanent items „Milestone’y” and „Zakończone”, the plans, the folded
+section „Inne worktree”; addresses `?p=<id>`, `?view=milestones`, `?view=done`; the old `?tab=<id>` is redirected) and not by a row of worktree tabs.
+A plan of a served worktree names it in its `Katalog:` line (`plan_text(..., directory)`), so that choosing it opens the page of that worktree.
 
 A real `skillsync dashboard serve` of a temporary git repository (main checkout with `docs/milestones`, `docs/releases.md` and plans; an
 attached, an unattached and an excluded worktree), a headless Chrome of its own and node scenarios over CDP. Behaviour is observed in the
@@ -80,9 +83,12 @@ def secrets_of_the_run() -> dict:
             "excluded": "ghp" + "_" + "Wy1u5z" * 6}
 
 
-def plan_text(title: str, ref: str | None) -> str:
+def plan_text(title: str, ref: str | None, directory: str | None = None) -> str:
+    """`directory`: the name of the worktree for the `Katalog:` line; with it the plan is linked to that worktree (state `linked`), so the list of plans
+    opens the page of the worktree (without it the plan has no realisation and is read as a document)."""
     line = f"Milestone: {ref}\n" if ref else ""
-    return f"# Plan: {title}\n\nStatus: in_progress\n{line}\n## Progress\n\n- [ ] S1 krok\n"
+    where = f"Katalog: worktree {directory}\n" if directory else ""
+    return f"# Plan: {title}\n\nStatus: in_progress\n{where}{line}\n## Progress\n\n- [ ] S1 krok\n"
 
 
 @unittest.skipUnless(CHROME and os.path.exists(CHROME or ""), "set SKILLSYNC_E2E_CHROME to a Chrome/Chromium binary")
@@ -117,10 +123,11 @@ class MilestonePageBrowserTests(UnifiedCase):
         self.set_delivery(root, mode)
 
     def worktree(self, name: str, ref: str | None, *, plan: str = "plan-paczki", title: str = "Widok szczegolow", attach: bool = False,
-                 exclude: bool = False) -> Path:
+                 exclude: bool = False, link: bool = True) -> Path:
         path = descend(self.tmp, name)
         self.git("worktree", "add", "-q", "-b", f"feature/{name}", str(path))
-        write(descend(path, f"docs/plans/{plan}.md"), plan_text(title, ref))
+        linked = name if attach and link and not exclude else None   # a served worktree names itself; the excluded one and the unattached one stay unlinked
+        write(descend(path, f"docs/plans/{plan}.md"), plan_text(title, ref, linked))
         if attach:
             done = self.cli("dashboard", "attach", str(path))
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -170,7 +177,7 @@ class MilestonePageBrowserTests(UnifiedCase):
         paths = {
             "attached": self.worktree(ATTACHED, "M2/P3", attach=True),
             "unattached": self.worktree(UNATTACHED, "M2/P4", plan="plan-eksportu", title="Eksport token: " + secret["github"]),
-            "excluded": self.worktree(EXCLUDED, "M4/P1", plan=EXCLUDED_PLAN, title="Tajny " + secret["excluded"], attach=True),
+            "excluded": self.worktree(EXCLUDED, "M4/P1", plan=EXCLUDED_PLAN, title="Tajny " + secret["excluded"], attach=True, link=False),
         }
         write(paths["excluded"] / ".skillsync" / "no-dashboard", "")
         # a copy of a milestone file in a worktree: only the source checkout is read (K20)
@@ -293,7 +300,7 @@ class MilestonePageBrowserTests(UnifiedCase):
 
         for log in (anonymous, signed):   # reach: the answers the assertions read are really there
             urls = " ".join(row["url"] for row in log["responses"])
-            for route in ("/api/status", "/api/tabs", "/api/doc?path=docs%2Freleases.md", "/api/doc?path=docs%2Fmilestones%2FM2-katalog.md"):
+            for route in ("/api/status", "/api/tabs", "/api/plans", "/api/doc?path=docs%2Freleases.md", "/api/doc?path=docs%2Fmilestones%2FM2-katalog.md"):
                 self.assertIn(route, urls)
             for word in ("SASIAD-opinii", "SASIAD-dziennika", "SASIAD-wydan", UNATTACHED, "plan-eksportu", "[REDACTED]"):
                 self.assertIn(word, texts(log), word)
@@ -331,7 +338,7 @@ class MilestonePageBrowserTests(UnifiedCase):
         self.run_suite("live", ("MS-LIVE-1", "MS-LIVE-2", "MS-LIVE-3", "MS-LIVE-4"),
                        plan=str(unattached / "docs" / "plans" / "plan-eksportu.md"))
 
-    def test_single_tab_bar(self) -> None:
+    def test_single_tab_plan_list(self) -> None:
         self.milestone_files()
         self.start()
         self.run_suite("single", ("MS-ONE-1", "MS-ONE-2"))
@@ -387,25 +394,47 @@ import { spawnSync } from 'node:child_process';
 import { dirname } from 'node:path';
 
 const MS = `document.getElementById('wmilestones')`;
-const BAR = `document.getElementById('wtabs')`;
+const PL = `document.getElementById('wplans')`;
 const shown = (el) => `(() => { const e = ${el}; return !!e && e.getClientRects().length > 0 && !e.closest('[hidden]'); })()`;
 const key = (k) => `document.querySelector('#wmilestones [data-ms-focus=' + CSS.escape(${J(k)}) + ']')`;
 const msText = (p) => p.evaluate(`${MS}.innerText.replace(/\\s+/g, ' ')`);
-const barState = (p) => p.evaluate(`(() => { const root = ${BAR}; const vis = (e) => e.getClientRects().length > 0 && !e.closest('[hidden]');
-  return { shown: [...root.querySelectorAll('[role=tab]')].some(vis), tabs: [...root.querySelectorAll('[role=tab]')].filter(vis).map((b) => ({ id: b.getAttribute('data-wt-tab'),
-    name: (b.querySelector('.wt-name') || b).textContent.trim(), selected: b.getAttribute('aria-selected') === 'true', gone: b.classList.contains('is-gone') })),
-    all: (() => { const a = root.querySelector('.wt-all'); return a && vis(a) ? a.textContent.trim() : null; })(), search: location.search,
-    app: !document.getElementById('app').hidden, ms: !document.getElementById('wmilestones').hidden,
-    focus: document.activeElement && document.activeElement.getAttribute('data-wt-tab'),
-    msLabel: document.getElementById('wmilestones').getAttribute('aria-labelledby'), appLabel: document.getElementById('app').getAttribute('aria-labelledby') }; })()`);
-const selected = (s) => (s.tabs.find((t) => t.selected) || {}).id;
+// The navigation of the page (CORE-2120-KOKPIT-PLANY): the list of plans on the left (`#wplans`), not a row of worktree tabs. `rows` are the plans, `pins` the permanent
+// items „Milestone’y” and „Zakończone”, `other` the folded section „Inne worktree”; `app`, `ms`, `done`, `bind` say which panel is shown.
+const navState = (p) => p.evaluate(`(() => { const root = ${PL}; const vis = (e) => !!e && e.getClientRects().length > 0 && !e.closest('[hidden]');
+  const pin = (n) => { const b = root.querySelector('[data-pl-pin="' + n + '"]'); return vis(b) ? { active: b.getAttribute('aria-current') === 'true', text: b.textContent.replace(/\\s+/g, ' ').trim() } : null; };
+  const other = root.querySelector('.pl-other');
+  return { shown: vis(root), legacyBar: [...document.querySelectorAll('#wtabs [role=tab]')].some(vis),
+    rows: [...root.querySelectorAll('.pl-row')].filter(vis).map((b) => ({ id: b.getAttribute('data-pl-id'), title: (b.querySelector('.pl-title') || b).textContent.trim(), selected: b.getAttribute('aria-current') === 'true' })),
+    pins: { milestones: pin('milestones'), done: pin('done') },
+    other: other && !other.hidden ? { open: other.open, count: (other.querySelector('summary .pl-gcount') || {}).textContent, rows: [...other.querySelectorAll('.pl-orow')].map((r) => ({ name: (r.querySelector('.strong') || r).textContent.trim(), text: r.textContent.replace(/\\s+/g, ' ').trim(), gone: !!r.querySelector('.chip.s-warn'), selected: r.classList.contains('is-sel') })) } : null,
+    alerts: [...root.querySelectorAll('.wt-alert')].filter(vis).map((a) => ({ kind: a.classList.contains('wt-alert-error') ? 'error' : a.classList.contains('wt-alert-warn') ? 'warn' : 'info', text: a.textContent.replace(/\\s+/g, ' ').trim() })),
+    search: location.search, app: !document.getElementById('app').hidden, ms: !document.getElementById('wmilestones').hidden, done: !document.getElementById('whistory').hidden,
+    bind: !!document.getElementById('wbind') && !document.getElementById('wbind').hidden,
+    focus: document.activeElement && (document.activeElement.getAttribute('data-pl-focus') || '') }; })()`);
+const selected = (s) => (s.rows.find((r) => r.selected) || {}).id;
+const ADDRESS_P = /^\?p=[0-9a-f]{12}$/;   // the address of a plan (`?p=<id>`); the views are `?view=done` and `?view=milestones`
+// The tabs and the plans of the server as the page got them: the plan of a tab is the row of `/api/plans` whose `tab` is the id of that tab.
+const tabsApi = (p) => p.evaluate(`fetch('/api/tabs').then((r) => r.json()).then((d) => d.tabs)`);
+const tabId = async (p, name) => { const t = (await tabsApi(p)).find((x) => x.name === name); if (!t) throw new Error('brak zakładki ' + name); return t.id; };
+const planOfTab = async (p, name) => {
+  const id = await tabId(p, name);
+  const plans = await p.evaluate(`fetch('/api/plans').then((r) => r.json()).then((d) => d.items)`);
+  const item = plans.find((x) => x.tab === id);
+  if (!item) throw new Error('brak planu zakładki ' + name + ': ' + J(plans.map((x) => [x.title, x.tab])));
+  return item.id;
+};
+const rowEl = (id) => `${PL}.querySelector('.pl-row[data-pl-id="${id}"]')`;
+const pinEl = (name) => `${PL}.querySelector('[data-pl-pin="${name}"]')`;
+// Choosing a plan of the list (a click on its row): waits until the row is the selected one.
+const choosePlan = async (p, id) => { await must(p, `!!${rowEl(id)}`, 'wiersz planu', 15000); await p.domClick(rowEl(id), 'plan ' + id); await must(p, `${rowEl(id)}.getAttribute('aria-current') === 'true'`, 'zaznaczony plan', 15000); };
+const planOf = async (p, name) => { const id = await planOfTab(p, name); await choosePlan(p, id); await sleep(800); return id; };
 const must = async (p, expr, what, timeout = 10000) => { const r = await p.waitFor(expr, timeout); if (!r.ok) throw new Error('nie doczekano: ' + what); return r; };
 async function open(p, path = '/') {
   await p.go(ctx.page + path, 700);
-  await must(p, `!!document.querySelector('#app nav.side .tabs [role=tab]')`, 'widok strony');
+  await must(p, `!!document.querySelector('#app nav.side .tabs [role=tab]') && !!${pinEl('done')}`, 'widok strony i lista planów');
   await sleep(500);
 }
-async function openView(p, path = '/?tab=milestones') {
+async function openView(p, path = '/?view=milestones') {
   await open(p, path);
   await must(p, `${shown(MS)} && !!${MS}.querySelector('.ms-layers, .ms-empty')`, 'widok milestone');
 }
@@ -447,9 +476,9 @@ const html = (p) => p.evaluate(`document.documentElement.outerHTML`);
 const posts = (list) => list.filter((r) => r.method !== 'GET');
 const external = (urls) => urls.filter((u) => !(u.startsWith(ctx.page + '/') || u.startsWith(`http://127.0.0.1:${ctx.protoPort}/`) || u.startsWith('data:') || u === 'about:blank'));
 const cli = (...args) => { const r = spawnSync(ctx.python, [ctx.cli, ...args], { encoding: 'utf8', timeout: 60000 }); if (r.status !== 0) throw new Error('cli ' + args.join(' ') + ': ' + r.stdout + r.stderr); };
-// the list of the worktrees without a tab comes with the first refresh of the server's list and the next poll of the page
-const hiddenListed = (p) => must(p, `!!${BAR}.querySelector('.wt-all')`, '„pokaż wszystkie”', 20000);
-const tabId = async (p, name) => { const s = await barState(p); const t = s.tabs.find((x) => x.name === name); if (!t) throw new Error('brak zakładki ' + name + ': ' + J(s.tabs)); return t.id; };
+// the list of the worktrees without a tab comes with the first refresh of the server's list and the next poll of the page: they stand in the section „Inne worktree”
+const hiddenListed = (p, name = 'tagi-proba') => must(p, `[...${PL}.querySelectorAll('.pl-orow')].some((r) => r.textContent.includes(${J(name)}))`, 'worktree w sekcji „Inne worktree”', 20000);
+const openOthers = async (p) => { await p.domClick(`${PL}.querySelector('.pl-other summary')`, 'Inne worktree'); await sleep(300); };
 const cardsText = (p) => p.evaluate(`[...${MS}.querySelectorAll('.ms-layer')].map((s) => ({ head: s.querySelector('h3').textContent, cards: [...s.querySelectorAll('.ms-card .ms-card-title')].map((e) => e.textContent) }))`);
 const rowOf = (p, id) => p.evaluate(`(() => { const r = [...${MS}.querySelectorAll('.ms-table tbody tr')].find((tr) => tr.cells[0].textContent.trim() === ${J(id)}); return r ? r.innerText.replace(/\\s+/g, ' ') : null; })()`);
 
@@ -460,19 +489,21 @@ const suite = (name, build) => { suites[name] = build; };
 suite('view', (s) => {
   let page, net;
   s.setup(async () => { const c = await connect(); page = await newPage(c, 'view'); await loginPage(page, ctx.page, 'approver'); net = record(page); errors.length = 0; return { c }; });
-  s.add('MS-VIEW-1', 'pozycja projektu między zakładkami a Historią; nagłówek źródła, warstwy, gotowe do startu, bramki', async () => {
+  s.add('MS-VIEW-1', 'stałe pozycje „Milestone’y” i „Zakończone” nad listą planów (bez paska zakładek); wejście z listy: adres ?view=milestones, nagłówek źródła, warstwy, gotowe do startu, bramki', async () => {
     await open(page);
-    const before = await barState(page);
-    const order = before.tabs.map((t) => t.id === 'milestones' || t.id === 'history' ? t.id : t.name);
-    await page.domClick(`${BAR}.querySelector('[data-wt-tab=milestones]')`);
+    const before = await navState(page);
+    const titles = before.rows.map((r) => r.title);
+    await page.domClick(pinEl('milestones'));
     await must(page, shown(`${MS}.querySelector('.ms-layers')`), 'graf');
-    const after = await barState(page); const text = await msText(page); const layers = await cardsText(page);
+    const after = await navState(page); const text = await msText(page); const layers = await cardsText(page);
     const ids = layers.map((l) => l.cards.map((c) => c.split(' ')[0]));
-    const ok = J(order) === J(['proj', ctx.attached.split(/[\\/]/).pop(), 'milestones', 'history']) && selected(after) === 'milestones' && after.ms && !after.app
-      && after.search === '?tab=milestones' && after.msLabel === 'wt-tab-milestones' && /Źródło:.*proj gałąź main/.test(text)
+    const ok = before.shown && !before.legacyBar && !before.pins.milestones.active && !before.pins.done.active && before.rows.some((r) => r.title.includes('Widok szczegolow'))
+      && !titles.some((t) => /Eksport|Tajny/.test(t)) && before.rows.filter((r) => r.selected).length === 1
+      && after.pins.milestones.active && !after.pins.done.active && after.ms && !after.app && !after.bind && selected(after) === undefined
+      && after.search === '?view=milestones' && /Źródło:.*proj gałąź main/.test(text)
       && J(ids) === J([['M1', 'M4'], ['M2'], ['M3']]) && text.includes('Gotowe do startu') && /Zależy od M1 \(/.test(text.replace('Zależy od:', 'Zależy od'))
       && text.includes('B1') && !text.includes('KOPIA-Z-WORKTREE') && !text.includes('source-branch');
-    return { ok, order, ids, search: after.search, text: text.slice(0, 700) };
+    return { ok, titles, ids, search: after.search, pins: after.pins, text: text.slice(0, 700) };
   });
   s.add('MS-VIEW-2', 'wydania i wycinki, błędy, paczki z powodami, dziennik od najnowszego, tracker z czasem odczytu', async () => {
     await openView(page);
@@ -491,25 +522,40 @@ suite('view', (s) => {
       && findings.includes('bad-ticket') && J(order) === J(['D2', 'D1']) && journal.includes('github:demo/repo#7') && /2\.03\.2026|02\.03\.2026|3\/2\/26/.test(journal);
     return { ok, releases, order, p1, p3, p4, p5, releaseText: releaseText.slice(0, 200), journalTail: journal.slice(-400) };
   });
-  s.add('MS-KBD-1', 'klawiatura: lista zakładek (strzałki, Home, End), wejście w pozycję projektu i widoczny fokus', async () => {
+  s.add('MS-KBD-1', 'klawiatura: lista planów (strzałki, Home, End tylko przenoszą fokus, Enter wybiera), wejście w „Milestone’y” i „Zakończone” z klawiatury, widoczny fokus', async () => {
     await open(page);
-    const reached = await tabTo(page, `el.getAttribute('role') === 'tab' && !!el.closest('#wtabs')`, 40);
-    const start = await barState(page);
-    const indicatorTab = await (async () => { const during = await page.evaluate(`(() => { window.__t = document.activeElement.getAttribute('data-wt-tab'); return (${STYLE})(document.activeElement); })()`);
-      await page.key('Tab'); const after = await page.evaluate(`(() => { const el = ${BAR}.querySelector('[data-wt-tab=' + CSS.escape(window.__t) + ']'); return (${STYLE})(el); })()`); await page.key('Tab', { shift: true }); return { during, after }; })();
-    await page.key('ArrowRight'); await page.key('ArrowRight'); await sleep(900);
-    const on = await barState(page);
-    await page.key('End'); await sleep(900); const end = await barState(page);
-    await page.key('ArrowLeft'); await sleep(700); const left = await barState(page);
-    await page.key('Home'); await sleep(900); const home = await barState(page);
-    const ok = reached && selected(start) === start.focus && selected(on) === 'milestones' && on.focus === 'milestones' && on.ms && !on.app && on.search === '?tab=milestones'
-      && selected(end) === 'history' && !end.ms && selected(left) === 'milestones' && left.ms && left.focus === 'milestones' && selected(home) === start.tabs[0].id && home.app && !home.ms
-      && (indicatorTab.during.outline !== indicatorTab.after.outline || indicatorTab.during.shadow !== indicatorTab.after.shadow);
-    return { ok, reached, start: start.tabs, on, end: selected(end), left: selected(left), home: selected(home), indicatorTab };
+    const reached = await tabTo(page, `el.classList.contains('pl-row') && !!el.closest('#wplans')`, 40);
+    const start = await navState(page);
+    const first = await page.evaluate(`document.activeElement.getAttribute('data-pl-id')`);
+    const indicatorRow = await (async () => { const during = await page.evaluate(`(() => { window.__r = document.activeElement.getAttribute('data-pl-id'); return (${STYLE})(document.activeElement); })()`);
+      await page.key('Tab'); const after = await page.evaluate(`(() => { const el = ${PL}.querySelector('.pl-row[data-pl-id=' + CSS.escape(window.__r) + ']'); return (${STYLE})(el); })()`); await page.key('Tab', { shift: true }); return { during, after }; })();
+    const at = () => page.evaluate(`document.activeElement.getAttribute('data-pl-id')`);
+    await page.key('End'); await sleep(300); const last = await at(); const afterEnd = await navState(page);
+    await page.key('Home'); await sleep(300); const home = await at();
+    await page.key('ArrowDown'); await sleep(300); const down = await at();
+    await page.key('ArrowUp'); await sleep(300); const up = await at();
+    // the arrows move the focus only: the plan on the page stays the one that was selected
+    const unchanged = J(afterEnd.rows.map((r) => r.selected)) === J(start.rows.map((r) => r.selected)) && afterEnd.search === start.search && afterEnd.app;
+    // Enter on the row of the plan of the attached worktree (linked by its `Katalog:` line) chooses it: the page of that worktree and the address `?p=<id>`
+    const wtPlan = await planOfTab(page, ctx.attached.split(/[\\/]/).pop());
+    await page.evaluate(`${rowEl(wtPlan)}.focus(); true`); await page.key('Enter'); await sleep(1500); const chosen = await navState(page);
+    const toMs = await tabTo(page, `el.getAttribute('data-pl-pin') === 'milestones'`, 40, true);
+    await page.key('Enter'); await sleep(900); const on = await navState(page); const pinFocus = await page.evaluate(`document.activeElement.getAttribute('data-pl-pin')`);
+    const graph = await page.evaluate(shown(`${MS}.querySelector('.ms-layers')`));
+    const toDone = await tabTo(page, `el.getAttribute('data-pl-pin') === 'done'`, 10);
+    await page.key('Enter'); await sleep(1200); const done = await navState(page);
+    await page.key('Enter'); await sleep(1200); const left = await navState(page);
+    const ok = reached && start.rows.length >= 2 && first === selected(start) && last !== first && home === first && down !== first && up === first && unchanged
+      && selected(chosen) === wtPlan && chosen.app && !chosen.ms && !chosen.done && chosen.search === '?p=' + wtPlan
+      && toMs && on.pins.milestones.active && on.ms && !on.app && pinFocus === 'milestones' && on.search === '?view=milestones' && graph
+      && toDone && done.pins.done.active && done.done && !done.ms && done.search === '?view=done' && !done.pins.milestones.active
+      && !left.pins.done.active && left.app && !left.ms && !left.done && (left.search === '' || ADDRESS_P.test(left.search))
+      && (indicatorRow.during.outline !== indicatorRow.after.outline || indicatorRow.during.shadow !== indicatorRow.after.shadow);
+    return { ok, reached, first, last, home, down, up, unchanged, chosen: selected(chosen), wtPlan, search: [chosen.search, on.search, done.search, left.search], toMs, toDone, indicatorRow };
   });
   s.add('MS-KBD-2', 'klawiatura: widoki grafu, wydań i błędów, obszar grafu, otwarcie milestone, dziennik, powrót; każdy przystanek ma widoczny fokus', async () => {
     await openView(page);
-    await tabTo(page, `el.getAttribute('data-wt-tab') === 'milestones'`, 40);
+    await tabTo(page, `el.getAttribute('data-pl-pin') === 'milestones'`, 40);
     const seen = []; const invisible = [];
     const to = async (k) => { const ok = await tabTo(page, `el.getAttribute('data-ms-focus') === ${J(k)}`, 80); if (!ok) throw new Error('klawiatura nie dochodzi do ' + k);
       const i = await focusIndicator(page); seen.push(k); if (!i.visible) invisible.push({ k, ...i }); if (!i.back) throw new Error('Shift+Tab nie wraca do ' + k); };
@@ -528,24 +574,24 @@ suite('view', (s) => {
     const url = await page.evaluate('location.search');
     const ok = J(steps.releases) === J(['view:releases', 'view:releases', true]) && J(steps.findings) === J(['view:findings', 'view:findings', true])
       && J(steps.graph) === J(['view:graph', 'view:graph']) && J(steps.opened) === J(['ms-detail-title', true]) && J(steps.journal) === J(['part:journal', true])
-      && J(steps.back) === J(['open:M2', true]) && url === '?tab=milestones' && invisible.length === 0;
+      && J(steps.back) === J(['open:M2', true]) && url === '?view=milestones' && invisible.length === 0;
     return { ok, steps, seen, invisible, url };
   });
   s.add('MS-DOC-1', '„Dokument” (z widoku nad zakładką worktree) otwiera plik w katalogu głównym; grupa dokumentów ma plan wydań i milestone', async () => {
     await open(page);
-    const wt = await tabId(page, ctx.attached.split(/[\\/]/).pop()), main = await tabId(page, 'proj');
-    await page.domClick(`${BAR}.querySelector('[data-wt-tab="${wt}"]')`); await sleep(1500);
-    await page.domClick(`${BAR}.querySelector('[data-wt-tab=milestones]')`); await sleep(600);
+    const mainPlan = await planOfTab(page, 'proj');
+    await planOf(page, ctx.attached.split(/[\\/]/).pop()); await sleep(1500);
+    await page.domClick(pinEl('milestones')); await sleep(600);
     await click(page, 'open:M2');
     await click(page, 'doc:docs/milestones/M2-katalog.md');
     await must(page, `${shown(`document.querySelector('#view-docs .md')`)} && /Milestone M2: Katalog/.test(document.querySelector('#view-docs .md').textContent)`, 'podgląd M2');
-    const bar = await barState(page); const doc = await page.evaluate(`document.querySelector('#view-docs .md').innerText`);
+    const bar = await navState(page); const doc = await page.evaluate(`document.querySelector('#view-docs .md').innerText`);
     const list = await page.evaluate(`[...document.querySelectorAll('button.doc-item[data-doc]')].map((b) => b.getAttribute('data-doc'))`);
     await page.domClick(`[...document.querySelectorAll('button.doc-item[data-doc]')].find((b) => b.getAttribute('data-doc') === 'docs/releases.md')`);
     await must(page, `/Wydanie 2\\.2\\.0/.test((document.querySelector('#view-docs .md') || {}).textContent || '')`, 'podgląd planu wydań');
-    const ok = selected(bar) === main && bar.app && !bar.ms && doc.includes('Katalog zmyślony') && !doc.includes('KOPIA-Z-WORKTREE') && list.includes('docs/releases.md')
+    const ok = selected(bar) === mainPlan && bar.app && !bar.ms && !bar.done && !/view=|tab=/.test(bar.search) && doc.includes('Katalog zmyślony') && !doc.includes('KOPIA-Z-WORKTREE') && list.includes('docs/releases.md')
       && list.includes('docs/milestones/M1-fundament.md') && !list.includes('docs/notatki.md');
-    return { ok, selected: selected(bar), main, search: bar.search, list };
+    return { ok, selected: selected(bar), mainPlan, search: bar.search, list };
   });
   s.add('MS-DOC-2', 'inne docs/*.md: odmowa przez /api/doc (też obejściami) i przez adres strony; kontrola: plan wydań i milestone 200', async () => {
     await open(page);
@@ -558,15 +604,14 @@ suite('view', (s) => {
   });
   s.add('MS-LINK-1', 'zakładka worktree: plan ma tylko odnośnik do paczki; z klawiatury otwiera M2; „otwórz zakładkę” tylko dla zarejestrowanej', async () => {
     await open(page);
-    const name = ctx.attached.split(/[\\/]/).pop(); const wt = await tabId(page, name);
-    await page.domClick(`${BAR}.querySelector('[data-wt-tab="${wt}"]')`);
+    const name = ctx.attached.split(/[\\/]/).pop(); const wtPlan = await planOf(page, name);
     const link = `[...document.querySelectorAll('#app button')].find((b) => b.textContent.includes('paczka M2/P3: pokaż w') && b.getClientRects().length)`;
     await must(page, `!!(${link})`, 'odnośnik planu');
     const onlyLink = await page.evaluate(`!document.querySelector('#app .ms-layers') && !document.querySelector('#app [data-ms-focus]')`);
     await sleep(500);
     const reached = await tabTo(page, `el === (${link})`, 80);
     await page.key('Enter'); await sleep(700);
-    const bar = await barState(page); const focus = await focusedKey(page); const text = await msText(page);
+    const bar = await navState(page); const focus = await focusedKey(page); const text = await msText(page);
     const p3 = await rowOf(page, 'P3'), p4 = await rowOf(page, 'P4');
     const buttons = await page.evaluate(`[...${MS}.querySelectorAll('[data-ms-focus^="tab:"]')].map((b) => b.textContent)`);
     const unattached = ctx.unattached.split(/[\\/]/).pop();
@@ -575,10 +620,10 @@ suite('view', (s) => {
     await click(page, 'back'); await click(page, 'open:M2');
     const open1 = await tabTo(page, `(el.getAttribute('data-ms-focus') || '').startsWith('tab:')`, 80);
     await page.key('Enter'); await sleep(1500);
-    const there = await barState(page);
-    const ok = onlyLink && reached && bar.ms && selected(bar) === 'milestones' && focus === 'ms-detail-title' && text.includes('M2 · Katalog')
+    const there = await navState(page);
+    const ok = onlyLink && reached && bar.ms && bar.pins.milestones.active && focus === 'ms-detail-title' && text.includes('M2 · Katalog')
       && J(buttons) === J([name + ': otwórz zakładkę']) && p3.includes('otwórz zakładkę') && p4.includes(unattached) && p4.includes('(bez zakładki)')
-      && excludedRow.includes('ma plan (bez nazwy worktree i ścieżki)') && open1 && selected(there) === wt && there.app && !there.ms && there.search === '?tab=' + wt;
+      && excludedRow.includes('ma plan (bez nazwy worktree i ścieżki)') && open1 && selected(there) === wtPlan && there.app && !there.ms && !/view=|tab=/.test(there.search);
     return { ok, onlyLink, reached, focus, buttons, p3, p4, excludedRow, there };
   });
   s.add('MS-LINK-2', 'po dołączeniu drugiego worktree jego paczka dostaje odnośnik bez przeładowania; wykluczony nigdy', async () => {
@@ -586,12 +631,12 @@ suite('view', (s) => {
     const before = await rowOf(page, 'P4');
     cli('dashboard', 'attach', ctx.unattached);
     await must(page, `[...${MS}.querySelectorAll('[data-ms-focus^="tab:"]')].length === 2`, 'drugi odnośnik', 30000);
-    const after = await rowOf(page, 'P4'); const bar = await barState(page);
+    const after = await rowOf(page, 'P4'); const bar = await navState(page);
     const id = await tabId(page, ctx.unattached.split(/[\\/]/).pop());
     await page.domClick(`${MS}.querySelector('[data-ms-focus^="tab:${id}"]')`); await sleep(1200);
-    const there = await barState(page);
+    const there = await navState(page); const plan = await planOfTab(page, ctx.unattached.split(/[\\/]/).pop());
     cli('dashboard', 'detach', ctx.unattached);
-    return { ok: before.includes('(bez zakładki)') && after.includes('otwórz zakładkę') && selected(there) === id && !J(bar).includes('tajny'), before, after, selected: selected(there), id };
+    return { ok: before.includes('(bez zakładki)') && after.includes('otwórz zakładkę') && selected(there) === plan && there.app && !there.ms && !J(bar).includes('tajny'), before, after, selected: selected(there), plan, id };
   });
   s.add('MS-XSS-1', 'wrogie tytuły, opinie, dziennik, bramki, zgłoszenia i stan trackera to tekst: nic się nie wykonuje, brak elementów i naruszeń', async () => {
     await openView(page);
@@ -628,9 +673,9 @@ suite('view', (s) => {
 async function sweep(p, log) {
   const grab = async () => { log.dom.push(await p.evaluate(`document.body.innerText + ' ' + [...document.querySelectorAll('[title],[aria-label]')].map((e) => (e.getAttribute('title') || '') + ' ' + (e.getAttribute('aria-label') || '')).join(' ')`)); };
   await open(p); await grab();
-  const wt = await tabId(p, 'katalog-widok');
-  await p.domClick(`${BAR}.querySelector('[data-wt-tab="${wt}"]')`); await sleep(1500); await grab();
-  await hiddenListed(p); await p.domClick(`${BAR}.querySelector('.wt-all')`); await sleep(300); await grab();
+  await planOf(p, 'katalog-widok'); await sleep(1500); await grab();
+  await hiddenListed(p); await openOthers(p); await grab();
+  await p.domClick(pinEl('done')); await sleep(1500); await grab();   // „Zakończone”: the archive the list opens
   await openView(p); await grab();
   for (const v of ['releases', 'findings', 'graph']) { await click(p, 'view:' + v); await grab(); }
   for (const id of ['M1', 'M2', 'M3', 'M4']) { await click(p, 'open:' + id); await grab(); await click(p, 'part:journal'); await grab(); await click(p, 'back'); }
@@ -685,7 +730,7 @@ suite('consent', (s) => {
     return { ok: login.includes('/_api/v1/login'), login };
   });
   s.add('MS-CONSENT-1', 'w widoku nie ma kontrolek zgody; klawiatura do nich nie dochodzi; żaden przycisk ani klawisz nie wysyła zapisu', async () => {
-    await open(page); await page.domClick(`${BAR}.querySelector('[data-wt-tab=milestones]')`); await sleep(600);
+    await open(page); await page.domClick(pinEl('milestones')); await sleep(600);
     const from = log.requests.length;
     const visible = () => page.evaluate(`${consent}.filter((b) => b.getClientRects().length > 0).length + document.querySelectorAll('#wmilestones [data-approve]').length`);
     let max = await visible(); const reached = [];
@@ -711,14 +756,14 @@ suite('consent', (s) => {
     return { ok: signOut && max === 0 && reached.length === 0 && writes.length === 0 && !dialog && clicked.length >= 5, signOut, max, reached: reached.slice(0, 3), writes, dialog, clicked: clicked.length };
   });
   s.add('MS-CONSENT-2', 'okno zgody otwarte w zakładce nie zostaje nad widokiem po „wstecz”; nic nie jest zapisane', async () => {
-    await open(page); await page.domClick(`${BAR}.querySelector('[data-wt-tab=milestones]')`); await sleep(500);
+    await open(page); await page.domClick(pinEl('milestones')); await sleep(500);
     await page.evaluate('history.back(); true'); await sleep(900);
     await must(page, `${consent}.some((b) => b.getClientRects().length > 0 && !b.disabled)`, 'przycisk CP po powrocie', 15000);
     const from = log.requests.length;
     await page.clickEl(`${consent}.find((b) => b.getClientRects().length > 0 && !b.disabled)`); await sleep(600);
     const armed = await page.evaluate(`({ dialog: !!document.querySelector('dialog[open]'), armed: !!document.querySelector('button[data-approve].is-armed') })`);
     await page.evaluate('history.forward(); true'); await sleep(900);
-    const bar = await barState(page);
+    const bar = await navState(page);
     const dialog = await page.evaluate(`!!document.querySelector('dialog[open]')`);
     await page.key('Enter'); await sleep(900);
     const writes = posts(log.requests.slice(from)).map((r) => new URL(r.url).pathname);
@@ -765,119 +810,135 @@ suite('live', (s) => {
 suite('single', (s) => {
   let page;
   s.setup(async () => { const c = await connect(); page = await newPage(c, 'single'); errors.length = 0; return { c }; });
-  s.add('MS-ONE-1', 'jedna zakładka: pasek z zakładką i pozycją projektu, bez Historii i „pokaż wszystkie”; klawiatura, wstecz i dalej', async () => {
+  s.add('MS-ONE-1', 'jedna zakładka: lista z jednym planem i pozycjami „Milestone’y” i „Zakończone”, bez paska zakładek; klawiatura (Enter wchodzi i wychodzi), wstecz i dalej', async () => {
     await open(page);
-    const start = await barState(page);
-    const reached = await tabTo(page, `!!el.closest('#wtabs') && el.getAttribute('role') === 'tab'`, 40);
-    await page.key('ArrowRight'); await sleep(700); const on = await barState(page);
+    const start = await navState(page);
+    const reached = await tabTo(page, `el.getAttribute('data-pl-pin') === 'milestones' && !!el.closest('#wplans')`, 40);
+    await page.key('Enter'); await sleep(900); const on = await navState(page);
     const graph = await page.evaluate(shown(`${MS}.querySelector('.ms-layers')`));
-    await page.key('ArrowLeft'); await sleep(900); const off = await barState(page);
-    await page.evaluate('history.back(); true'); await sleep(900); const back = await barState(page);
-    await page.evaluate('history.forward(); true'); await sleep(900); const forward = await barState(page);
-    const ok = start.shown && J(start.tabs.map((t) => t.name)) === J(['proj', 'Milestone’y']) && start.all === null && reached
-      && selected(on) === 'milestones' && on.ms && !on.app && on.focus === 'milestones' && on.search === '?tab=milestones' && graph
-      && selected(off) !== 'milestones' && off.app && !off.ms && off.search === '' && back.ms && selected(back) === 'milestones' && forward.app && !forward.ms;
+    await page.key('Enter'); await sleep(900); const off = await navState(page);
+    await page.evaluate('history.back(); true'); await sleep(900); const back = await navState(page);
+    await page.evaluate('history.forward(); true'); await sleep(900); const forward = await navState(page);
+    const ok = start.shown && !start.legacyBar && start.rows.length === 1 && start.pins.milestones && start.pins.done && !(start.other && start.other.rows.length) && reached
+      && on.pins.milestones.active && on.ms && !on.app && on.focus === 'pin:milestones' && on.search === '?view=milestones' && graph
+      && !off.pins.milestones.active && off.app && !off.ms && (off.search === '' || ADDRESS_P.test(off.search)) && back.ms && back.pins.milestones.active && forward.app && !forward.ms;
     return { ok, start, on, off, back, forward };
   });
-  s.add('MS-ONE-2', 'jedna zakładka: adres ?tab=milestones, przeładowanie i otwarcie dokumentu bez przełączania zakładek', async () => {
+  s.add('MS-ONE-2', 'jedna zakładka: adres ?view=milestones, przeładowanie i otwarcie dokumentu wraca do planu; stary adres ?tab=milestones prowadzi do tego samego widoku', async () => {
     await openView(page); await page.reload(1500);
     await must(page, shown(`${MS}.querySelector('.ms-layers')`), 'widok po przeładowaniu');
     await click(page, 'open:M2'); await click(page, 'doc:docs/milestones/M2-katalog.md');
     await must(page, `/Milestone M2: Katalog/.test((document.querySelector('#view-docs .md') || {}).textContent || '') && !document.getElementById('app').hidden`, 'dokument');
-    const bar = await barState(page); const v = consoleVerdict();
-    return { ok: bar.app && !bar.ms && bar.search === '' && selected(bar) !== 'milestones' && v.ok, bar, v };
+    const bar = await navState(page);
+    await open(page, '/?tab=milestones'); await must(page, shown(`${MS}.querySelector('.ms-layers, .ms-empty')`), 'widok po starym adresie');
+    const legacy = await navState(page); const v = consoleVerdict();
+    return { ok: bar.app && !bar.ms && !/view=|tab=/.test(bar.search) && !bar.pins.milestones.active && !!selected(bar) && legacy.ms && legacy.pins.milestones.active && legacy.search === '?view=milestones' && v.ok, bar, legacy, v };
   });
 });
 suite('hidden', (s) => {
   let page;
   s.setup(async () => { const c = await connect(); page = await newPage(c, 'hidden'); return { c }; });
-  s.add('MS-ONE-3', 'jedna zakładka z ukrytym worktree: pozycja projektu i „pokaż wszystkie” z klawiatury, bez ścieżki', async () => {
-    await open(page); await hiddenListed(page); const start = await barState(page);
-    const reached = await tabTo(page, `el.classList.contains('wt-all')`, 40); await page.key('Enter'); await sleep(500);
-    const list = await page.evaluate(`(document.getElementById('wt-hidden') || {}).innerText || ''`);
-    await page.domClick(`${BAR}.querySelector('[data-wt-tab=milestones]')`); await sleep(600);
-    const on = await barState(page); const dom = await html(page);
-    const ok = J(start.tabs.map((t) => t.name)) === J(['proj', 'Milestone’y']) && /\(\+1\)/.test(start.all || '') && reached && list.includes('tagi-proba') && /niedołączony/.test(list)
-      && on.ms && selected(on) === 'milestones' && !dom.includes(ctx.unattached);
-    return { ok, start, list, reached };
+  s.add('MS-ONE-3', 'jedna zakładka z ukrytym worktree: pozycja „Milestone’y” i sekcja „Inne worktree” (zwinięta, z powodem „niedołączony”, bez ścieżki), obsługa z klawiatury', async () => {
+    await open(page); await hiddenListed(page); const start = await navState(page);
+    const folded = !!start.other && !start.other.open && String(start.other.count) === '1';
+    const reached = await tabTo(page, `el.getAttribute('data-pl-focus') === 'all'`, 60); await page.key('Enter'); await sleep(500);
+    const opened = await navState(page);
+    await page.domClick(pinEl('milestones')); await sleep(600);
+    const on = await navState(page); const dom = await html(page);
+    const row = opened.other && opened.other.rows.find((r) => r.name === 'tagi-proba');
+    const ok = start.shown && !start.legacyBar && start.pins.milestones && folded && reached && opened.other.open && !!row && /niedołączony/.test(row.text)
+      && on.ms && on.pins.milestones.active && !dom.includes(ctx.unattached);
+    return { ok, start, opened, reached };
   });
 });
 
 // ------------------------------------------------------------------------------------------------ a tab that goes
+// The page opens on the plan of the attached worktree by the OLD address `?tab=<id>` (it has to lead to the plan of that tab: `?p=<id>`).
 async function goneSetup(page) {
   await open(page);
-  const wt = await tabId(page, 'katalog-widok'), main = await tabId(page, 'proj');
+  const wt = await tabId(page, 'katalog-widok'), mainPlan = await planOfTab(page, 'proj'), wtPlan = await planOfTab(page, 'katalog-widok');
   await open(page, '/?tab=' + wt); await sleep(800);
-  return { wt, main };
+  await must(page, `${rowEl(wtPlan)} && ${rowEl(wtPlan)}.getAttribute('aria-current') === 'true'`, 'plan zakładki ze starego adresu', 15000);
+  const redirected = await navState(page);
+  return { wt, mainPlan, wtPlan, redirected };
 }
+// The tab of the worktree goes (`dashboard detach`): the page names it in an alert and in „Inne worktree” and does not switch by itself.
+const goneShown = (p) => must(p, `[...${PL}.querySelectorAll('.wt-alert')].some((a) => a.getClientRects().length > 0 && /katalog-widok/.test(a.textContent))`, 'alert o zniknięciu worktree', 60000);
 suite('gone', (s) => {
   let page;
   s.setup(async () => { const c = await connect(); page = await newPage(c, 'gone'); return { c }; });
-  s.add('MS-GONE-1', 'jedyna pozostała zakładka: zniknięta zostaje oznaczona, strona nie przełącza się sama; wybór z klawiatury, potem pozycja projektu', async () => {
-    const { wt, main } = await goneSetup(page);
-    const before = await barState(page);
+  s.add('MS-GONE-1', 'jedyna pozostała zakładka: zniknięcie worktree to alert i wiersz w „Inne worktree”, strona nie przełącza się sama; wybór planu z klawiatury, potem „Milestone’y”', async () => {
+    const { mainPlan, wtPlan, redirected } = await goneSetup(page);
+    const before = await navState(page);
     cli('dashboard', 'detach', ctx.attached);
-    await must(page, `!!${BAR}.querySelector('[role=tab].is-gone')`, 'oznaczenie zniknięcia', 60000);
+    await goneShown(page);
     await sleep(6500);
-    const ghost = await barState(page);
-    const reached = await tabTo(page, `el.getAttribute('role') === 'tab' && !!el.closest('#wtabs')`, 60);
-    await page.key('Home'); await sleep(1800);
-    const chosen = await barState(page);
-    await page.key('End'); await sleep(900);
-    const on = await barState(page);
+    const ghost = await navState(page);
+    const reached = await tabTo(page, `el.classList.contains('pl-row') && !!el.closest('#wplans')`, 60);
+    await page.evaluate(`${rowEl(mainPlan)}.focus(); true`); await page.key('Enter'); await sleep(1800);
+    const chosen = await navState(page);
+    await tabTo(page, `el.getAttribute('data-pl-pin') === 'milestones'`, 40, true); await page.key('Enter'); await sleep(900);
+    const on = await navState(page);
     const graph = await page.evaluate(shown(`${MS}.querySelector('.ms-layers')`));
-    const ok = selected(before) === wt && before.tabs.some((t) => t.id === 'milestones') && selected(ghost) === wt && ghost.tabs.find((t) => t.id === wt).gone && ghost.search === '?tab=' + wt
-      && reached && selected(chosen) === main && !chosen.tabs.some((t) => t.gone) && chosen.tabs.some((t) => t.id === 'milestones') && selected(on) === 'milestones' && on.ms && graph;
-    return { ok, before, ghost, reached, chosen, on };
+    const goneRow = ghost.other && ghost.other.rows.find((r) => r.name === 'katalog-widok');
+    const ok = redirected.search === '?p=' + wtPlan && selected(redirected) === wtPlan && before.pins.milestones && !before.alerts.some((a) => a.kind === 'error')
+      && ghost.alerts.some((a) => a.kind === 'error' && /katalog-widok/.test(a.text)) && !!goneRow && goneRow.gone && ghost.app && !ghost.ms && !ghost.done && !ghost.rows.some((r) => r.id === wtPlan)
+      && reached && selected(chosen) === mainPlan && !chosen.alerts.some((a) => a.kind === 'error') && !(chosen.other && chosen.other.rows.some((r) => r.gone))
+      && on.pins.milestones.active && on.ms && graph && on.search === '?view=milestones';
+    return { ok, redirected: redirected.search, before: before.rows, ghost, reached, chosen, on: on.search };
   });
 });
 suite('goneview', (s) => {
   let page;
   s.setup(async () => { const c = await connect(); page = await newPage(c, 'goneview'); return { c }; });
-  s.add('MS-GONE-2', 'zakładka znika spod widoku „Milestone’y”: zaznaczona zakładka paska odpowiada widocznemu panelowi, a z klawiatury można wyjść', async () => {
-    const { wt, main } = await goneSetup(page);
-    await page.domClick(`${BAR}.querySelector('[data-wt-tab=milestones]')`); await sleep(800);
-    const before = await barState(page);
+  s.add('MS-GONE-2', 'zakładka znika spod widoku „Milestone’y”: widok zostaje, alert i wiersz w „Inne worktree” są widoczne, a z klawiatury można wyjść do planu', async () => {
+    const { mainPlan } = await goneSetup(page);
+    await page.domClick(pinEl('milestones')); await sleep(800);
+    const before = await navState(page);
     cli('dashboard', 'detach', ctx.attached);
-    await must(page, `!!${BAR}.querySelector('[role=tab].is-gone')`, 'oznaczenie zniknięcia', 60000);
+    await goneShown(page);
     await sleep(1500);
-    const ghost = await barState(page);
-    const consistent = ghost.ms ? selected(ghost) === 'milestones' && ghost.msLabel === 'wt-tab-milestones' : ghost.app && selected(ghost) !== 'milestones';
-    const reached = await tabTo(page, `el.getAttribute('role') === 'tab' && !!el.closest('#wtabs')`, 60);
-    await page.key('Home'); await sleep(1800);
-    const chosen = await barState(page);
-    const ok = selected(before) === 'milestones' && consistent && reached && selected(chosen) === main && chosen.app && !chosen.ms;
-    return { ok, consistent, before, ghost, reached, chosen };
+    const ghost = await navState(page);
+    // the pin and the shown panel agree: the milestones, or the page of the plan, never one of them with the pin of the other
+    const consistent = ghost.ms ? ghost.pins.milestones.active && !ghost.app : ghost.app && !ghost.pins.milestones.active;
+    const reached = await tabTo(page, `el.classList.contains('pl-row') && !!el.closest('#wplans')`, 60);
+    await page.evaluate(`${rowEl(mainPlan)}.focus(); true`); await page.key('Enter'); await sleep(1800);
+    const chosen = await navState(page);
+    const ok = before.pins.milestones.active && before.ms && consistent && ghost.alerts.some((a) => a.kind === 'error') && reached && selected(chosen) === mainPlan && chosen.app && !chosen.ms
+      && !chosen.alerts.some((a) => a.kind === 'error');
+    return { ok, consistent, before: before.search, ghost, reached, chosen };
   });
 });
 
 // ------------------------------------------------------------------------------------------------ without milestones
 async function plain(page) {
-  const s = await barState(page);
+  const s = await navState(page);
   const status = await page.evaluate(`fetch('/api/status').then((r) => r.json()).then((d) => ['milestones', 'releases', 'milestoneFindings', 'milestoneSource'].filter((k) => k in d))`);
   const extra = await page.evaluate(`({ ms: !!document.querySelector('#wmilestones').children.length, warn: !!document.getElementById('msWarn') && document.getElementById('msWarn').getClientRects().length > 0, text: /Milestone|milestone/.test(document.body.innerText),
     group: [...document.querySelectorAll('button.doc-item[data-doc]')].some((b) => /milestones|releases\\.md/.test(b.getAttribute('data-doc'))) })`);
-  return { s, status, extra, clean: status.length === 0 && !extra.ms && !extra.warn && !extra.text && !extra.group && !s.ms && s.app && !s.tabs.some((t) => t.id === 'milestones') };
+  return { s, status, extra, clean: status.length === 0 && !extra.ms && !extra.warn && !extra.text && !extra.group && !s.ms && s.app && !s.pins.milestones && !s.legacyBar };
 }
 suite('plain', (s) => {
   let page;
   s.setup(async () => { const c = await connect(); page = await newPage(c, 'plain'); errors.length = 0; return { c }; });
-  s.add('MS-PLAIN-1', 'bez milestone i bez ukrytych worktree: bez paska, bez pozycji, bez pól; adres ?tab=milestones wraca do widoku planu', async () => {
+  s.add('MS-PLAIN-1', 'bez milestone i bez ukrytych worktree: lista z jednym planem, bez pozycji „Milestone’y”, bez pól; adresy ?view=milestones i ?tab=milestones wracają do widoku planu', async () => {
     await open(page); const a = await plain(page);
-    await open(page, '/?tab=milestones'); await sleep(1000); const b = await plain(page);
+    await open(page, '/?view=milestones'); await sleep(1000); const b = await plain(page);
+    await open(page, '/?tab=milestones'); await sleep(1000); const c = await plain(page);
     const v = consoleVerdict();
-    return { ok: a.clean && !a.s.shown && b.clean && !b.s.shown && b.s.search === '' && v.ok, a, b, v };
+    const back = (x) => !/milestones/.test(x.s.search);
+    return { ok: a.clean && a.s.shown && a.s.pins.done && a.s.rows.length === 1 && b.clean && back(b) && c.clean && back(c) && v.ok, a, b, c, v };
   });
 });
 suite('plaintabs', (s) => {
   let page;
   s.setup(async () => { const c = await connect(); page = await newPage(c, 'plaintabs'); errors.length = 0; return { c }; });
-  s.add('MS-PLAIN-2', 'bez milestone, z zakładkami: pasek jak dotąd (Historia, pokaż wszystkie), bez pozycji projektu', async () => {
+  s.add('MS-PLAIN-2', 'bez milestone, z worktree: lista dwóch planów, „Zakończone” i „Inne worktree” z niedołączonym worktree, bez pozycji „Milestone’y”', async () => {
     await open(page); await hiddenListed(page); const a = await plain(page);
-    const names = a.s.tabs.map((t) => t.name);
-    await open(page, '/?tab=milestones'); await sleep(1200); const b = await plain(page);
+    const titles = a.s.rows.map((r) => r.title);
+    await open(page, '/?view=milestones'); await sleep(1200); const b = await plain(page);
     const v = consoleVerdict();
-    return { ok: a.clean && J(names) === J(['proj', 'katalog-widok', 'Historia']) && /\(\+1\)/.test(a.s.all || '') && b.clean && b.s.search !== '?tab=milestones' && v.ok, names, a, b, v };
+    return { ok: a.clean && a.s.rows.length === 2 && a.s.pins.done && a.s.other && a.s.other.count === '1' && a.s.other.rows.some((r) => r.name === 'tagi-proba') && b.clean && !/milestones/.test(b.s.search) && v.ok, titles, a, b, v };
   });
 });
 
@@ -933,7 +994,7 @@ suite('layout', (s) => {
     const bg = () => page.evaluate(`getComputedStyle(document.body).backgroundColor`); const hash = () => page.evaluate('location.hash');
     const a = await bg(), h = await hash(); await page.key('t'); await sleep(400); const b = await bg();
     for (const k of ['1', '2', '3', '4']) await page.key(k);
-    const bar = await barState(page); await page.key('t'); await sleep(400); const back = await bg();
+    const bar = await navState(page); await page.key('t'); await sleep(400); const back = await bg();
     return { ok: a !== b && back === a && bar.ms && (await hash()) === h, a, b };
   });
   // the focused element against the viewport and, for a card of the graph, against the region of the columns
@@ -951,7 +1012,7 @@ suite('layout', (s) => {
   const returned = (r, id) => r.reached && r.back && r.title === 'ms-detail-title' && r.before.inViewport && r.before.inRegion && r.after.key === 'open:' + id && r.after.inViewport && r.after.inRegion;
   s.add('MS-KBD-3', 'graf szerszy niż widok: obszar warstw przewija się strzałkami; daleka karta z klawiatury, po powrocie fokus i karta widoczne', async () => {
     const page = pages.widelight; await openView(page);
-    await tabTo(page, `el.getAttribute('data-wt-tab') === 'milestones'`, 40);
+    await tabTo(page, `el.getAttribute('data-pl-pin') === 'milestones'`, 40);
     const reached = await tabTo(page, `el.getAttribute('data-ms-focus') === 'layers'`, 80);
     const left = () => page.evaluate(`${MS}.querySelector('.ms-layers').scrollLeft`);
     const a = await left(); for (let i = 0; i < 6; i++) await page.key('ArrowRight'); await sleep(900); const b = await left();
@@ -961,7 +1022,7 @@ suite('layout', (s) => {
   });
   s.add('MS-KBD-4', 'wąski widok: karta z dołu grafu z klawiatury, po powrocie ze szczegółów fokus jest na niej i na ekranie', async () => {
     const page = pages.narrowlight; await openView(page);
-    await tabTo(page, `el.getAttribute('data-wt-tab') === 'milestones'`, 40);
+    await tabTo(page, `el.getAttribute('data-pl-pin') === 'milestones'`, 40);
     const trip = await roundTrip(page, 'M11');
     return { ok: returned(trip, 'M11'), trip };
   });

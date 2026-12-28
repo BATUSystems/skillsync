@@ -1,4 +1,5 @@
-// Przyciski zakładki „Historia” (serwer z wieloma worktree) w przeglądarce: Archiwizuj, Przywróć, Porzuć przez sesję i CSRF.
+// Przyciski widoku „Zakończone” (lista planów po lewej; dawniej zakładka „Historia”) w przeglądarce: Archiwizuj, Przywróć, Porzuć przez sesję i CSRF.
+// Wejście: adres `/?view=done` (stary `/?tab=history` prowadzi do tego samego widoku), pozycja „Zakończone” nad listą planów (`#wplans [data-pl-pin=done]`).
 // ctx: { page, audit, rows: {done, archived, approved, stale, session, hostile: {path, file}} }
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { Suite, connect } from '../prototype/lib.mjs';
@@ -17,11 +18,11 @@ const rowEl = (row) => `[...document.querySelectorAll('#whistory [data-ah-focus^
 const part = (name) => `document.querySelector('#whistory [data-ah-focus="${name}"]')`;
 const CONFIRM_BOX = `document.querySelector('#whistory .wh-confirm')`;
 const text = (p) => p.evaluate(`document.querySelector('#whistory').textContent.replace(/\\s+/g, ' ')`);
+const PIN = `document.querySelector('#wplans [data-pl-pin="done"]')`;
 async function openHistory(p) {
-  await p.go(ctx.page + '/', 1500);
-  const tab = await p.waitFor(`!!document.querySelector('button[data-wt-tab="history"]')`, 15000);
-  if (!tab.ok) throw new Error('brak zakładki Historia');
-  await p.domClick(`document.querySelector('button[data-wt-tab="history"]')`);
+  await p.go(ctx.page + '/?view=done', 1500);
+  const tab = await p.waitFor(`!!${PIN} && ${PIN}.getAttribute('aria-current') === 'true'`, 15000);
+  if (!tab.ok) throw new Error('brak aktywnej pozycji „Zakończone” na liście planów');
   const listed = await p.waitFor(`document.querySelectorAll('#whistory [data-ah-focus^="row:"]').length > 0`, 15000);
   if (!listed.ok) throw new Error('lista Historii pusta');
 }
@@ -132,6 +133,26 @@ suite.add('HIS-8', 'wrogi tytuł planu w liście i podglądzie Historii nie wyko
   const said = await text(p); const traces = await domAudit(p); const executed = await hits(p);
   const reached = said.includes('KAN-histitle-') && said.includes('KAN-histbody-');
   return { ok: executed.length === 0 && traces.length === 0 && reached, executed, domTraces: traces, reached };
+});
+
+// Wejścia do widoku: pozycja nad listą planów, adres ?view=done, stary adres ?tab=history; ta sama pozycja jeszcze raz wraca do planu (bez paska zakładek).
+suite.add('HIS-9', 'wejścia do „Zakończonych”: pozycja listy planów, adres ?view=done, stary ?tab=history; ponowny klik wraca do planu', async (s) => {
+  const p = await newPage(s.c, 'entries');
+  const state = () => p.evaluate(`(() => { const vis = (e) => !!e && e.getClientRects().length > 0 && !e.closest('[hidden]'); const pin = ${PIN};
+    return { pin: vis(pin), active: !!pin && pin.getAttribute('aria-current') === 'true', done: vis(document.getElementById('whistory')), app: vis(document.getElementById('app')), search: location.search,
+      rows: document.querySelectorAll('#wplans .pl-row').length, bar: [...document.querySelectorAll('#wtabs [role=tab]')].some(vis) }; })()`);
+  const rowsShown = (min) => p.waitFor(`document.querySelectorAll('#whistory [data-ah-focus^="row:"]').length >= ${min}`, 15000);
+  await p.go(ctx.page + '/', 1500);
+  if (!(await p.waitFor(`!!${PIN}`, 15000)).ok) throw new Error('brak pozycji „Zakończone” na liście planów');
+  const start = await state();
+  await p.domClick(PIN); const viaPin = (await rowsShown(1)).ok; const entered = await state();
+  await p.domClick(PIN); await sleep(900); const left = await state();
+  await p.go(ctx.page + '/?tab=history', 1500); const viaOld = (await rowsShown(1)).ok; const legacy = await state();
+  const ok = start.pin && !start.active && !start.done && start.app && !start.bar && start.rows > 0 && !/view=|tab=history/.test(start.search)
+    && viaPin && entered.active && entered.done && !entered.app && entered.search === '?view=done' && !entered.bar
+    && !left.active && !left.done && left.app && !/view=done/.test(left.search)
+    && viaOld && legacy.active && legacy.done && !legacy.app && legacy.search === '?view=done';
+  return { ok, start, entered, left, legacy };
 });
 
 await suite.main();

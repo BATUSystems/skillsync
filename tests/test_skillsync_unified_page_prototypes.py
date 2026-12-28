@@ -3,7 +3,8 @@ python3 -m unittest tests.test_skillsync_unified_page_prototypes
 
 A real `skillsync dashboard serve` over the project of `test_skillsync_unified_prototype_actions` (two prototypes, six accounts). The views the page
 reads (`GET /api/prototypes[/<slug>]`) and the facts of `/api/status` are asked over HTTP; the page itself (`app.js` + `dashboard-render.js` on the
-shadow DOM of the renderer tests, in node) is the harness of `test_skillsync_unified_page_session`, extended by what this tab shows."""
+shadow DOM of the renderer tests, in node) is the harness of `test_skillsync_unified_page_session`, extended by what this tab shows. That harness has no `#wplans`:
+the page runs in its dual mode, with the row of worktree tabs (`#wtabs`, `?tab=<id>`); the list of plans is tested by `test_skillsync_dashboard_plans_page`."""
 from __future__ import annotations
 
 import json
