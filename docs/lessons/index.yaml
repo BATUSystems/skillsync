@@ -1,5 +1,9 @@
 version: 1
 lessons:
+  - path: maska-zrodla-forma-bez-skladni-renderera.md
+    title: "Maska źródła przed rendererem: szukaj sekretu w formie bez wszystkiego, co renderer może zdjąć, zamiast odtwarzać jego składnię; każdy odtworzony wyjątek zostawia następny wariant"
+    tags: [skillsync, redact, secrets, markdown, dashboard, renderer, review]
+    paths: ['skillsync_workflow/common.py', 'skillsync_workflow/doctext.py', 'skillsync_workflow/dashboard/http.py', 'tests/test_skillsync_markdown_source_secret.py']
   - path: maska-sekretow-ksztalty-sita-i-fail-open.md
     title: "Maska sekretów: kształty tokenów w jednym miejscu, sita literałów zamiast regexów na całym tekście, a każda ścieżka błędu ma zostawić maskę włączoną"
     tags: [skillsync, redact, secrets, tokens, performance, windows, unicode, fail-open, review]
