@@ -4,23 +4,29 @@ Keys: `local_only` (true: both sockets on 127.0.0.1), `read_bind`, `approve_bind
 or `::`), the nested `identity` (`team: true|false`, NOPASS part B: the team identity by a client certificate; it counts only when the manifest AND the
 machine config both say `true`, see `team_enabled`; `tls`: the TLS listener of the team, MACHINE CONFIG ONLY: `cert`, `key`, `ca` (paths), `port`,
 optional `bind`; see `tls_settings`) and the nested `worktrees` (`exclude`: list of worktree paths, `inactive_days`: integer >= 1, `mode`: `attached` (default) or `auto`;
-manifest only, refused in the machine config). Precedence of the sources is flag > manifest > machine config > default (`dashboard_ports.resolve`); within one
+manifest only, refused in the machine config) and `plans` (CORE-2120-KOKPIT-PLANY: plan directories of OTHER repositories shown read-only in the Kokpit; in the manifest
+a list of repository roots (absolute or `~/…`, no `..`), in the machine config a mapping `{roots: [...]}`, the allowlist of the computer; a plan source counts only
+when the manifest AND the machine config both agree and the root lies under an allowed root, see `plans_decision`; the manifest of the MAIN checkout only. A manifest with
+`plans` makes a 2.11.x `serve` BLOCKED by `blocking_unknown_keys` (the key is unknown to it): add it only when every machine has 2.12.0). Precedence of the sources is flag > manifest > machine config > default (`dashboard_ports.resolve`); within one
 source an explicit `read_bind`/`approve_bind` wins over the `local_only` shortcut. The manifest (a repository one may have cloned) can only
 NARROW: a non-loopback bind there is refused (BLOCKED, `doctor` error); widening is for a flag or the machine config. `local_only: false` means "no preference"
 (it neither widens nor overrides a narrower lower source). Messages name the key, never the offending value.
 """
 import ipaddress
+import os
 
 from . import dashboard_worktrees, layers
 from .common import load_yaml
 
-KNOWN_KEYS = ('local_only', 'read_bind', 'approve_bind', 'worktrees', 'identity')
+KNOWN_KEYS = ('local_only', 'read_bind', 'approve_bind', 'worktrees', 'identity', 'plans')   # `plans` is unknown to 2.11.x: there it is a warning, so `blocking_unknown_keys` BLOCKS `serve`
 IDENTITY_KEYS = ('team', 'tls')
 TLS_KEYS = ('cert', 'key', 'ca', 'port', 'bind')
 TLS_REQUIRED = ('cert', 'key', 'ca', 'port')
 TLS_DEFAULT_BIND = '0.0.0.0'
 TLS_PORT_RANGE = (5100, 5199)   # the range of the ports of the Dashboard (`dashboard.core.PORT_MIN/PORT_MAX`): `serve` refuses a port outside it
 WORKTREE_KEYS = ('exclude', 'inactive_days', 'mode')
+PLANS_MACHINE_KEYS = ('roots',)
+MAX_PLAN_ENTRIES = 16
 DEFAULT_INACTIVE_DAYS = 7
 LOOPBACK_BIND = '127.0.0.1'
 
@@ -53,6 +59,47 @@ def _worktrees_errors(value, where):
             errors.append(f'{where}.inactive_days: must be an integer >= 1')
     if 'mode' in value and value['mode'] not in dashboard_worktrees.MODES:
         errors.append(f'{where}.mode: must be {" or ".join(dashboard_worktrees.MODES)}')
+    return errors
+
+
+def _plans_path_problem(value):
+    """Why `value` is no plan path (a nonempty string, absolute or `~` / `~/…`, no `..`, no NUL), else None. Never names the value."""
+    if not isinstance(value, str) or not value.strip():
+        return 'must be a nonempty path'
+    text = value.strip()
+    if '\0' in text or '..' in text.replace('\\', '/').split('/'):
+        return 'must not contain `..` or a NUL'
+    tilde = text == '~' or text.startswith(('~/', '~\\'))
+    if not tilde and not os.path.isabs(text):
+        return 'must be an absolute path or start with ~/'
+    return None
+
+
+def _plans_path(value):
+    """The normalized absolute form of a valid plan path (`~` expanded), compared lexically; the caller has checked `_plans_path_problem`."""
+    return os.path.normpath(os.path.expanduser(value.strip()))
+
+
+def _plans_errors(value, where, manifest):
+    """Errors of `dashboard.plans` (key names only, never values): in the manifest a list of repository roots, in the machine config `{roots: [...]}`."""
+    if manifest:
+        if not isinstance(value, list):
+            return [f'{where}: must be a list of paths']
+        items, base = value, where
+    else:
+        if not isinstance(value, dict):
+            return [f'{where}: must be a mapping with `roots` (the allowlist of this computer)']
+        errors = [f'{where}.{key}: unknown key (known: {", ".join(PLANS_MACHINE_KEYS)})' for key in value if key not in PLANS_MACHINE_KEYS]
+        if 'roots' in value and not isinstance(value['roots'], list):
+            return errors + [f'{where}.roots: must be a list of paths']
+        items, base = value.get('roots', []), f'{where}.roots'
+    errors = [] if manifest else errors
+    for index, item in enumerate(items):
+        problem = _plans_path_problem(item)
+        if problem:
+            errors.append(f'{base}[{index}]: {problem}')
+    if manifest and len(items) > MAX_PLAN_ENTRIES:
+        errors.append(f'{where}: at most {MAX_PLAN_ENTRIES} entries')
     return errors
 
 
@@ -110,6 +157,8 @@ def _validate(section, where, manifest=True):
                 errors.append(f'{where}.{key}: {problem}')
     if 'identity' in section:
         errors.extend(_identity_errors(section['identity'], f'{where}.identity', manifest=manifest))
+    if 'plans' in section:
+        errors.extend(_plans_errors(section['plans'], f'{where}.plans', manifest))
     if 'worktrees' in section:
         if manifest:
             errors.extend(_worktrees_errors(section['worktrees'], f'{where}.worktrees'))
@@ -256,6 +305,47 @@ def worktree_settings(manifest):
     given = given if isinstance(given, dict) else {}
     return {'exclude': [item.strip() for item in given.get('exclude', [])], 'inactive_days': given.get('inactive_days', DEFAULT_INACTIVE_DAYS),
             'mode': given.get('mode', dashboard_worktrees.DEFAULT_MODE)}
+
+
+def _is_under(path, root):
+    path, root = os.path.normcase(path), os.path.normcase(root)
+    try:
+        return os.path.commonpath([path, root]) == root
+    except ValueError:   # another drive
+        return False
+
+
+def plans_decision(manifest, machine=None):
+    """`(entries, problems)` of `dashboard.plans`: `entries` are `(path, root)` pairs (normalized absolute paths, `root` the allowed root of the machine config
+    that contains `path`), `problems` messages with key names and indexes, never values. Counts only with the consent of BOTH sources: the manifest lists the
+    repositories, the machine config (`dashboard.plans.roots`) allows the roots; one of them alone gives no entry. The manifest passed must be the MAIN checkout's.
+    Never raises (this is asked on the request path): an invalid section or an unreadable machine config means no entries and a problem."""
+    project = manifest.get('dashboard') if isinstance(manifest, dict) else None
+    wanted = project.get('plans') if isinstance(project, dict) else None
+    if wanted is None:
+        return [], []
+    try:
+        section = machine_section() if machine is None else machine
+        for where, value in (('dashboard (manifest)', project), ('dashboard (machine config)', section)):
+            errors, _warnings = validate_dashboard(value, where, narrow_only=where.endswith('(manifest)'))
+            if errors:
+                return [], ['dashboard.plans: ignored, the dashboard configuration is invalid (' + '; '.join(errors)[:300] + ')']
+    except (ValueError, OSError, RuntimeError) as error:
+        return [], [f'dashboard.plans: ignored, the machine config cannot be read ({type(error).__name__})']
+    given = section.get('plans') if isinstance(section, dict) else None
+    roots = [_plans_path(item) for item in given.get('roots', [])] if isinstance(given, dict) else []
+    if not roots:
+        return [], ['dashboard.plans: ignored, the machine config does not allow it (set dashboard.plans.roots there)']
+    entries, problems, seen = [], [], set()
+    for index, item in enumerate(wanted):
+        path = _plans_path(item)
+        root = next((candidate for candidate in roots if _is_under(path, candidate)), None)
+        if root is None:
+            problems.append(f'dashboard.plans[{index}]: ignored, outside dashboard.plans.roots of the machine config')
+        elif os.path.normcase(path) not in seen:
+            seen.add(os.path.normcase(path))
+            entries.append((path, root))
+    return entries, problems
 
 
 def settings(manifest, machine=None):
