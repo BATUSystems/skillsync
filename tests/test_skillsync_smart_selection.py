@@ -713,7 +713,29 @@ class K5GoldenReport(WorkflowFixture):
             'plan': k5_normalize(self.report('smart-test', '--files', 'core/base.py'), self.root),
             'run': k5_normalize(self.report('smart-test', '--files', 'core/base.py', '--run'), self.root),
             'fallback-plan': k5_normalize(self.report('smart-test', '--files', 'zz.py', 'core/base.py'), self.root),
+            **self.more_scenarios(),
         }
+
+    def more_scenarios(self):
+        """Scenarios added in F3c, recorded on the same base. They run in this order: each step changes the fixture for the next
+        ones (a second commit, then another manifest)."""
+        reports = {'fallback-run': self.report('smart-test', '--files', 'zz.py', 'core/base.py', '--run')}
+        # A committed change: the local changes are empty, so only `--base` can find the file.
+        self.write('core/base.py', 'new')
+        self.git('add', 'core/base.py')
+        self.git('commit', '-qm', 'change in core')
+        reports['base-rev'] = self.report('smart-test', '--base', 'HEAD~1')
+        # One check per profile. The base keeps both checks of a mapped module under `--profile final` (`check_ids` is not filtered
+        # by profile); the golden report records that.
+        self.checks(self.check('fast', profiles=['quick']), self.check('deep', profiles=['final']))
+        self.manifest['workflow']['testing'] = {
+            'test_paths': ['tests/**'],
+            'rules': [{'paths': ['tests/**'], 'checks': ['fast']}],
+            'modules': [{'id': 'core', 'paths': ['core/**'], 'checks': ['fast', 'deep']}]}
+        self.save()
+        reports['profile-final'] = self.report('smart-test', '--files', 'core/base.py', '--profile', 'final')
+        reports['test-only'] = self.report('smart-test', '--files', 'tests/test_b.py', 'tests/test_a.py')
+        return {name: k5_normalize(report, self.root) for name, report in reports.items()}
 
     def test_report_without_selector_equals_the_base(self):
         golden = json.loads(K5_GOLDEN.read_text(encoding='utf-8'))
