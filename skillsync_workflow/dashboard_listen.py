@@ -15,7 +15,7 @@ NARROW: a non-loopback bind there is refused (BLOCKED, `doctor` error); widening
 import ipaddress
 import os
 
-from . import dashboard_worktrees, layers
+from . import dashboard_worktrees, fsutil, layers
 from .common import load_yaml
 
 KNOWN_KEYS = ('local_only', 'read_bind', 'approve_bind', 'worktrees', 'identity', 'plans')   # `plans` is unknown to 2.11.x: there it is a warning, so `blocking_unknown_keys` BLOCKS `serve`
@@ -70,7 +70,7 @@ def _plans_path_problem(value):
     if '\0' in text or '..' in text.replace('\\', '/').split('/'):
         return 'must not contain `..` or a NUL'
     tilde = text == '~' or text.startswith(('~/', '~\\'))
-    if not tilde and not os.path.isabs(text):
+    if not tilde and not fsutil.isabs(text):
         return 'must be an absolute path or start with ~/'
     return None
 

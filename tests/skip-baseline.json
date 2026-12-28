@@ -393,7 +393,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -703,7 +703,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -1001,7 +1001,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -1311,7 +1311,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -3242,7 +3242,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -4416,7 +4416,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -4910,7 +4910,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -5444,7 +5444,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -5978,7 +5978,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
