@@ -14,7 +14,7 @@ verified: 2026-12-28
 2. Próg długości dotyczy formy po normalizacji (tu `SECRET_MIN_LENGTH`), bo krótka forma zasłoniłaby zwykłe słowa.
 3. Formę całego tekstu licz raz na wywołanie (tani test przed mapą pozycji), bez regexów z kwantyfikatorem przed lookahead.
 4. Ograniczenia, których forma nie obejmuje (tu: składnia linku, `\|` w komórce tabeli, escape'y), wypisz jawnie w `docs/security.md` i CHANGELOG.
-5. Gdy review trzeci raz z rzędu znajduje wariant tej samej klasy, zmień podejście zamiast dopisywać czwarty wyjątek.
+5. Gdy druga z rzędu runda review znajduje wariant tej samej klasy, nie dopisuj kolejnego wyjątku: postępuj według `library/skills/feature/references/review-loop.md`, „Po rundzie” (jedno miejsce dla wszystkich ścieżek, test macierzowy, zapis w planie). W tym przebiegu zmiana podejścia przyszła dopiero po rundzie trzeciej, o jedną rundę za późno.
 
 **Jak wykryć:**
 - Testy `tests/test_skillsync_markdown_source_secret.py`: para sekretów w code spanie, nagłówku, cytacie (także z CR, NBSP, `\x0c`, zagnieżdżonym), autolinku i akapicie bez znaczników; sekret ze spacjami przy znaczniku; próg formy 7/8; liniowość na 200 tys. spacji.
