@@ -27,7 +27,7 @@ from urllib.error import HTTPError, URLError
 from . import milestone_check as mc
 from . import milestone_source as msrc
 from . import milestones as ms
-from .common import cut_whole, redact
+from .common import _mask_secrets, cut_whole, masking_secrets, redact
 from .storage import read_json, state_path, write_json
 
 SCHEMA = 1
@@ -75,12 +75,13 @@ def _credentials() -> list:
 def _clean(value, limit: int = TEXT_LIMIT, credentials: list | None = None) -> str | None:
     """One line of at most `limit` characters with no secret, or None for a value that is no text or is empty. The WHOLE text is masked
     before it is cut; characters that could split a secret (NUL, other controls, format characters) are dropped before the masking.
+    The credentials and the environment secrets are masked together, every occurrence found first and overlapping ones joined into one mask
+    (`common._mask_secrets`): replacing them one after another would let one of them hide the rest of another that overlaps it or holds it.
     `credentials`: the result of `_credentials()` of a caller that cleans many texts."""
     if not isinstance(value, str):
         return None
     text = ''.join(char for char in value if char in '\n\r\t' or unicodedata.category(char) not in ('Cc', 'Cf', 'Cs'))
-    for secret in _credentials() if credentials is None else credentials:
-        text = text.replace(secret, MASKED)
+    text = _mask_secrets(text, [*(_credentials() if credentials is None else credentials), *masking_secrets()])
     text = ''.join(' ' if unicodedata.category(char) in ('Cc', 'Zl', 'Zp') else char for char in redact(text))
     return cut_whole(' '.join(text.split()), limit) or None
 

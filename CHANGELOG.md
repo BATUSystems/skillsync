@@ -37,6 +37,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   block; a shorter secret that filled one node (`<code>…</code>`) was masked there, and a longer or overlapping secret that ran on into the next
   node was no longer found, so its rest stayed in the open. An occurrence that spans parts of one block is now masked first, in the part where it
   starts, and the markup stays; a block tag still ends the joined text, as it ends a line of what the reader sees.
+- **Milestone tracker: a credential no longer uncovers the rest of another one or of an environment secret (CORE-2111-PEM).** The tracker
+  cleaner (`milestone_tracker._clean`, states and errors of GitHub, Jira and Azure) replaced the credentials of the drivers one after another, the
+  longest first, before `redact`: two credentials that overlapped in the text, or a credential that was a part of an environment secret, left the
+  rest of the other one in the open. The credentials and the environment secrets are now masked together, every occurrence found first and
+  overlapping ones joined into one `[REDACTED]`.
 
 ## [2.11.0] - 2026-12-28
 
