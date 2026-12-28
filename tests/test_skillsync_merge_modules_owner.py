@@ -506,5 +506,145 @@ class JsonContract(OwnerCase):
         self.assertEqual(explicit, default)
 
 
+
+TRACKER_CHANGE = {'skillsync_workflow/tracker_core.py': 'from . import storage\nLIMIT = 2\n'}
+ROOT_LINE = 'from pathlib import Path\nimport subprocess\nimport sys\nROOT = Path(__file__).resolve().parent.parent\n'
+
+
+class LauncherForms(OwnerCase):
+    """Review R1 M1: the launcher of the suite is mostly `CLI = ROOT / 'skillsync'`, local or imported from another test module."""
+    assert_command_selected = CommandReason.assert_command_selected
+
+    def test_a_launcher_assigned_in_the_test_selects_it(self):
+        for name in ('CLI', 'SKILLSYNC', 'WRAPPER', 'LAUNCHER'):
+            with self.subTest(name=name):
+                text = ROOT_LINE + f"{name} = ROOT / 'skillsync'\n\n\ndef test():\n    subprocess.run([sys.executable, str({name}), 'backlog', 'list'])\n"
+                self.assert_command_selected({COMMAND_USER: text}, TRACKER_CHANGE)
+
+    def test_a_launcher_imported_from_another_test_module_selects_the_test(self):
+        base_cli = {'tests/test_skillsync_base_cli.py': ROOT_LINE + "LAUNCHER = ROOT / 'skillsync'\nCLI = LAUNCHER\n\n\ndef test():\n    pass\n"}
+        forms = {
+            'package import': "from tests.test_skillsync_base_cli import LAUNCHER\nimport subprocess\nimport sys\n\n\ndef test():\n    subprocess.run([sys.executable, str(LAUNCHER), 'backlog', 'list'])\n",
+            'bare import, alias': "from test_skillsync_base_cli import LAUNCHER as RUN\nimport subprocess\nimport sys\n\n\ndef test():\n    subprocess.run([sys.executable, str(RUN), 'backlog', 'list'])\n",
+            'fixed name CLI': "from tests.test_skillsync_base_cli import CLI\nimport subprocess\nimport sys\n\n\ndef test():\n    subprocess.run([sys.executable, str(CLI), 'backlog', 'list'])\n",
+        }
+        for form, text in forms.items():
+            with self.subTest(form=form):
+                self.assert_command_selected({**base_cli, COMMAND_USER: text}, TRACKER_CHANGE)
+
+    def test_an_attribute_and_an_inline_path_of_the_launcher_select_the_test(self):
+        forms = {
+            'attribute': "import cli_paths\nimport subprocess\nimport sys\n\n\ndef test():\n    subprocess.run([sys.executable, str(cli_paths.CLI), 'backlog', 'list'])\n",
+            'inline path': ROOT_LINE + "\n\ndef test():\n    subprocess.run([sys.executable, str(ROOT / 'skillsync'), 'backlog', 'list'])\n",
+        }
+        for form, text in forms.items():
+            with self.subTest(form=form):
+                self.assert_command_selected({'tests/cli_paths.py': ROOT_LINE + "CLI = ROOT / 'skillsync'\n", COMMAND_USER: text}, TRACKER_CHANGE)
+
+    def test_a_path_to_another_program_is_no_launcher(self):
+        text = ROOT_LINE + "TOOL = ROOT / 'other-tool'\n\n\ndef test():\n    subprocess.run([sys.executable, str(TOOL), 'backlog', 'list'])\n"
+        repo, base = self.make({COMMAND_USER: text})
+        self.change(repo, TRACKER_CHANGE)
+        self.assertNotIn(dotted_test(COMMAND_USER), self.found(self.owner_range(repo, base)))
+
+
+class CommandTable(OwnerCase):
+    """Review R1 m1: the table is read statically; a table that cannot be read makes the selection uncertain, not silently narrower."""
+
+    def test_the_table_of_this_repository_equals_command_module(self):
+        import skillsync_workflow
+        expected = {command: 'skillsync_workflow.' + module for command, module in skillsync_workflow.COMMAND_MODULE.items()}
+        self.assertGreater(len(expected), 20)
+        self.assertEqual(merge_modules.command_table(ROOT), expected)
+
+    def test_an_init_without_a_readable_table_is_uncertain(self):
+        repo, base = self.make({**USERS, 'skillsync_workflow/__init__.py': "__version__ = '1.0.0'\nCOMMAND_MODULES = tuple(build())\n"})
+        self.change(repo, {'skillsync_workflow/storage.py': 'DEPTH = 2\n'})
+        result = self.owner_range(repo, base)
+        self.assertIs(result['uncertain'], True, result)
+        self.assertTrue(any(reason.startswith('commands:') for reason in result['uncertainty']), result)
+
+
+class WorktreeDeletions(OwnerCase):
+    """Review R1 m2: a product module deleted or renamed in the working tree, with and without `--base`."""
+
+    def test_a_deleted_or_moved_product_module_in_the_working_tree_is_uncertain(self):
+        for kind in ('rm', 'git mv'):
+            for with_base in (False, True):
+                with self.subTest(kind=kind, base=with_base):
+                    repo, base = self.make(USERS)
+                    if kind == 'rm':
+                        descend(repo.dir, 'skillsync_workflow/storage.py').unlink()
+                    else:
+                        run_git(repo.dir, 'mv', 'skillsync_workflow/storage.py', 'skillsync_workflow/storage2.py')
+                    result = self.owner(repo, '--worktree', *(('--base', base) if with_base else ()))
+                    self.assertIs(result['uncertain'], True, result)
+                    self.assertTrue(any(reason.startswith('deleted: skillsync_workflow/storage.py') for reason in result['uncertainty']), result)
+
+
+class FilesFromChecks(OwnerCase):
+    """Review R1 m3, m6: a listed release path that exists, normalised paths, invalid lists."""
+    files_list = FilesFrom.files_list
+    CLI_FILE = {'skillsync_workflow/cli.py': 'C = 1\n'}
+
+    def release_reasons(self, result):
+        return [reason for reason in result['uncertainty'] if reason.startswith('release-path:')]
+
+    def test_a_listed_existing_release_path_is_uncertain_by_the_release_rule(self):
+        repo, base = self.make({**USERS, **self.CLI_FILE})
+        result = self.owner(repo, '--worktree', '--base', base, '--files-from', self.files_list('skillsync_workflow/cli.py'))
+        self.assertIs(result['uncertain'], True, result)
+        self.assertTrue(self.release_reasons(result), result)
+        self.assertFalse(any(reason.startswith('deleted:') for reason in result['uncertainty']), result)
+
+    def test_a_listed_path_is_normalised(self):
+        for written in ('skillsync_workflow//cli.py', 'skillsync_workflow/./cli.py', './skillsync_workflow/cli.py'):
+            with self.subTest(written=written):
+                repo, base = self.make({**USERS, **self.CLI_FILE})
+                result = self.owner(repo, '--worktree', '--base', base, '--files-from', self.files_list(written))
+                self.assertEqual(self.release_reasons(result), ['release-path: skillsync_workflow/cli.py forces the release tier in CI'], result)
+
+    def test_an_invalid_list_exits_2(self):
+        repo, base = self.make(USERS)
+        outside = self.files_list('x')   # an absolute path outside the repository
+        missing = str(Path(self.files_list('x')).parent / 'missing.txt')
+        for label, listing in (('outside', self.files_list(outside)), ('parent', self.files_list('skillsync_workflow/../../x.py')), ('missing', missing)):
+            with self.subTest(label=label):
+                code, out, err = self.run_owner(repo, '--worktree', '--base', base, '--files-from', listing)
+                self.assertEqual(code, 2, (out, err))
+                self.assertEqual(out, '')
+                self.assertIn('--files-from', err)
+
+
+class NestedAndNames(OwnerCase):
+    def test_a_selected_module_below_tests_is_uncertain_and_not_listed(self):
+        """Review R1 m4: the contract names only `tests/<name>.py`."""
+        repo, base = self.make({**USERS, 'tests/sub/__init__.py': '', 'tests/sub/test_skillsync_nested.py': 'from skillsync_workflow import storage\n'})
+        self.change(repo, {'skillsync_workflow/storage.py': 'DEPTH = 2\n'})
+        result = self.owner_range(repo, base)
+        self.assertIs(result['uncertain'], True, result)
+        self.assertIn('nested: tests.sub.test_skillsync_nested is selected but is not a module directly under tests/', result['uncertainty'])
+        self.assertNotIn('tests.sub.test_skillsync_nested', self.found(result))
+        self.assertIn(dotted_test(STORAGE_USER), self.found(result))
+
+    def names(self, repo, base):
+        done = subprocess.run([sys.executable, str(SCRIPT), '--repo', str(repo.dir), '--scope', 'owner', '--names', '--base', base, '--head', 'HEAD'],
+                              capture_output=True, text=True)
+        return done.returncode, done.stdout, done.stderr
+
+    def test_names_refuse_an_uncertain_selection(self):
+        """Review R1 m5: `python -m unittest $(… --names)` must not run a narrow set when the selection is uncertain."""
+        repo, base = self.make({**USERS, 'install.sh': 'A = 1\n'})
+        self.change(repo, {'install.sh': 'A = 2\n', 'skillsync_workflow/storage.py': 'DEPTH = 2\n'})
+        code, out, err = self.names(repo, base)
+        self.assertEqual((code, out), (2, ''), err)
+        self.assertIn('uncertain', err)
+        repo, base = self.make(USERS)
+        self.change(repo, {'skillsync_workflow/storage.py': 'DEPTH = 2\n'})
+        code, out, err = self.names(repo, base)
+        self.assertEqual(code, 0, err)
+        self.assertIn(dotted_test(STORAGE_USER), out.split())
+
+
 if __name__ == '__main__':
     unittest.main()

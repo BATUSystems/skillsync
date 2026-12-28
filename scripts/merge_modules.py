@@ -91,12 +91,40 @@ Deleted or renamed product modules select the tests that import or name them. Li
 module than its readers, and a file named by a word without extension or hyphen at the root (`skillsync`), select nothing by `data` and `path`;
 a deleted test is never selected. The set is a floor for the merge run, not a replacement for
 the full suite before a release.
-Exit codes: 0 = computed, 2 = unusable input (no git, unknown revision). Standard library only."""
+
+Owner scope (`--scope owner`; the default `--scope merge` is everything above): the tests that own the change, for a step of a plan
+(`workflow.testing.selector` of `skillsync smart-test`/`test-run --selected`):
+
+    python scripts/merge_modules.py --scope owner --worktree --base 6b6f8df --files-from changed.txt --json
+    python scripts/merge_modules.py --scope owner --worktree --json          # the local changes: unstaged, staged, untracked
+
+It keeps `changed`, `guard`, `path`, `literal`, `data`, `fixture`, `artefact`, `skills`, `engine`, `version` and `unparsable`, leaves out the
+transitive `import`, `expected`, `sources` and `loads` (the map neither narrows nor widens), and adds:
+  direct       the test, or a helper of `tests/` the test imports itself, imports a changed or deleted module of the product, of `scripts/` or of
+               `tests/` itself: no transitive closure, no parents of a package (`import a.b` does not depend on `a/__init__`);
+  command      the item after the launcher (a name of WRAPPER_NAMES such as `CLI` or `x.CLI`, a name the file assigns `<path> / 'skillsync'` or imports
+               from a file of the suite that assigns it, an expression `<path> / 'skillsync'`, `str(…)` of any of them, the string `'skillsync'`)
+               in a list or tuple literal, or the first item
+               of the list given to `run_cli`/`skillsync_cli` (`tests/cli_inprocess.py`), in the test or a helper it imports itself, is a command
+               whose module (`COMMAND_MODULES` of `skillsync_workflow/__init__.py` of the analysed repository, read statically) changed or
+               imports a changed module itself. A command word elsewhere (a dictionary key) counts for nothing; a launcher followed by `*args`
+               names no command.
+The result is uncertain (`uncertain: true`: the caller runs the whole suite) when a changed path is in UNCERTAIN_PATHS (the release paths of
+`ci_plan.FULL_PATHS` without `tests/skip-baseline.json`), outside CERTAIN_PATH, a deleted or renamed `.py` of the product, a change of
+`skillsync_workflow/__init__.py` beyond `__version__`, a changed product file that does not parse, a selected test module not directly under
+`tests/`, or an `__init__.py` of the package from which no command table can be read; `uncertainty` lists why. With `--names` an uncertain
+selection prints nothing and exits 2 (a bare list cannot say that it is not enough). `--worktree` diffs from `--base` to the working tree (without `--base`: the local changes); untracked
+files that git does not ignore count as added whole (also for `literal`); `--head` is optional and need not be the checkout. `--files-from`
+adds the listed paths to the diff (normalised: `a//b` and `a/./b` are `a/b`; a path outside the repository or with `..` exits 2). `--json` prints `{"status": "PASS", "modules": [{"name": "tests.test_x", "reasons": [...]}],
+"uncertain": false, "uncertainty": [], ...}`.
+Exit codes: 0 = computed, 2 = unusable input (no git, unknown revision, an unreadable or invalid `--files-from`) or `--scope owner --names`
+on an uncertain selection. Standard library only."""
 import argparse
 import ast
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -168,6 +196,22 @@ NAME_END = r'(?![\w-]|\.\w)'
 DATA_SUFFIX = re.compile(r'\.(json|md|ya?ml|txt)$')
 STRING = re.compile(r"""(?P<q>'|")(?P<s>(?:\\.|(?!(?P=q)).)*)(?P=q)""")
 PLACEHOLDER = re.compile(r'\{[^{}]*\}')
+# The owner scope. A change of one of these paths forces the release tier in CI: the owner selection is uncertain. A copy of `ci_plan.FULL_PATHS`
+# without `tests/skip-baseline.json` (only the guard of skips reads it, and that one is in GUARDS); ci_plan imports this script, so the list
+# cannot be imported from there, and a test keeps both equal.
+UNCERTAIN_PATHS = ('skillsync_workflow/cli.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/machine_config.py',
+                   'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py', 'library/hooks/',
+                   '.github/workflows/', 'tests/ci-durations.json', MAP_PATH, 'scripts/merge_modules.py',
+                   'scripts/ci_plan.py', 'scripts/ci_shards.py', 'scripts/ci_run_modules.py', 'pyproject.toml')
+# The paths the owner scope can analyse; a change of any other path (the launchers, other files at the root) is uncertain.
+CERTAIN_PATH = re.compile(r'^(?:(?:' + PACKAGE + r'|scripts|tests|docs|library|layers)/.+|[^/]+\.md)$')
+# The command rule: the wrapper an argv literal runs, and the helpers of `tests/cli_inprocess.py` that run a command in the process.
+# names the suite gives the launcher (`CLI = ROOT / 'skillsync'`); a name assigned `<path> / 'skillsync'` in a test or imported from one counts too
+WRAPPER_NAMES = ('SKILLSYNC_PATH', 'CLI', 'SKILLSYNC', 'WRAPPER')
+WRAPPER_FILE = 'skillsync'
+IN_PROCESS_RUNNERS = ('run_cli', 'skillsync_cli')
+# a selected module that the selector contract can name: `tests.<name>`, the file `tests/<name>.py`
+CONTRACT_NAME = re.compile(r'^tests\.[A-Za-z_][A-Za-z0-9_]*$')
 
 
 class GitError(RuntimeError):
@@ -194,28 +238,137 @@ def changed_files(repo, base, head):
     return result
 
 
+def range_diff(repo, base, head, path):
+    """The `-U0` diff of one file over `base...head`."""
+    return git(repo, 'diff', '-U0', '--no-renames', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', f'{base}...{head}', '--', path)
+
+
+def literals_of(text):
+    """Static parts of quoted strings on the added or removed lines of a diff text."""
+    found = set()
+    for line in text.split('\n'):
+        if not line or line[0] not in '+-' or line.startswith(('+++', '---')) or line[1:].lstrip().startswith('#'):
+            continue
+        for match in STRING.finditer(line[1:]):
+            for part in PLACEHOLDER.split(match.group('s')):
+                part = part.strip()
+                # a message has words; an identifier, a path or a module prefix ('skillsync_workflow') matches half of the suite
+                if len(part) >= MIN_LITERAL and re.search(r'\s', part):
+                    found.add(part)
+    return found
+
+
 def diff_literals(repo, base, head, paths):
     """Static parts of quoted strings on added or removed lines of the given Python and data files."""
     found = set()
     for path in paths:
-        text = git(repo, 'diff', '-U0', '--no-renames', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', f'{base}...{head}', '--', path)
-        for line in text.split('\n'):
-            if not line or line[0] not in '+-' or line.startswith(('+++', '---')) or line[1:].lstrip().startswith('#'):
-                continue
-            for match in STRING.finditer(line[1:]):
-                for part in PLACEHOLDER.split(match.group('s')):
-                    part = part.strip()
-                    # a message has words; an identifier, a path or a module prefix ('skillsync_workflow') matches half of the suite
-                    if len(part) >= MIN_LITERAL and re.search(r'\s', part):
-                        found.add(part)
+        found |= literals_of(range_diff(repo, base, head, path))
     return found
+
+
+def version_only(text):
+    """True when a diff text adds and removes nothing but `__version__ = ...` lines (and is not empty)."""
+    body = [line[1:] for line in text.split('\n') if line and line[0] in '+-' and not line.startswith(('+++', '---'))]
+    return bool(body) and all(VERSION_LINE.match(line) for line in body)
 
 
 def only_version_lines(repo, base, head, path):
     """True when the diff of `path` adds and removes nothing but `__version__ = ...` lines (and is not empty)."""
-    text = git(repo, 'diff', '-U0', '--no-renames', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', f'{base}...{head}', '--', path)
-    body = [line[1:] for line in text.split('\n') if line and line[0] in '+-' and not line.startswith(('+++', '---'))]
-    return bool(body) and all(VERSION_LINE.match(line) for line in body)
+    return version_only(range_diff(repo, base, head, path))
+
+
+def z_paths(text):
+    return [path for path in text.split('\0') if path]
+
+
+class Changes:
+    """The changes the owner scope reads: `files` is `{path: A/M/D}`, `diff(path)` the `-U0` diff text of one file (a file the old tree does not
+    hold reads as added whole)."""
+
+    def __init__(self, repo, files, diff):
+        self.repo, self.files, self.diff = repo, files, diff
+
+    def literals(self, paths):
+        found = set()
+        for path in paths:
+            found |= literals_of(self.diff(path))
+        return found
+
+    def version_only(self, path):
+        return version_only(self.diff(path))
+
+
+def listed_files(repo, listing):
+    """The relative paths of a `--files-from` file, one per line; an absolute path must lie in the repository."""
+    try:
+        lines = Path(listing).read_text(encoding='utf-8-sig').splitlines()
+    except (OSError, ValueError) as error:
+        raise GitError(f'--files-from {listing}: {error}')
+    root = Path(repo).resolve()
+    found = []
+    for line in lines:
+        path = line.strip().replace('\\', '/')
+        if not path:
+            continue
+        if Path(path).is_absolute():
+            try:
+                path = Path(path).resolve().relative_to(root).as_posix()
+            except ValueError:
+                raise GitError(f'--files-from {listing}: {path} is outside the repository')
+        while path.startswith('./'):
+            path = path[2:]
+        if not path or '..' in path.split('/'):
+            raise GitError(f'--files-from {listing}: {line.strip()} is not a path inside the repository')
+        # `a//b` and `a/./b` name `a/b`: written so, they would pass by UNCERTAIN_PATHS
+        path = posixpath.normpath(path)
+        if path in ('.', '') or path.startswith('/'):
+            raise GitError(f'--files-from {listing}: {line.strip()} is not a path inside the repository')
+        found.append(path)
+    return found
+
+
+def owner_changes(repo, base=None, head=None, worktree=False, listed=()):
+    """The changes of the owner scope. Without `worktree`: the diff `base...head` (the checkout is `head`). With `worktree`: from `base` to the
+    working tree, or without `base` the local changes (unstaged, staged and untracked, as `skillsync smart-test` counts them); untracked files
+    that are not ignored count as added whole. `listed` (from `--files-from`) is added to the diff. The status of a file outside the git diff
+    comes from the old tree and the working tree: added, modified or deleted (a listed file that exists nowhere reads as deleted)."""
+    repo = Path(repo)
+    if worktree:
+        if base:
+            old = git(repo, 'rev-parse', '--verify', '--end-of-options', base + '^{commit}').strip()
+            names = set(z_paths(git(repo, 'diff', '--name-only', '-z', '--no-renames', old, '--')))
+        else:
+            old = git(repo, 'rev-parse', '--verify', 'HEAD^{commit}').strip()
+            names = set(z_paths(git(repo, 'diff', '--name-only', '-z', '--no-renames', '--')))
+            names |= set(z_paths(git(repo, 'diff', '--cached', '--name-only', '-z', '--no-renames', '--')))
+        names |= set(z_paths(git(repo, 'ls-files', '--others', '--exclude-standard', '-z')))
+        ranged = {}
+    else:
+        ranged = changed_files(repo, base, head)
+        old = git(repo, 'merge-base', base, head).strip()
+        names = set()
+    old_tree = set(z_paths(git(repo, 'ls-tree', '-r', '--name-only', '-z', old)))
+    files = dict(ranged)
+    for path in sorted(names | set(listed)):
+        if path in files:
+            continue
+        exists = os.path.lexists(repo / path)
+        files[path] = ('M' if path in old_tree else 'A') if exists else 'D'
+
+    def diff(path):
+        # a literal pathspec (a listed name may hold `*` or `:`) and no textconv filter of the checkout
+        options = ('diff', '-U0', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/')
+        if path in ranged:
+            return git(repo, *options, f'{base}...{head}', '--', ':(literal)' + path)
+        if path not in old_tree:
+            try:
+                text = (repo / path).read_text(encoding='utf-8-sig', errors='replace')
+            except OSError:
+                return ''
+            return ''.join('+' + line + '\n' for line in text.splitlines())
+        return git(repo, *options, old, '--', ':(literal)' + path)
+
+    return Changes(repo, files, diff)
 
 
 def dotted(path):
@@ -649,10 +802,244 @@ def string_constants(tree):
     return values
 
 
+def own_imports(tree, own, known, by_last, is_package=False):
+    """Internal modules a parsed file imports itself, without the parents of a package: `import a.b` depends on `a.b`, `from a import b` on the
+    module `a.b` when there is one, else on `a`; a bare name resolves to `tests/…` and `scripts/` as in `imports_of`. `known` holds the dotted
+    names of the files (deleted ones included), `by_last` the same names by their last component."""
+    package = own if is_package else (own.rsplit('.', 1)[0] if '.' in own else '')
+    wanted = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            wanted.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base_parts = package.split('.') if package else []
+                if node.level > 1:
+                    base_parts = base_parts[:len(base_parts) - (node.level - 1)]
+                base = '.'.join(base_parts + ([node.module] if node.module else []))
+            else:
+                base = node.module or ''
+            for alias in node.names:
+                full = (base + '.' + alias.name) if base else alias.name
+                wanted.add(full if full in known or not base else base)
+        elif package and sibling_load(node):
+            wanted.add(package + '.' + sibling_load(node))
+    found = set()
+    for name in wanted:
+        if name in known:
+            found.add(name)
+        elif '.' not in name and name not in ('tests', 'scripts', PACKAGE):
+            found.update(candidate for candidate in by_last.get(name, ()) if candidate.startswith('tests.') or candidate == 'scripts.' + name)
+    return found - {own}
+
+
+def command_table(repo):
+    """`{command: dotted module}` read statically from `COMMAND_MODULES` (or a literal `COMMAND_MODULE`) of the package `__init__.py` of the
+    analysed repository; importing the package is not an option here (standard library only, and it installs an import hook)."""
+    tree = parse_tree(repo, VERSION_FILE)
+    table = {}
+    for node in tree.body if tree is not None else ():
+        if not (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)):
+            continue
+        try:
+            value = ast.literal_eval(node.value)
+        except (ValueError, TypeError, SyntaxError, RecursionError):
+            continue
+        if node.targets[0].id == 'COMMAND_MODULES' and isinstance(value, (tuple, list)):
+            for item in value:
+                if isinstance(item, (tuple, list)) and len(item) == 2 and isinstance(item[0], str) and isinstance(item[1], (tuple, list)):
+                    table.update((command, item[0]) for command in item[1] if isinstance(command, str))
+        elif node.targets[0].id == 'COMMAND_MODULE' and isinstance(value, dict):
+            table.update((command, module) for command, module in value.items() if isinstance(command, str) and isinstance(module, str))
+    return {command: PACKAGE + '.' + module for command, module in table.items()}
+
+
+def callee(node):
+    return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+
+
+def launcher_path(node):
+    """True for an expression `<anything> / 'skillsync'` (a path to the launcher)."""
+    return (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and isinstance(node.right, ast.Constant)
+            and node.right.value == WRAPPER_FILE)
+
+
+def launcher_names(tree):
+    """The names a parsed file assigns a path to the launcher (`CLI = ROOT / 'skillsync'`, also inside a function)."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and launcher_path(node.value):
+            for target in (node.targets if isinstance(node, ast.Assign) else [node.target]):
+                if isinstance(target, ast.Name):
+                    found.add(target.id)
+    return found
+
+
+def is_wrapper(node, names=WRAPPER_NAMES):
+    """The launcher in an argv literal: a name of `names` (also an attribute `x.CLI`, also `str(…)`/`os.fspath(…)` of it), an expression
+    `<path> / 'skillsync'`, or the string `skillsync` (a path ending in it)."""
+    if isinstance(node, ast.Call) and callee(node.func) in ('str', 'fspath') and len(node.args) == 1 and not node.keywords:
+        node = node.args[0]
+    if isinstance(node, (ast.Name, ast.Attribute)):
+        return callee(node) in names
+    if launcher_path(node):
+        return True
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        value = node.value.replace('\\', '/')
+        return value == WRAPPER_FILE or value.endswith('/' + WRAPPER_FILE)
+    return False
+
+
+def commands_named(tree, names=WRAPPER_NAMES):
+    """The words in a command position of a parsed file: the item after the launcher in a list or tuple literal, or the first item of the list
+    given to `run_cli`/`skillsync_cli`. A command word anywhere else (a dictionary key, an argument of another command) is not one. `names`:
+    the names of the launcher in this file."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.List, ast.Tuple)):
+            items = node.elts
+            for index, item in enumerate(items[:-1]):
+                following = items[index + 1]
+                if is_wrapper(item, names) and isinstance(following, ast.Constant) and isinstance(following.value, str):
+                    found.add(following.value)
+        elif isinstance(node, ast.Call) and callee(node.func) in IN_PROCESS_RUNNERS:
+            argv = node.args[0] if node.args else next((item.value for item in node.keywords if item.arg == 'argv'), None)
+            if isinstance(argv, (ast.List, ast.Tuple)) and argv.elts and isinstance(argv.elts[0], ast.Constant) and isinstance(argv.elts[0].value, str):
+                found.add(argv.elts[0].value)
+    return found
+
+
+def imported_from(node, own, is_package, known, by_last):
+    """The internal module a `from … import …` statement reads from (a bare name resolves under `tests/` or `scripts/`), or None."""
+    package = own if is_package else (own.rsplit('.', 1)[0] if '.' in own else '')
+    if node.level:
+        base_parts = package.split('.') if package else []
+        if node.level > 1:
+            base_parts = base_parts[:len(base_parts) - (node.level - 1)]
+        base = '.'.join(base_parts + ([node.module] if node.module else []))
+    else:
+        base = node.module or ''
+    if base in known:
+        return base
+    if base and '.' not in base:
+        return next((candidate for candidate in by_last.get(base, ()) if candidate.startswith('tests.') or candidate == 'scripts.' + base), None)
+    return None
+
+
+def uncertainty_of(changed, version_bump, unparsable):
+    """Why the owner selection cannot be trusted (an empty list: it can); every item is written `<rule>: <detail>`."""
+    found = []
+    for path, status in sorted(changed.items()):
+        if path.startswith(UNCERTAIN_PATHS):
+            found.append(f'release-path: {path} forces the release tier in CI')
+        if not CERTAIN_PATH.match(path):
+            found.append(f'outside: {path} is outside the paths the owner scope analyses')
+        if status == 'D' and is_product(path) and path.endswith('.py'):
+            found.append(f'deleted: {path} is deleted or renamed')
+    if VERSION_FILE in changed and not version_bump:
+        found.append(f'init: {VERSION_FILE} changed beyond __version__')
+    for path in sorted(unparsable):
+        found.append(f'unparsable: {path} does not parse')
+    return found
+
+
+def owner_result(repo, base, head, worktree, changed, version_bump, modules, by_path, tests, parsed, changed_py, deleted_py, reasons, add):
+    """The `direct` and `command` rules and the uncertainty of the owner scope, on top of the rules it shares with the merge scope; the result
+    in the shape of the selector contract."""
+    deleted = {dotted(path) for path in deleted_py if path.startswith(tuple(top + '/' for top in PRODUCT_DIRS))}
+    known = set(modules) | deleted
+    by_last = {}
+    for name in sorted(known):
+        by_last.setdefault(name.rsplit('.', 1)[-1], []).append(name)
+    # a change the `direct` rule follows: a module of the product, of `scripts/` or of `tests/`, added, modified or deleted
+    targets = {by_path[path] for path in changed_py if path in by_path} | deleted
+    own = {}
+
+    def imports(name):
+        if name not in own:
+            tree = parsed.get(name)
+            own[name] = own_imports(tree, name, known, by_last, modules[name].endswith('__init__.py')) if tree is not None else set()
+        return own[name]
+
+    def direct_helpers(name):
+        """The helpers of `tests/` (not test modules) the test imports itself."""
+        return sorted(item for item in imports(name) if item in modules and modules[item].startswith('tests/') and not is_test_module(modules[item]))
+
+    commands = command_table(repo)
+    assigned = {}
+
+    def launchers(name):
+        """The names of the launcher in a file: the fixed ones, the ones it assigns, the ones it imports from a file that assigns them."""
+        tree = parsed.get(name)
+        if tree is None:
+            return set(WRAPPER_NAMES)
+        found = set(WRAPPER_NAMES) | assigned.setdefault(name, launcher_names(tree))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                source = imported_from(node, name, modules[name].endswith('__init__.py'), known, by_last)
+                if source in modules and parsed.get(source) is not None:
+                    names = assigned.setdefault(source, launcher_names(parsed[source]))
+                    found.update(alias.asname or alias.name for alias in node.names if alias.name in names)
+        return found
+
+    triggered = {}   # command module -> why it counts
+    for module in sorted(set(commands.values())):
+        if module not in modules:
+            continue
+        if module in targets:
+            triggered[module] = f'{module} changed'
+        else:
+            hit = sorted(imports(module) & targets)
+            if hit:
+                triggered[module] = f'{module} imports {", ".join(hit)}'
+    for name in sorted(tests):
+        if parsed.get(name) is None:
+            continue
+        for target in sorted(imports(name) & targets):
+            add(name, f'direct: {name} -> {target}')
+        helpers = direct_helpers(name)
+        for helper in helpers:
+            for target in sorted(imports(helper) & targets):
+                add(name, f'direct: {name} -> {helper} -> {target}')
+        for file in [name] + helpers:
+            tree = parsed.get(file)
+            for command in sorted(commands_named(tree, launchers(file)) if tree is not None else ()):
+                module = commands.get(command)
+                if module in triggered:
+                    where = '' if file == name else f' (in {modules[file]})'
+                    add(name, f'command: {command}{where} -> {triggered[module]}')
+    unparsable = [path for path in changed_py if is_product(path) and path in by_path and parsed.get(by_path[path]) is None]
+    uncertainty = uncertainty_of(changed, version_bump, unparsable)
+    if not commands and (repo / VERSION_FILE).is_file():
+        # the table may be written in another form: without it the `command` rule would select nothing, silently
+        uncertainty.append(f'commands: no command table (COMMAND_MODULES) could be read from {VERSION_FILE}')
+    selected = []
+    for name in sorted(reasons):
+        if CONTRACT_NAME.fullmatch(name):
+            selected.append({'name': name, 'reasons': reasons[name]})
+        else:   # the contract names only `tests/<name>.py`: a selected module elsewhere cannot be run alone, so the whole suite runs
+            uncertainty.append(f'nested: {name} is selected but is not a module directly under tests/')
+    return {'status': 'PASS', 'scope': 'owner', 'base': base, 'head': head, 'worktree': worktree, 'changedFiles': len(changed),
+            'uncertain': bool(uncertainty), 'uncertainty': uncertainty, 'modules': selected}
+
+
 def select(repo, base, head, use_map=True, system=None, widen=True):
     """The selection for `base...head`. `use_map`: the map of loaded modules may narrow the `import` rule; `widen`: it may add tests (`loads`)."""
+    return _selection(repo, base, head, use_map=use_map, system=system, widen=widen)
+
+
+def select_owner(repo, base=None, head=None, worktree=False, listed=()):
+    """The owner selection (`--scope owner`) in the shape of the selector contract: `{"status": "PASS", "modules": [{"name", "reasons"}],
+    "uncertain": bool, ...}`. The arguments are those of `owner_changes`."""
+    changes = owner_changes(repo, base, head, worktree, listed)
+    return _selection(repo, base, head, owner=changes, worktree=worktree)
+
+
+def _selection(repo, base, head, use_map=True, system=None, widen=True, owner=None, worktree=False):
+    """The rules of both scopes. `owner` = None: the merge scope, the changes come from `changed_files` of `base...head`; else the `Changes` of
+    the owner scope."""
     repo = Path(repo)
-    changed = changed_files(repo, base, head)
+    changed = changed_files(repo, base, head) if owner is None else owner.files
     modules = internal_modules(repo)
     by_path = {path: name for name, path in modules.items()}
     tests = {name: path for name, path in modules.items() if is_test_module(path)}
@@ -663,7 +1050,7 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
         if text not in reasons[test]:
             reasons[test].append(text)
 
-    version_bump = changed.get(VERSION_FILE) == 'M' and only_version_lines(repo, base, head, VERSION_FILE)
+    version_bump = changed.get(VERSION_FILE) == 'M' and (only_version_lines(repo, base, head, VERSION_FILE) if owner is None else owner.version_only(VERSION_FILE))
     changed_py = {path for path, status in changed.items() if path.endswith('.py') and status != 'D' and not (version_bump and path == VERSION_FILE)}
     changed_modules = {by_path[path] for path in changed_py if path in by_path}
     deleted_py = {path for path, status in changed.items() if path.endswith('.py') and status == 'D'}
@@ -673,7 +1060,7 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
     changed_product = sorted(path for path in changed_py | deleted_py if path.startswith(('skillsync_workflow/', 'scripts/')))
     changed_fixtures = sorted(path for path in changed if path.startswith('tests/') and not path.endswith('.py'))
     data_changed = sorted(path for path in changed if is_data(path))
-    literals = diff_literals(repo, base, head, changed_product + data_changed)
+    literals = diff_literals(repo, base, head, changed_product + data_changed) if owner is None else owner.literals(changed_product + data_changed)
 
     parsed, constants = {}, {}
     for name, path in tests.items():
@@ -719,11 +1106,12 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
         if parsed[name] is None:
             add(name, 'unparsable: test file does not parse')
             continue
-        if name not in changed_modules or changed.get(path) not in ('A', 'M'):
+        # the owner scope has the `direct` rule instead of the transitive `import` one (below)
+        if owner is None and (name not in changed_modules or changed.get(path) not in ('A', 'M')):
             trail = chain_to_changed(name)
             if trail:
                 add(name, 'import: ' + ' -> '.join(trail))
-        for reached, trail in reachable(name):
+        for reached, trail in reachable(name) if owner is None else ():
             gone = sorted(raw_imports.get(reached, set()) & deleted_modules)
             if gone:
                 add(name, 'import: ' + ' -> '.join(trail) + ' imports deleted ' + ', '.join(gone))
@@ -754,7 +1142,7 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
             case = file.parent.name if file.parent.name not in GENERIC_DIRS and len(file.parent.name) >= 4 else None
             if any(key in value.replace('\\', '/') for key in keys for value in values) or (case and any(case in value for value in values)):
                 add(name, f'fixture: {fixture}')
-        if any(path.startswith('skillsync_workflow/') for path in changed_product) and any('expected' in value for value in values):
+        if owner is None and any(path.startswith('skillsync_workflow/') for path in changed_product) and any('expected' in value for value in values):
             add(name, 'expected: reads expected* fixtures and the product changed')
 
     if version_bump:
@@ -809,13 +1197,15 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
             add('tests.' + guard, 'guard: fixed guard set')
     # a test that lists or parses the sources of the package (itself or through a helper in `tests/`) scans the new text of any changed module,
     # without importing it: no other rule selects it (the `import` rule reaches it only through a module it happens to import)
-    if any(path.startswith(PACKAGE + '/') for path in changed_py | deleted_py):
+    if owner is None and any(path.startswith(PACKAGE + '/') for path in changed_py | deleted_py):
         for name in tests:
             for file in own_files(name, imports, modules):
                 tree = parse_tree(repo, file)
                 if tree is not None and reads_sources(tree, (repo / file).read_text(encoding='utf-8-sig', errors='replace')):
                     add(name, f'sources: reads the sources of the package ({file})')
                     break
+    if owner is not None:
+        return owner_result(repo, base, head, worktree, changed, version_bump, modules, by_path, tests, parsed, changed_py, deleted_py, reasons, add)
 
     # the map of loaded modules, after every other rule has had its say: first it narrows the `import` rule, then it widens (`loads`)
     recorded_map, map_problem = load_map(repo)
@@ -856,39 +1246,73 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Test modules to run when merging <base>..<head>, with a reason per module.')
-    parser.add_argument('--base', required=True)
-    parser.add_argument('--head', required=True)
+    # required without --worktree (checked below: --worktree makes them optional)
+    parser.add_argument('--base')
+    parser.add_argument('--head')
     parser.add_argument('--repo', default='.', help='repository root (default: current directory)')
     parser.add_argument('--json', action='store_true')
     parser.add_argument('--names', action='store_true', help='only dotted module names (for `python -m unittest`), one per line')
     parser.add_argument('--no-map', action='store_true', help=f'do not use {MAP_PATH}: it neither narrows the `import` rule nor adds tests by `loads`')
     parser.add_argument('--system', choices=SYSTEMS, help='narrow for this system (default: the one the script runs on)')
+    parser.add_argument('--scope', choices=('merge', 'owner'), default='merge',
+                        help='merge (default): the floor of the merge run; owner: the tests that own the change, in the shape of the selector contract')
+    parser.add_argument('--worktree', action='store_true',
+                        help='owner scope: from --base (optional) to the working tree, without --base the local changes; --head is optional')
+    parser.add_argument('--files-from', metavar='FILE', help='owner scope: a file with one changed path per line, added to the diff')
     args = parser.parse_args(argv)
+    if not args.worktree:
+        missing = [flag for flag, value in (('--base', args.base), ('--head', args.head)) if value is None]
+        if missing:
+            parser.error('the following arguments are required: ' + ', '.join(missing))
+    owner = args.scope == 'owner'
+    if not owner and (args.worktree or args.files_from):
+        parser.error('--worktree and --files-from need --scope owner')
+    if owner and (args.no_map or args.system):
+        parser.error('--no-map and --system belong to the merge scope (the owner scope does not use the map)')
     try:
-        head = git(args.repo, 'rev-parse', '--verify', '--end-of-options', args.head + '^{commit}').strip()
-        current = git(args.repo, 'rev-parse', 'HEAD').strip()
-        if head != current:
-            raise GitError(f'the checkout is {current[:10]}, not --head {args.head} ({head[:10]}): the analysis reads the working tree, check out the merged tree first')
-        result = select(args.repo, args.base, args.head, use_map=not args.no_map, system=args.system, widen=not args.no_map)
+        if args.worktree:
+            if args.head is not None:
+                git(args.repo, 'rev-parse', '--verify', '--end-of-options', args.head + '^{commit}')
+        else:
+            head = git(args.repo, 'rev-parse', '--verify', '--end-of-options', args.head + '^{commit}').strip()
+            current = git(args.repo, 'rev-parse', 'HEAD').strip()
+            if head != current:
+                raise GitError(f'the checkout is {current[:10]}, not --head {args.head} ({head[:10]}): the analysis reads the working tree, check out the merged tree first')
+        if owner:
+            listed = listed_files(args.repo, args.files_from) if args.files_from else ()
+            result = select_owner(args.repo, args.base, args.head, worktree=args.worktree, listed=listed)
+        else:
+            result = select(args.repo, args.base, args.head, use_map=not args.no_map, system=args.system, widen=not args.no_map)
     except GitError as error:
         print(f'merge_modules: {error}', file=sys.stderr)
         return 2
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, 'reconfigure'):
             stream.reconfigure(encoding='utf-8', newline='\n')
-    if not os.environ.get(ENGINE_ENV) and any(item['module'] == 'tests.' + name for item in result['modules'] for name in ENGINE_TESTS):
+    key = 'name' if owner else 'module'
+    if not os.environ.get(ENGINE_ENV) and any(item[key] == 'tests.' + name for item in result['modules'] for name in ENGINE_TESTS):
         print(f'merge_modules: WARNING: {ENGINE_TESTS[0]} is selected; without {ENGINE_ENV}=<library>/skills/prototype/assets/repo/prototype.js '
               'its freshness test skips and a stale copy of the engine passes (the full-run driver and CI set it)', file=sys.stderr)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=1))
     elif args.names:
-        print('\n'.join(item['module'] for item in result['modules']))
+        if owner and result['uncertain']:
+            # a bare list of names cannot say that it is not enough: `python -m unittest $(… --names)` would run a narrow set
+            print('merge_modules: the owner selection is uncertain, run the whole suite: ' + '; '.join(result['uncertainty']), file=sys.stderr)
+            return 2
+        print('\n'.join(item[key] for item in result['modules']))
     else:
         for item in result['modules']:
-            print(item['module'])
+            print(item[key])
             for reason in item['reasons']:
                 print(f'    {reason}')
-        print(f"{len(result['modules'])} modules from {result['changedFiles']} changed files ({args.base}..{args.head})")
+        if owner:
+            for reason in result['uncertainty']:
+                print(f'uncertain: {reason}')
+            span = 'local changes' if args.worktree and not args.base else f"{args.base}..{'working tree' if args.worktree else args.head}"
+            print(f"{len(result['modules'])} modules from {result['changedFiles']} changed files ({span}){', uncertain: run the whole suite' if result['uncertain'] else ''}")
+        else:
+            print(f"{len(result['modules'])} modules from {result['changedFiles']} changed files ({args.base}..{args.head})")
     return 0
 
 
