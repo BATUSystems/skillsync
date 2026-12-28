@@ -20,7 +20,7 @@ python3 -m unittest discover -s tests/e2e/unified -p '*_e2e.py'
 | `unified_xss_e2e.py` | XSS-P1…P4 (strona, z oknem zgody), XSS-O1…O3 (origin prototypów) | K8, K21 |
 | `unified_isolation_e2e.py` | ISO-1…ISO-6, SO-1…SO-2 (`--single-origin`, kontrola negatywna) | K17, K20 |
 | `unified_markdown_inject_e2e.py` | MD-1…3 (treść nie przykrywa strony ani przycisków zgody) | K21 |
-| `unified_history_e2e.py` | HIS-1…8 (zakładka „Historia”, dwa worktree) | zmiany statusu przez sesję i CSRF, audyt z kontem |
+| `unified_history_e2e.py` | HIS-1…9 (widok „Zakończone” z listy planów, dawniej zakładka „Historia”; dwa worktree) | zmiany statusu przez sesję i CSRF, audyt z kontem |
 | `unified_handoff_e2e.py` | HO-1…HO-6 | K8, K18 |
 | `unified_consent_e2e.py` | CP-1…9, READY-1…11 (z bazą PR zmienioną przy otwartym oknie: 409 `delivery_changed`), GO plan-1…7, GO implement-1…7 | zgody w przeglądarce (K3, K4, K13) |
 | `unified_consent_window_e2e.py` | DBL-1…2 (drugi klik dwukliku nie zatwierdza) | review U-8 B m6 |

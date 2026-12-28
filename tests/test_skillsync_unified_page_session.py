@@ -32,6 +32,9 @@ STALE = "-".join(("old", "consent", "value", "0123456789abcdef"))
 
 PAGE = r"""
 const vm = require('vm'), http = require('http');
+// DUAL MODE (CORE-2120-KOKPIT-PLANY): this document has no `#wplans`, so `app.js` has no list of plans and keeps the row of worktree tabs (`#wtabs`, `?tab=<id>`, `?tab=history`)
+// that a server without `/api/plans`, or an older `index.html`, still gets. The list of plans (`?p=`, `?view=done`, `?view=milestones`) is read by `test_skillsync_dashboard_plans_page`
+// (adapter on the same shadow DOM) and, in a real browser, by `test_skillsync_milestone_page_e2e` and `tests/e2e/unified/history.mjs`.
 // `app.js` has one HTML sink (`mountHtml`, for the Markdown the server rendered into a preview box); every other element still refuses HTML
 Object.defineProperty(E.prototype, 'innerHTML', { set(v) { if (!/(^| )(wh-doc|md)( |$)/.test(this.getAttribute('class') || '')) bad('innerHTML'); this.mounted = String(v); }, get() { return bad('innerHTML read'); } });
 const sc = input;

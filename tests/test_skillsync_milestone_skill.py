@@ -229,12 +229,12 @@ RULES = [
           'as a warning and go on working', 'in `pr` after `READY` or after the PR is closed, not at `CP`']),
     ('K23', DISPATCH, 'Przydział', ['karta dołącza swój worktree do Kokpitu (`skillsync dashboard attach <worktree>`) i odłącza go'],
      'Assignment', ['the card attaches its worktree to the Cockpit (`skillsync dashboard attach <worktree>`) and detaches it']),
-    ('K23', DASHBOARD, 'Zakładki worktree', [
+    ('K23', DASHBOARD, 'Lista planów, zakładki worktree i Zakończone', [
         'główny katalog ma zakładkę zawsze, a worktree tylko **dołączony**', 'Wykluczenie wygrywa z dołączeniem', 'z powodem `unattached`, bez ścieżki',
         '`dashboard.worktrees.mode: auto` w manifeście głównego katalogu przywraca wybór z 2.2.x i starszych',
         'nie przy samym `done` ani przy `CP` w `pr`', 'Nieudane dołączenie to ostrzeżenie, nie zatrzymanie',
         'worktree bez zakładki nie przyjmuje zgód ze strony', 'przypina zakładkę'],
-     'Worktree tabs', [
+     'Plan list, worktree tabs and Finished', [
         'the main checkout always has a tab, and a worktree only when it is **attached**', 'Exclusion wins over attaching',
         'with the reason `unattached`, without a path', '`dashboard.worktrees.mode: auto` in the manifest of the main checkout restores the choice of 2.2.x and older',
         'not at `done` alone nor at `CP` in `pr`', 'A failed attach is a warning, not a stop',

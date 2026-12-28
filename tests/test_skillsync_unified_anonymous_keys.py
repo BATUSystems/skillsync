@@ -42,7 +42,7 @@ SHA = "89abcdef0123456789abcdef0123456789abcdef"
 MUSTCHANGE = "must@example.com"
 MUSTCHANGE_PASSWORD = "Domyslne-" + "Haslo-" + "12345"
 OPAQUE = ("texts",)   # the catalogue of the interface texts of another language: its keys are the catalogue, not data of the project
-ROUTES = ("/api/status", "/api/tabs", "/api/history")
+ROUTES = ("/api/status", "/api/tabs", "/api/history", "/api/plans")
 
 HOW = ("\nA key of an answer for a reader WITHOUT a session changed. Decide whether it may be read by anybody in the network:\n"
        "- yes: add the path to tests/fixtures/unified-anonymous-keys.json (a new MAIN key of an answer or of a row also to the PUBLIC_*_KEYS of\n"
@@ -116,7 +116,7 @@ class KeysCase(Tabs, unittest.TestCase):
         run = descend(root, RUN)
         plan = descend(root, PLAN)
         plan.write_text(plan.read_text(encoding="utf-8").replace(
-            "Przebieg: 2026-01-10-demo-etap-1\n", "Przebieg: 2026-01-10-demo-etap-1\nPR: #7 (link: https://example.com/pr/7)\n")
+            "Przebieg: 2026-01-10-demo-etap-1\n", "Przebieg: 2026-01-10-demo-etap-1\nKarta: Card-1\nWydanie: 2.12.0\nKatalog: główny\nPR: #7 (link: https://example.com/pr/7)\n")
             .replace("docs/prototypes/demo-etap-1", "docs/prototypes/run-alpha")
             .replace("- [ ] S4 Dokumentacja", "".join(f"- [ ] F4.{number} Podkrok **{number}**\n" for number in range(1, 10)) + "- [ ] S4 Dokumentacja")
             + "\n## Wynik\n\n" + "".join(f"Akapit **{number}** wyniku.\n\n" for number in range(20)), encoding="utf-8")
@@ -231,6 +231,7 @@ class KeysCase(Tabs, unittest.TestCase):
                 found["/api/status"].append(self.ask(port, "/api/status" + query))
             found["/api/tabs"].append(self.ask(port, "/api/tabs"))
             found["/api/history"].append(self.ask(port, "/api/history"))
+            found["/api/plans"].append(self.ask(port, "/api/plans"))
         self.kit.app.single_origin = True
         found["/api/status"].append(self.ask(self.port, f"/api/status?tab={self.id_a}&plan={PLAN}"))
         self.kit.app.single_origin = False
@@ -292,9 +293,13 @@ class PinnedTreeTests(KeysCase):
         cookie = {"Cookie": self.session.pair}
         status = self.ask(self.port, f"/api/status?tab={self.id_a}&plan={PLAN}", cookie)
         tabs, history = self.ask(self.port, "/api/tabs", cookie), self.ask(self.port, "/api/history", cookie)
+        plans = self.ask(self.port, "/api/plans", cookie)
         for name, keys, allowed in (
                 ("status", set(status), srv.PUBLIC_STATUS_KEYS), ("tabs", set(tabs), srv.PUBLIC_TABS_KEYS),
-                ("history", set(history), srv.PUBLIC_HISTORY_KEYS),
+                ("history", set(history), srv.PUBLIC_HISTORY_KEYS), ("plans", set(plans), srv.PUBLIC_PLANS_KEYS | {"problems"}),
+                ("plans[]", {key for row in status["plans"] for key in row}, srv.PUBLIC_PLAN_KEYS),
+                ("plans.items[]", {key for row in plans["items"] for key in row}, srv.PUBLIC_PLANS_ITEM_KEYS),
+                ("plans.items[].worktree", {key for row in plans["items"] for key in row["worktree"]}, srv.PUBLIC_WORKTREE_KEYS),
                 ("worktrees[]", {key for row in status["worktrees"] for key in row}, srv.PUBLIC_TAB_KEYS),
                 ("tabs[]", {key for row in tabs["tabs"] for key in row}, srv.PUBLIC_TAB_KEYS),
                 ("hidden[]", {key for row in tabs["hidden"] for key in row}, srv.PUBLIC_HIDDEN_KEYS),
@@ -306,15 +311,21 @@ class PinnedTreeTests(KeysCase):
 
     def test_an_unknown_main_key_is_left_out_for_every_reader_without_a_session_and_a_signed_in_one_gets_it(self) -> None:
         canary = "kanarek-nowego-pola-9182"
-        status, summary, hidden, worktrees, collect = (srv.Board.status, srv.TabRegistry.summary, srv.TabRegistry.hidden_summary,
-                                                       srv.TabRegistry.worktrees, srv.history_response)
+        status, summary, hidden, worktrees, collect, listed = (srv.Board.status, srv.TabRegistry.summary, srv.TabRegistry.hidden_summary,
+                                                               srv.TabRegistry.worktrees, srv.history_response, srv.plans_response)
         rows = lambda items: [{**row, "newField": canary} for row in items]
 
         def history(registry):
             answer = collect(registry)
             return {**answer, "newField": canary, "tabs": rows(answer["tabs"]), "items": rows(answer["items"])}
 
+        def plans(registry):
+            answer = listed(registry)
+            return {**answer, "newField": canary, "items": [{**row, "newField": canary, "worktree": {**row["worktree"], "newField": canary}}
+                                                           for row in answer["items"]]}
+
         for owner, name, replacement in (
+                (srv, "plans_response", plans),
                 (srv.Board, "status", lambda board, plan=None: {**status(board, plan), "newField": canary}),
                 (srv.TabRegistry, "summary", lambda registry: rows(summary(registry))),
                 (srv.TabRegistry, "hidden_summary", lambda registry: rows(hidden(registry))),
@@ -339,7 +350,7 @@ class PinnedTreeTests(KeysCase):
         must = {"Cookie": self.must_change().pair}
         pinned = json.loads(PINNED.read_text(encoding="utf-8"))
         own = {"session.account", "session.roles", "session.mode"}
-        for route, query in (("/api/status", f"?tab={self.id_a}&plan={PLAN}"), ("/api/tabs", ""), ("/api/history", "")):
+        for route, query in (("/api/status", f"?tab={self.id_a}&plan={PLAN}"), ("/api/tabs", ""), ("/api/history", ""), ("/api/plans", "")):
             with self.subTest(route=route):
                 found = tree(self.ask(self.port, route + query, must))
                 self.assertEqual(sorted(found - set(pinned[route]) - own), [], HOW)

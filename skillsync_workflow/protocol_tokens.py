@@ -47,6 +47,10 @@ TOKENS: dict[str, Token] = {
     'assumption': _t('[ZAŁOŻENIE]', '[ASSUMPTION]', 'skills'),
     'handoff': _t('Oddanie:', 'Handoff:', 'skills'),
     'directory': _t('Katalog:', 'Directory:', 'skills'),
+    'directory_main': _t('główny', 'main', 'parsed'),   # the value of `Katalog:` that names the main checkout (`plan_worktree_link`)
+    'card': _t('Karta:', 'Card:', 'parsed'),   # the alias of the card (session) that carries the plan, read by the dashboard list of plans
+    'release': _t('Wydanie:', 'Release:', 'parsed'),   # the version of the release of the plan (the group of the dashboard list of plans)
+    'branch': _t('Gałąź:', 'Branch:', 'parsed'),   # the optional branch of the plan header (link plan -> worktree)
     'prototype': _t('Prototyp:', 'Prototype:', 'parsed'),
     'prototype_gate': _t('Bramka prototypu: pominięta', 'Prototype gate: skipped', 'parsed'),
     'plan_risk': _t('Ryzyko planu:', 'Plan risk:', 'skills'),

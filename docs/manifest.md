@@ -69,7 +69,7 @@ Po zapisaniu manifestu: `skillsync link <projekt> --dry-run`, potem `skillsync l
 | `workflow.milestones.tracker.done_states` | lista napisów | stany końcowe zgłoszeń dla `skillsync milestone tracker`; czytany wyłącznie z manifestu projektu w checkoucie źródłowym, szczegóły: [niżej](#klucz-workflowmilestonestrackerdone_states) |
 | `dispatch` | mapa | konfiguracja skilla `dispatch`; walidowana (nieznany klucz = ostrzeżenie), bez wpływu na artefakty; klucze: `max_parallel`, `worktree_root`, `setup`, `isolated_resources`, `leased_resources`, `owned_files`, `additive_files`, `id_registries`, `guards` (`min_free_disk_gb`, `max_load`) i `pulse`; podsekcja `pulse` (opt-in puls dyspozytora: `enabled`, `interval_minutes` 1–60, `idle_card_minutes`, `user_wait_notify_minutes`, `lease_overdue_minutes`); szczegóły: [workflow](workflow.md), rekord [domain/dispatch-manifest-section](domain/dispatch-manifest-section.md) |
 | `prototype` | mapa | konfiguracja komendy `prototype`; szczegóły: [prototypes](prototypes.md) |
-| `dashboard` | mapa `local_only`, `read_bind`, `approve_bind`, `worktrees` | nasłuch `dashboard serve` tego projektu i wykluczenia worktree; szczegóły niżej (sekcja „Sekcja `dashboard`”) |
+| `dashboard` | mapa `local_only`, `read_bind`, `approve_bind`, `worktrees`, `plans` | nasłuch `dashboard serve` tego projektu i wykluczenia worktree; szczegóły niżej (sekcja „Sekcja `dashboard`”) |
 | `delivery` | `{mode: pr \| direct, base: <gałąź>}` | sposób dostarczania zmian przez agenta; brak `delivery.mode` = `pr` z ostrzeżeniem `doctor`; `mode: direct` bez `base` = ostrzeżenie; zła wartość lub typ = błąd; nieznany klucz = ostrzeżenie; nie zmienia artefaktów `link`. Inne niż `workflow.delivery` (provider i CI) |
 
 ### Specyfikacja `skills`
@@ -247,6 +247,8 @@ dashboard:
       - ../Projekt-wt/eksperyment
     inactive_days: 7      # liczba całkowita >= 1, domyślnie 7
     mode: attached        # attached (domyślnie) albo auto (wybór zakładek jak w 2.2.x i starszych)
+  plans:                  # opcjonalnie: korzenie INNYCH repozytoriów z docs/plans, pokazywane na Kokpicie tylko do odczytu
+    - ~/repos/example-ops
 ```
 
 - `read_bind`, `approve_bind`: literał IP, `localhost`, `0.0.0.0` albo `::`. Jawny bind wygrywa ze skrótem `local_only`
@@ -272,6 +274,16 @@ dashboard:
   - Znacznik `.skillsync/no-dashboard` (zwykły plik w worktree) wyklucza ten worktree bez wpisu w manifeście. To wygoda, nie
     kontrola dostępu: każdy z zapisem w worktree może go usunąć. Nie wyklucza głównego katalogu.
   - Limit: najwyżej 16 widocznych zakładek; nadmiar pod „pokaż wszystkie”, a dopisanie worktree ponad limit kończy się BLOCKED `tab_limit`.
+- `plans` (plany z osobnego repozytorium na liście planów Kokpitu, tylko do odczytu; zob. [dashboard-contract](dashboard-contract.md), [security](security.md#plany-z-innego-repozytorium-dashboardplans)):
+  - Wartość: lista (najwyżej 16 wpisów) korzeni repozytoriów, w których leży `docs/plans`, jako ścieżki bezwzględne albo `~/…`, bez `..`. Czytane są tylko płaskie pliki
+    `docs/plans/*.md` (bez specyfikacji i prototypów). Wpis wskazuje korzeń repozytorium, nie sam katalog planów.
+  - Zgoda wymaga OBU stron: wpis w manifeście i allowlisty w [configu maszyny](configuration.md#pozostałe-klucze) (`dashboard.plans.roots`: mapa z listą korzeni, w manifeście lista).
+    Wpis działa tylko wtedy, gdy leży w jednym z dozwolonych korzeni configu (porównanie leksykalne, równy lub pod nim); inny jest pomijany z komunikatem w `problems` (nazwy kluczy i indeksy, bez wartości).
+    Sam manifest nic nie pokazuje, bo sklonowane repozytorium nie może samo wskazać, co serwer ma czytać z dysku.
+  - Czytane wyłącznie z manifestu GŁÓWNEGO katalogu serwera (nie z manifestu worktree). Czytnik nie podąża za dowiązaniami ani junctions i nie wychodzi poza wskazany korzeń; limity: 16 źródeł,
+    200 plików, plik do 1 MiB, razem do 8 MiB (plik ponad limitem, nieczytelny, nie-UTF-8 albo zniknięty jest pomijany).
+  - Rdzeń 2.11.x i starszy nie zna klucza `plans`, więc `dashboard serve` w projekcie z tym kluczem kończy się tam BLOCKED z nazwą klucza (jak przy `worktrees` w 2.2.x), a `doctor` ostrzega.
+    Dopisuj klucz dopiero, gdy wszystkie maszyny projektu mają 2.12.0. Klucz `dashboard.plans` w configu maszyny to osobna, niezależna allowlista (mapa `roots`); w manifeście jest listą.
 - `identity` (tożsamość zespołu certyfikatem klienta, część B; szczegóły w [cli](cli.md#dashboard-serve-nasłuch-tls-zespołu)):
   - `team: true|false`: tożsamość zespołu działa tylko wtedy, gdy `true` jest i w manifeście projektu, i w configu maszyny serwującej. `skillsync doctor` ostrzega, gdy włączono tylko jedną stronę, i mówi, co dopisać.
   - `tls` (**tylko config maszyny**; w manifeście błąd, bo ścieżki należą do komputera): `cert`, `key` (certyfikat serwera i jego klucz z `identity server-cert`),

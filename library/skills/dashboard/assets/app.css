@@ -1112,3 +1112,88 @@ button.tab-att.is-on { border-color: var(--accent); color: var(--accent); }
   .ms-meter { grid-template-columns: 5.5rem minmax(0, 1fr) max-content; }
 }
 @media (pointer: coarse) { .ms-view, .ms-btn { min-height: 2.75rem; } }
+
+/* ---------- lista planów (CORE-2120-KOKPIT-PLANY K5): lewy panel `#wplans` zamiast paska zakładek worktree, wiersz powiązania `#wbind` nad stroną planu */
+.pl-frame { container: plf / inline-size; flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.pl-page { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: 22rem minmax(0, 1fr); }
+.pl-page:has(> .pl-side[hidden]) { display: flex; flex-direction: column; }
+.pl-content { min-width: 0; display: flex; flex-direction: column; flex: 1 1 auto; }
+.pl-side { position: sticky; top: 0; align-self: start; height: 100vh; overflow: auto; border-right: 1px solid var(--line); background: var(--panel-2); }
+.pl-side[hidden] { display: none; }
+/* z listą planów strona planu nie ma własnego wyboru planu ani menu planów: lista stoi w lewym panelu */
+.pl-page:has(> .pl-side:not([hidden])) .plan-pick { display: none; }
+.pl-page:has(> .pl-side:not([hidden])) .side-group { display: none; }
+.pl-page:has(> .pl-side:not([hidden])) .side-plans { display: none; }
+.pl-page:has(> .pl-side:not([hidden])) .side-more { display: none; }
+.pl-pins { display: flex; flex-direction: column; gap: .25rem; padding: .6rem .6rem 0; }
+.pl-pin { display: flex; align-items: center; gap: .5rem; width: 100%; padding: .4rem .5rem; border: 1px solid transparent; border-radius: .4rem; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pl-pin .pl-gcount { margin-left: auto; }
+.pl-pin:hover, .pl-row:hover, .pl-menu-item:hover { background: var(--accent-soft); }
+.pl-pin.is-sel, .pl-row.is-sel { background: var(--panel); border-color: var(--accent); }
+.pl-pin:focus-visible, .pl-row:focus-visible, .pl-menu-btn:focus-visible, .pl-menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pl-tools { padding: .6rem; display: grid; gap: .5rem; }
+.pl-search { width: 100%; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--panel); color: var(--text); font: inherit; }
+.pl-segment { display: flex; border: 1px solid var(--line); border-radius: .4rem; overflow: hidden; }
+.pl-segment[hidden] { display: none; }
+.pl-segment button { flex: 1 1 0; padding: .3rem .4rem; border: 0; border-right: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; }
+.pl-segment button:last-child { border-right: 0; }
+.pl-segment button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.pl-segment button:focus-visible { outline-offset: -2px; }
+.pl-note { margin: 0; padding: .3rem .8rem; color: var(--muted); font-size: .8rem; }
+.pl-note[hidden] { display: none; }
+.pl-groups { padding: 0 .35rem .5rem; }
+.pl-group ul, .pl-oth { list-style: none; margin: 0; padding: 0; }
+.pl-ghead { display: flex; justify-content: space-between; align-items: center; gap: .4rem; margin: .6rem .35rem .25rem; font-size: .75rem; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.pl-gcount { font-size: .7rem; font-weight: 500; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 0 .4rem; }
+.pl-xbadge { margin-left: .4rem; text-transform: none; letter-spacing: 0; font-size: .68rem; padding: 0 .4rem; }
+.pl-item { position: relative; display: flex; align-items: flex-start; gap: .15rem; }
+.pl-row { display: flex; align-items: center; gap: .5rem; flex: 1 1 auto; min-width: 0; padding: .4rem .5rem; border: 1px solid transparent; border-radius: .4rem; background: transparent; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.pl-row.is-sel { align-items: flex-start; }
+.pl-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-row.is-sel .pl-title { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.pl-pct { flex: none; font-variant-numeric: tabular-nums; font-size: .75rem; color: var(--muted); }
+.pl-card { flex: none; min-width: 1.8rem; text-align: center; font-size: .7rem; font-weight: 600; color: var(--accent); }
+.pl-chip { flex: none; font-size: .68rem; font-weight: 600; padding: 0 .4rem; border-radius: 999px; background: var(--planned-soft); color: var(--planned); white-space: nowrap; }
+.pl-dot { flex: none; width: .55rem; height: .55rem; border-radius: 50%; background: var(--planned); margin-top: .3rem; }
+.pl-row:not(.is-sel) .pl-dot { margin-top: 0; }
+.pl-dot.pl-info { background: var(--accent); } .pl-dot.pl-success { background: var(--done); } .pl-dot.pl-warning { background: var(--warn); } .pl-dot.pl-neutral { background: var(--planned); }
+.pl-menu-btn { flex: none; align-self: center; min-width: 1.8rem; min-height: 1.8rem; border: 1px solid transparent; border-radius: .4rem; background: transparent; cursor: pointer; }
+.pl-menu-btn:hover { background: var(--accent-soft); }
+.pl-menu { position: absolute; right: 0; top: 100%; z-index: 40; min-width: 11rem; margin: .1rem 0 0; padding: .25rem; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.pl-menu-item { display: block; width: 100%; padding: .4rem .6rem; border: 0; border-radius: .3rem; background: transparent; text-align: left; cursor: pointer; }
+.pl-menu-item[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.pl-other { border-top: 1px solid var(--line); padding: .35rem .6rem; }
+.pl-other[hidden] { display: none; }
+.pl-other > summary { cursor: pointer; display: flex; align-items: center; gap: .35rem; font-size: .8rem; color: var(--muted); list-style: none; }
+.pl-other > summary::-webkit-details-marker { display: none; }
+.pl-other > summary .ic { transform: rotate(-90deg); }
+.pl-other[open] > summary .ic { transform: none; }
+.pl-orow { display: grid; gap: .1rem; padding: .35rem .25rem; font-size: .8rem; border-top: 1px dashed var(--line); overflow-wrap: anywhere; }
+.pl-orow.is-sel { box-shadow: inset 3px 0 0 var(--accent); padding-left: .5rem; }
+.pl-orow .chip { justify-self: start; font-size: .68rem; }
+.pl-otherhint, .t-hint { color: var(--muted); font-size: .8rem; margin: .2rem 0; }
+.strong { font-weight: 600; }
+.pl-bind { padding: .6rem 1rem; border-bottom: 1px solid var(--line); background: var(--panel); display: grid; gap: .6rem; }
+.pl-bind[hidden] { display: none; }
+.pl-bindrow { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; font-size: .85rem; min-width: 0; }
+.pl-bindrow > * { min-width: 0; overflow-wrap: anywhere; }
+.pl-cand summary { cursor: pointer; font-size: .8rem; color: var(--muted); }
+.pl-cand ul { margin: .3rem 0 0; padding-left: 1rem; font-size: .8rem; }
+.pl-prog { display: grid; gap: .3rem; }
+.pl-empty { display: grid; gap: .4rem; padding: 1rem; text-align: left; justify-items: start; }
+.pl-doc { padding-top: .4rem; }
+@container plf (max-width: 40rem) {
+  .pl-page { grid-template-columns: minmax(0, 1fr); }
+  .pl-side { position: static; height: auto; max-height: 18rem; border-right: 0; border-bottom: 1px solid var(--line); }
+}
+
+/* K7: nagłówek strony planu zawsze w jednej linii (tytuł z wielokropkiem, status, gałąź@sha, motyw, „Na żywo”), także w wąskim oknie */
+.dash-wrap .top { flex-wrap: nowrap; }
+.dash-wrap .brand { width: auto; flex: 1 1 0; min-width: 0; }
+.dash-wrap .brand-text { flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+.dash-wrap #title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; max-width: 100%; }
+.dash-wrap .meta { flex-wrap: nowrap; min-width: 0; overflow: hidden; white-space: nowrap; }
+.dash-wrap .top-right { width: auto; flex-wrap: nowrap; flex: none; }
+/* faza zamknięta planu wielofazowego wygląda na rozwijalną */
+.phase-head[data-phase-toggle] .n::after { content: "\25be"; margin-left: .35rem; display: inline-block; }
+.phase.is-folded .phase-head[data-phase-toggle] .n::after { content: "\25b8"; }

@@ -49,6 +49,10 @@ import yaml
 from .. import __version__
 from . import core as engine
 from .. import dashboard_history
+from .. import dashboard_plan_sources
+from .. import dashboard_plans_api
+from . import plan_run
+from .. import plan_worktree_link
 from .. import dashboard_listen
 from . import ports
 from ..netaddr import lan_addresses  # noqa: F401 (moved in M3; `dashboard_token` and the tests use this name)
@@ -1725,6 +1729,11 @@ class TabRegistry:
         self._sync_failed_at = None   # time (`_resync_clock`) of the last failed write of the state files; None after a success
         self._resync_clock = time.monotonic
         self._history_cache = None   # (key, time, answer) of `history_response`
+        self._plans_cache = None   # (key, time, state) of `plans_state`
+        self._plans_lock = threading.Lock()   # one build of the list at a time: the polls that arrive meanwhile wait for it and take its answer
+        self._plans_failed_at = None   # time (`time.monotonic`) of the last background build of the list that failed; None after a success
+        self._plans_refreshing = threading.Lock()   # held by the thread in the background that builds the list for `/api/status` (one at a time)
+        self._plan_sources_cache = None   # (time, sources, problems) of `dashboard.plans` (the manifest of the main checkout is read at most `PLAN_SOURCES_CACHE_S` apart)
         self._logged: dict[str, float] = {}   # `log_limited` table of the registry (a lasting refusal is not logged on every refresh)
         self._synced = None   # `tabs_state()` as the state files hold it (`mark_synced`); False after a write that failed; None while no listener tracks it
         self.clock = time.monotonic   # of the boards' `touch` and the observer's "watched" (`set_clock`)
@@ -1879,6 +1888,13 @@ class TabRegistry:
             return [{"id": e.id, "name": e.name, "path": e.path, "kind": e.kind, "branch": e.branch, "head": e.head, "current": e.id == self.default_id,
                      "history": self._history.get(e.id, 0)}
                     for e in self._entries.values() if e.id not in self._shut]
+
+    def link_inputs(self) -> tuple[list[dict], list[dict]]:
+        """`(entries, hidden)` for `plan_worktree_link.link_plan`: the views (no path) of the visible tabs and of the worktrees the last refresh kept out of them."""
+        with self._lock:
+            entries = [plan_worktree_link.entry_view(e) for e in self._entries.values() if e.id not in self._shut]
+            hidden = [plan_worktree_link.hidden_view({"name": item.get("name")}, item.get("reason")) for item in self._hidden]
+        return entries, hidden
 
     HIDDEN_MAX = 64
 
@@ -2171,6 +2187,137 @@ def history_response(registry: "TabRegistry") -> dict:
     return dict(answer)
 
 
+PLANS_RETRY_S = 10.0   # after a failed build in the background the next one starts no sooner (a lasting error costs one thread and one log line per this time, not per poll)
+PLANS_CACHE_S = 10.0   # `GET /api/plans` keeps its answer for the same stamp of the plan files this long (a write into a file of a run does not change the stamp)
+PLAN_SOURCES_CACHE_S = 10.0   # the manifest of the main checkout (`dashboard.plans`) is read at most this often
+
+
+def plan_sources_of(registry: "TabRegistry") -> tuple[list, list]:
+    """`(sources, problems)` of `dashboard.plans` of the project of the registry (none for a server without a project), read at most `PLAN_SOURCES_CACHE_S` apart."""
+    if registry.project is None:
+        return [], []
+    now = time.monotonic()
+    cached = registry._plan_sources_cache
+    if cached is not None and now - cached[0] < PLAN_SOURCES_CACHE_S:
+        return cached[1], cached[2]
+    board = registry.board(registry.default_id)
+    try:
+        sources, problems = dashboard_token.plan_sources(registry.project, None if board is None else board.root, None if board is None else board.manifest())
+    except (OSError, ValueError, LayerError, yaml.YAMLError) as error:   # never a reason to fail a read of the page
+        sources, problems = [], [f"dashboard.plans: {type(error).__name__}"]
+    problems = [problem for problem in problems if problem.startswith("dashboard.plans")]   # a project without a manifest, or with a broken one, is not a problem of this key
+    registry._plan_sources_cache = (now, sources, problems)
+    return sources, problems
+
+
+def plans_state(registry: "TabRegistry") -> dict:
+    """The whole answer of `GET /api/plans` with its private parts (`links`, `index`, `sources`, `problems`; see `dashboard_plans_api.collect`). Built from the roots of the
+    registered tabs and the accepted plan sources only (never a path from the request); kept while the stamp of the plan files and the lists of tabs are the same and
+    for at most `PLANS_CACHE_S`."""
+    rows = registry.summary()
+    rows.sort(key=lambda row: row["id"] != registry.default_id)
+    tabs = []
+    for row in rows:
+        board = registry.board(row["id"])
+        if board is None or registry.is_shut(row["id"]):
+            continue
+        tabs.append(dashboard_plans_api.TabRoot(row["id"], row["name"], Path(board.root)))
+    sources, problems = plan_sources_of(registry)
+    entries, hidden = registry.link_inputs()
+    key = (_history_generation, dashboard_plans_api.stamp(tabs, sources), tuple((tab.id, tab.name, str(tab.root)) for tab in tabs),
+           tuple((item["id"], item["name"], item["branch"], item["main"]) for item in entries), tuple((item["name"], item["reason"]) for item in hidden))
+    with registry._plans_lock:
+        now = time.monotonic()
+        cached = registry._plans_cache
+        if cached is not None and cached[0] == key and now - cached[1] < PLANS_CACHE_S:
+            return cached[2]
+        read = dashboard_plan_sources.read_plans(sources) if sources else {"files": [], "truncated": False, "skipped": 0}
+        state = dashboard_plans_api.collect(tabs, entries, hidden, read["files"])
+        state["truncated"] = bool(state["truncated"] or read["truncated"])
+        state["sources"] = {source.id: source for source in sources}
+        state["problems"] = list(problems)
+        registry._plans_cache = (key, time.monotonic(), state)
+        return state
+
+
+def plans_links(registry: "TabRegistry") -> dict | None:
+    """The `links` of the LAST built list of plans for `/api/status`, never waiting for a build: the answer of a request must not take the seconds that the cold list costs
+    (and never waits for the lock of `plans_state`). A cold cache (nothing built yet) answers None and a stale one is used as it is; in both cases the refresh is
+    started in a thread in the background (one at a time) and a later request has the new links."""
+    cached = registry._plans_cache
+    if cached is None or time.monotonic() - cached[1] >= PLANS_CACHE_S:
+        _refresh_plans_in_background(registry)
+    return None if cached is None else cached[2]["links"]
+
+
+def _refresh_plans_in_background(registry: "TabRegistry") -> None:
+    failed = registry._plans_failed_at
+    if failed is not None and time.monotonic() - failed < PLANS_RETRY_S:
+        return
+    if not registry._plans_refreshing.acquire(blocking=False):
+        return
+
+    def work():
+        try:
+            plans_state(registry)
+            registry._plans_failed_at = None
+        except Exception as exc:  # noqa: BLE001 - the list is an aid; nothing here may end the thread with a trace
+            registry._plans_failed_at = time.monotonic()
+            log_limited(registry._logged, "plans-refresh", f"plans: {exc!r}")
+        finally:
+            registry._plans_refreshing.release()
+
+    try:
+        threading.Thread(target=work, name="plans-refresh", daemon=True).start()
+    except RuntimeError:   # no thread to start (the process is closing)
+        registry._plans_refreshing.release()
+
+
+def plans_response(registry: "TabRegistry") -> dict:
+    """`GET /api/plans`: `{schema, truncated, count, items[], problems[]}` (the private parts of `plans_state` left out)."""
+    state = plans_state(registry)
+    return {key: state[key] for key in ("schema", "truncated", "count", "items", "problems")}
+
+
+def plan_document(registry: "TabRegistry", plan_id, lang: str) -> dict | None:
+    """`GET /api/plan-doc?p=<id>`: the document of a plan of `dashboard.plans` (read only, through the reader of `dashboard_plan_sources`) as `Board.doc` answers it;
+    None for an unknown id, a plan of a tab (those have `/api/doc`) and everything the reader refuses."""
+    if not isinstance(plan_id, str) or plan_worktree_link.ID_LENGTH != len(plan_id) or re.fullmatch(r"[0-9a-f]+", plan_id) is None:
+        return None
+    state = plans_state(registry)
+    found = state["index"].get(plan_id)
+    source = state["sources"].get(found["source"]) if found and found["source"] else None
+    if source is None:
+        return None
+    try:
+        document = dashboard_plan_sources.read_document(source, found["rel"])
+    except (OSError, ValueError):
+        return None
+    text = redact(document["text"])
+    title, _fields = engine.parse_header(text)
+    answer = {"path": document["path"], "title": title or document["path"], "status": engine.doc_status(text)[0], "mtime": engine._iso(document["mtime"]),
+              "size": document["size"], "truncated": False, "readOnly": True, "html": render_markdown(text, document["path"], lang=lang)}
+    run = plan_run_of(registry, found["worktree"], text, document["path"])
+    if run is not None:
+        answer["run"] = run
+    return redact(answer)
+
+
+def plan_run_of(registry: "TabRegistry", worktree: dict, text: str, rel: str) -> dict | None:
+    """`run` of `GET /api/plan-doc`: the run of the `Przebieg:` line of the plan, read from the root of the worktree the plan is linked to (a registered, visible tab only;
+    never a path from the request or from the document). None for a plan that is not linked, a worktree that is hidden or shut, a missing or unsafe run directory."""
+    if not isinstance(worktree, dict) or worktree.get("state") != "linked" or worktree.get("id") not in registry.ids() or registry.is_shut(worktree["id"]):
+        return None
+    board = registry.board(worktree["id"])
+    run_id = dashboard_plans_api.parse_source_plan({"text": text, "path": rel}).get("run")
+    if board is None or not run_id:
+        return None
+    try:
+        return plan_run.run_view(Path(board.root), run_id, text)
+    except (OSError, ValueError):
+        return None
+
+
 def public_approvals(approvals: dict) -> dict:
     """The `approvals` of `/api/status` for a request without an `approver` session: `last` and `actions[].given` keep only `PUBLIC_APPROVAL_FIELDS`
     (never who consented, the session, or where it came from)."""
@@ -2387,6 +2534,13 @@ PUBLIC_TAB_KEYS = frozenset(("id", "name", "path", "kind", "branch", "head", "cu
 PUBLIC_HIDDEN_KEYS = frozenset(("name", "lastActivity", "reason"))
 PUBLIC_HISTORY_KEYS = frozenset(("schema", "truncated", "count", "tabs", "items", "here"))
 PUBLIC_HISTORY_TAB_KEYS = frozenset(("id", "name", "branch", "main"))
+# A row of `plans[]` of `/api/status` and the answer and the rows of `/api/plans` (CORE-2120-KOKPIT-PLANY K4). `worktree` and `steps` have their own lists below.
+PUBLIC_PLAN_KEYS = frozenset(("path", "title", "status", "spec", "run", "milestone", "card", "release", "steps", "worktree", "copies"))
+PUBLIC_PLANS_KEYS = frozenset(("schema", "truncated", "count", "items", "here"))
+PUBLIC_PLANS_ITEM_KEYS = PUBLIC_PLAN_KEYS | {"id", "tab", "readOnly", "sha", "mtime", "copyTabs"}
+PUBLIC_WORKTREE_KEYS = frozenset(("id", "name", "branch", "state", "reason", "candidates"))
+PUBLIC_STEPS_KEYS = frozenset(("done", "total"))
+_ABSOLUTE_LOOKING = re.compile(r"^(?:[\\/]|[A-Za-z]:|~)")
 PUBLIC_HISTORY_ITEM_KEYS = frozenset(("tab", "tabName", "path", "title", "status", "sha", "copies", "copyTabs", "abandoned", "action",
                                       "restoreTo", "mtime"))
 
@@ -2398,6 +2552,41 @@ def _allowed(row: dict, keys: frozenset) -> dict:
 def public_tab(row):
     """One tab (`/api/tabs`, `worktrees[]`) for an anonymous reader: the allowed keys, the name of the directory instead of its path."""
     return _allowed({**row, "path": _last_part(row.get("path"))}, PUBLIC_TAB_KEYS)
+
+
+def _name_only(value):
+    """A name that is shown to a reader without a session (a worktree, a branch): never a text that starts like an absolute path."""
+    return value if isinstance(value, str) and _ABSOLUTE_LOOKING.match(value) is None and "\\" not in value else None
+
+
+def public_plan(row) -> dict:
+    """One row of `plans[]` or of `/api/plans` for an anonymous reader: the allowed keys only (a row that is not an object is nothing), `worktree` and `steps` through
+    their own lists, the names without a path."""
+    if not isinstance(row, dict):
+        return {}
+    shown = _allowed(row, PUBLIC_PLANS_ITEM_KEYS)
+    if isinstance(shown.get("worktree"), dict):
+        worktree = _allowed(shown["worktree"], PUBLIC_WORKTREE_KEYS)
+        for key in ("name", "branch"):
+            if key in worktree:
+                worktree[key] = _name_only(worktree[key])
+        if isinstance(worktree.get("candidates"), list):
+            worktree["candidates"] = [name for name in map(_name_only, worktree["candidates"]) if name]
+        shown["worktree"] = worktree
+    elif "worktree" in shown:
+        del shown["worktree"]
+    if isinstance(shown.get("steps"), dict):
+        shown["steps"] = _allowed(shown["steps"], PUBLIC_STEPS_KEYS)
+    elif "steps" in shown:
+        del shown["steps"]
+    return shown
+
+
+def public_plans_response(answer: dict, clean) -> dict:
+    """The body of `GET /api/plans` for an anonymous reader."""
+    shown = _allowed(answer, PUBLIC_PLANS_KEYS)
+    shown["items"] = [public_plan(row) for row in shown.get("items", []) if isinstance(row, dict)]
+    return public_tree(shown, clean)
 
 
 def public_tabs_response(answer: dict, clean) -> dict:
@@ -2433,6 +2622,9 @@ def public_status(data: dict, pseudonyms, roots) -> dict:
         shown["project"] = project
     if isinstance(shown.get("worktrees"), list):
         shown["worktrees"] = [public_tab(row) for row in shown["worktrees"]]
+    if "plans" in shown:   # fail closed: a key of a row that is not on `PUBLIC_PLAN_KEYS` is left out
+        shown["plans"] = [public_plan({key: value for key, value in row.items() if key in PUBLIC_PLAN_KEYS}) for row in shown["plans"] if isinstance(row, dict)] \
+            if isinstance(shown["plans"], list) else []
     if isinstance(shown.get("milestoneSource"), dict):   # the header of the source: the name of the directory, as for the tabs; the branch stays
         shown["milestoneSource"] = {**shown["milestoneSource"], "path": _last_part(shown["milestoneSource"].get("path"))}
     waiting = []
@@ -3655,6 +3847,8 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             if viewed is not None:
                 return self._prototype_view(viewed.group(1), query)
             tab_board = None
+            if route == "/api/status" and "p" in query and "tab" not in query and "plan" not in query:
+                query = self._plan_page_query(query)   # `?p=<id>` (the address of the page): the tab and the path of that plan
             if route in TAB_ROUTES:
                 tab_board = self._tab_board(query)
                 if tab_board is None:
@@ -3674,6 +3868,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
                 data["approvals"]["viewer"] = viewer
                 if len(self.tabs.ids()) > 1:   # a project server with several tabs: the list for the tab bar (a server of one tab answers as before)
                     data["worktrees"] = self.tabs.worktrees()
+                    self._link_plans(data, (query.get("tab") or [None])[0] or self.tabs.default_id)
                 if self.role != ports.ROLE_BOTH:   # the role is the socket, never the header
                     data["approvals"]["role"] = self.role
                 data["approvals"]["tokenRequired"] = False   # there is no token any more (the field stays for the renderers of earlier versions)
@@ -3726,6 +3921,19 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
                 if not self._signed_in():
                     data = public_history(data, public_text_filter(self._public_roots()))
                 return self._json(200, data)
+            if route == "/api/plans":   # the plans of every tab and of `dashboard.plans`, each with its worktree (lazy: only when the page asks)
+                data = plans_response(self.tabs)
+                data["here"] = self._approvals_role()[0]
+                if not self._signed_in():
+                    data = public_plans_response(data, public_text_filter(self._public_roots()))
+                return self._json(200, data)
+            if route == "/api/plan-doc":   # the document of a plan of `dashboard.plans`: read only, by the id of the plan
+                doc = plan_document(self.tabs, (query.get("p") or [None])[0], self.board.lang())
+                if doc is None:
+                    return self._json(404, {"error": i18n.t(self.board.lang(), "srv.http.docUnavailable"), "code": "unavailable"})
+                if not self._signed_in():
+                    doc = public_tree(doc, public_text_filter(self._public_roots()))
+                return self._json(200, doc)
             if route == "/events":
                 if self.command == "HEAD":  # headers only; takes no SSE slot and opens no stream
                     return self._send(200, b"", "text/event-stream; charset=utf-8")
@@ -3746,6 +3954,35 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
                 return self._json(500, {"error": i18n.t(self.board.lang(), "srv.http.serverError")})
             except OSError:
                 return None
+
+    def _plan_page_query(self, query: dict) -> dict:
+        """`query` of `/api/status?p=<id>`: the id of a plan of the list (`/api/plans`) becomes `tab` (the worktree of the plan, else the tab that holds its file) and
+        `plan` (its path). An unknown id, a plan of `dashboard.plans` and a plan of a worktree the registry hides change nothing: the status answers as without it."""
+        wanted = (query.get("p") or [None])[0]
+        if not isinstance(wanted, str) or re.fullmatch(r"[0-9a-f]{12}", wanted) is None:
+            return query
+        try:
+            found = plans_state(self.tabs)["index"].get(wanted)
+        except Exception as exc:  # noqa: BLE001 - the list is an aid: the status stays answerable
+            log(f"plans: {exc!r}")
+            return query
+        if not found or found["tab"] is None:
+            return query
+        worktree = found["worktree"]
+        holds = found.get("copyTabs")   # the worktree of the link may hold no copy of the plan: then the status shows the tab that does, never another plan
+        tab = worktree["id"] if worktree["state"] == "linked" and worktree["id"] in self.tabs.ids() and (holds is None or worktree["id"] in holds) else found["tab"]
+        return {**query, "tab": [tab], "plan": [found["rel"]]}
+
+    def _link_plans(self, data: dict, tab_id: str) -> None:
+        """`plans[].worktree` of the status of a server with several tabs: the link of every plan of the tab `tab_id`, from the list that was built last (`plans_links`:
+        the request never builds it; a plan without a link in it, and every plan while the list is cold, has no `worktree`)."""
+        try:
+            links = plans_links(self.tabs)
+        except Exception as exc:  # noqa: BLE001 - the list is an aid: the status stays answerable
+            log(f"plans: {exc!r}")
+            return
+        if links is not None and isinstance(data.get("plans"), list):   # new row objects: the lists of a status the board keeps are never changed
+            data["plans"] = [{**row, "worktree": dict(links[(tab_id, row.get("path"))])} if (tab_id, row.get("path")) in links else row for row in data["plans"]]
 
     def _public_titles(self, board: "Board", data: dict) -> None:
         """The titles of `prototypes[]` for an anonymous reader, again from the whole title: the filter first, the cut after it (a title cut
