@@ -16,6 +16,7 @@ import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from plan_gate_fixture import fit  # noqa: E402
+from tmp_paths import descend  # noqa: E402
 
 SPEC = 'docs/specs/2026-12-28-x.md'
 PLAN = 'docs/plans/2026-12-28-x.md'
@@ -34,7 +35,7 @@ class DocManifest(WorkflowFixture):
         self.manifest_file.write_text('workflow: {}\n', encoding='utf-8')
 
     def put(self, name, data):
-        path = self.ops / name
+        path = descend(self.ops, name)
         path.write_bytes(data)
         return path
 
@@ -100,7 +101,7 @@ class DocManifest(WorkflowFixture):
                     report = self.doc(kind, 'approve', name, '--manifest', manifest, code=2)
                     self.assertEqual(report['status'], 'BLOCKED')
                     self.assertIn('--manifest', report['reason'])
-                    self.assertEqual((self.ops / name).read_bytes(), before)
+                    self.assertEqual(descend(self.ops, name).read_bytes(), before)
         self.assertEqual(path.read_bytes(), b'Status: draft\n')
         self.assertEqual(plan.read_bytes(), fit(b'# Plan\n\nStatus: draft\n'))
 

@@ -1564,7 +1564,13 @@ def _register_plan_files(actions):
 def _cmd_doc(args):
     folder = 'specs' if args.doc_kind == 'spec' else 'plans'
     try:
-        root, manifest = read_project(args.path)
+        try:
+            root, manifest = read_project(args.path, args.manifest)
+        except (ValueError, yaml.YAMLError) as error:   # a bad --manifest file is refused with the flag in the reason (K3)
+            if args.manifest is None or '--manifest' in str(error):
+                raise
+            detail = f'not valid YAML ({type(error).__name__})' if isinstance(error, yaml.YAMLError) else str(error)
+            raise ValueError(f'--manifest {args.manifest}: {detail}') from None
         if args.doc_action == 'abandon':
             report, code = abandon_plan(root, args.doc, args.expect_sha), 0
         else:
@@ -1962,6 +1968,8 @@ def register(subparsers):
             add_layer_argument(sub)
             sub.add_argument('--json', action='store_true', help='accepted for symmetry; the report is always JSON')
             sub.add_argument('--expect-sha', help='git blob sha of the file as shown to the user; a different file is refused')
+            sub.add_argument('--manifest', metavar='FILE',
+                             help='project manifest outside the repository (e.g. a plans repository without .github/.skillsync.yaml); the project root stays <path>')
             sub.set_defaults(func=_cmd_doc, doc_kind=kind)
         if kind == 'spec':
             from .spec_snapshot import register_snapshot  # lazy: the module imports this one
