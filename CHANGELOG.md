@@ -40,11 +40,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   markup and the tag before it loses its id, as for a secret that formatting splits, so no id or link of the block spells the secret. A block
   tag still ends the joined text, as it ends a line of what the reader sees.
 - **Secret mask of Markdown sources on the status page: an environment secret split by inline marks is masked (CORE-2111-PEM).** The
-  documents that the status page renders (`GET /api/doc`, plans, specs, checkpoints, step results) are masked in their source before parsing.
-  A secret that Markdown marks split (`` `short`rest ``, `**`, `_`, `~~`) was not found there, and a shorter secret that stood whole in one
-  element was masked alone, so the rest of a longer one stayed visible in the text and in the id of a heading. The source is now also searched
-  without the marks `` ` * _ ~ `` and the hidden characters, and each place found is masked in the source together with the marks inside it.
-  Not covered: a secret split by link syntax (`[...](...)`).
+  documents that the status page renders (`GET /api/doc`, plans with their `## Wynik` section, specs, checkpoints) are masked in their source
+  before parsing. A secret that Markdown marks split (`` `short`rest ``, `**`, `_`, `~~`) was not found there, and a shorter secret that stood
+  whole in one element was masked alone, so the rest of a longer one stayed visible in the text and in the id of a heading. The source is now
+  also searched without the characters the renderer may drop or move: the marks `` ` * _ ~ ``, the angle brackets `<` `>` (the prefix of a
+  quoted line, an autolink), any white space (the renderer strips the edges of a code span and joins the lines of a paragraph and of a quote,
+  and a secret may hold spaces of its own) and the hidden characters, for forms of at least 8 characters read the same way. The search does
+  not follow the syntax of the renderer, so in doubt it masks more. Each place found is masked in the source together with what lies inside it.
+  Not covered: a secret split by link syntax (`[...](...)`) or by `\|` in a table cell, and a secret written with Markdown escapes (`ab\_cd`).
 - **Milestone tracker: a credential no longer uncovers the rest of another one or of an environment secret (CORE-2111-PEM).** The tracker
   cleaner (`milestone_tracker._clean`, states and errors of GitHub, Jira and Azure) replaced the credentials of the drivers one after another, the
   longest first, before `redact`: two credentials that overlapped in the text, or a credential that was a part of an environment secret, left the
