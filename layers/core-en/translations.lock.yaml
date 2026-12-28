@@ -1,6 +1,6 @@
 files:
   agents/explore.md: 7fb601bed3a78e609eb88754581ce21fa9741d6925d828fa71ba27bdcb28b5e2
-  agents/implementer.md: 871b92cf8dde39214d3a73755f9f3f2c7fb588ce52538cb0405ec95d2f384915
+  agents/implementer.md: 9e230be14a4445abc6ba960264c2450c02c9df11813209a24c45e44c20631906
   agents/mechanic.md: 5579b4ce9ad6e4b9fc814bce1847814554ef355d02e996f81afe03616e90cb52
   agents/reviewer.md: df998fb8d668bb0d21b4d066a2d11a84b6d72033e1ff6e4b2e8dcef780add6f1
   agents/scribe.md: d24ff7372c8344d69505ec01194c0c4741633ff4e739de7e30b505b4d39180fc
@@ -82,7 +82,7 @@ files:
   skills/test-env/references/db-snapshot.md: 443ab27f04687426a1d468a0d6804a650f2f46710a89d2be8f39cc8aa8d1d571
   skills/workflow/SKILL.md: 9c6e76276740fd63908e2744d2afc33c3502ed5f4ec330eb32eaf63ca466d10f
   skills/workflow/references/benchmark.md: 2a098014d5b2a735f7bee4ba244a759a12e6195ae1537747d2c4cf87c35aacc3
-  skills/workflow/references/configuration.md: 5c4a2c9a9e2ad68f7ab8b9bf15b0a4d197211cdced632558af8744b6c351d7f9
+  skills/workflow/references/configuration.md: 2bff0b155fa139cd38542a255b64c09a6a6cf4cb6529fcae9f4bf155f534731b
   skills/workflow/references/contracts.md: d5d5e59718d7ef3f4deffdc334c8c45dd4ca3be74d8e1c78d976a3af7e6d2574
   skills/workflow/references/eight.md: b78cd65822c96b210cc6b07f005c30e01f270a082ad489dc3a9c0befe545e8ee
   skills/workflow/references/feedback.md: 3e0f05bd1807ceabd5f4e1160c40194233659d7cc12311b748c1ca275650975a
@@ -91,6 +91,6 @@ files:
   skills/workflow/references/planning.md: bb9fefc0e8c4f5d68b0be0230bb2f8242571835636fca268c003c5c1f2c75998
   skills/workflow/references/release.md: 8546442d04b3a48f068d441d95e5d20dbc1b4d62e6b3e246c9e747be0bdedbca
   skills/workflow/references/review.md: 83c9f5aa395bd87ca1de9a4c7f6ccb4e32f704ed924e5f148b72df44ed3e7e2c
-  skills/workflow/references/test-run.md: e8de2141ff2493cab7a0a358c47c0eaf2ab06e4079df0eba5c9adfcbbafec66d
+  skills/workflow/references/test-run.md: 81e003c052d32e53a856c6a562109531cc7eb29528c6c646d17ccb2a7f7f726b
   skills/workflow/references/tools.md: fe3a7fdd521a3dad87fcc2346308a36cdaed22c55e7f4c025eb2e52e93e03a09
 schema: 1

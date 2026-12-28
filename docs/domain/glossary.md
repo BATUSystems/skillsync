@@ -196,7 +196,7 @@ Zakres właściciela, selektor testów, bramka przed scaleniem: [poziomy testów
 
 ## Milestone'y
 
-### milestone, paczka milestone'a, checkout źródłowy
+### milestone, paczka milestone'a
 - **Znaczenie:** plik `docs/milestones/M<n>-*.md` prowadzony przez sesję koordynującą; paczka `P<k>` to wiersz tabeli `Paczki` (kolumna `Odbiór`).
 - **Nie oznacza:** paczki dyspozycji (`packages[]` stanu `dispatch`) ani kroku „Odbiór” planu; `Zamknięcie: D<k> <data>` milestone'a to nie `Zamknięcie:` planu.
 - **Źródło:** spec CORE-2100-MILESTONE, 2026-11-30. [milestones](milestones.md).

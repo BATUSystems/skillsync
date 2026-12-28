@@ -26,11 +26,11 @@ Projekt bez `.github/.skillsync.yaml`: dodaj przed `--` opcję `--manifest <plik
 
 - `--base ""` (pusty) i plan bez jednej kontroli testowej, plan BLOCKED albo brak zmian dają `BLOCKED` przed startem (kod 2, bez zdarzeń). `--base` i `--layer` działają tylko z `--selected` (inaczej `BLOCKED`, kod 2). `--selected` nie łączy się z `-- <polecenie>` ani z `--import` (`BLOCKED`, kod 2).
 - Selektor aktywny i zwracający listę: stderr dostaje `test-run: check <id> narrowed to N test modules`, biegną tylko te moduły.
-- W pozostałych przypadkach biegnie pełna kontrola, a stderr podaje powód: `test-run: full run of check <id> (fallback_reason: …)`. Wartość `inactive` znaczy brak selektora albo selektor zawężający inną kontrolę.
-- Zdarzenie `start` ma pole `selection` (`narrowed`, `count`, `fallback_reason`, `digest`, `log`). Pełna lista modułów z powodami jest w `<n>.selection.json` obok zdarzeń tej próby; zdarzenie niesie tylko jej ścieżkę.
+- W pozostałych przypadkach biegnie pełna kontrola, a stderr podaje powód: `test-run: full run of check <id> (fallback_reason: …)`. Wartość `fallback_reason` `inactive` znaczy brak selektora, selektor zawężający inną kontrolę albo stan `INACTIVE` (`fallback-plan`, `profile`, `not-planned`); ten powód idzie tylko na stderr po dwukropku.
+- Zdarzenie `start` ma pole `selection` (`narrowed`, `count`, `fallback_reason`, `digest`, `log`, `list`). Pełna lista modułów z powodami jest w `<n>.selection.json` obok zdarzeń tej próby; zdarzenie niesie tylko jej ścieżkę.
 - Zmiana drzewa między selekcją a startem zawężonego biegu wypisuje ostrzeżenie na stderr; krok trzeba wtedy uruchomić ponownie.
-- Limit czasu to `--timeout` (domyślnie 3600 s). Limit kontroli z `workflow.testing` nie dotyczy `--selected`. Pełny bieg kontroli `skillsync-unit` rdzenia wymaga `--timeout 19500`.
-- Zawężony bieg obejmuje tylko moduły z listy. Pełną weryfikację dają bramka przed scaleniem i wydanie, nie krok `[T]`.
+- Limit czasu to `--timeout` (domyślnie 3600 s). Limit `validation.checks[].timeout` i `selector.run_timeout` (`workflow.testing`) nie dotyczy `--selected`. Pełny bieg kontroli `skillsync-unit` rdzenia wymaga `--timeout 19500`. Kontrola z `success_pattern` zamiast licznika testów: `--selected` nie czyta tego wzorca (`test_run.py:723`, `has_success_pattern=False`), więc bieg bez liczby testów kończy się kodem 2 (`BLOCKED`).
+- Zawężony bieg obejmuje tylko moduły z listy. Zestaw bramki przed scaleniem to `scripts/ci_plan.py` (poziom `selected` jest podzbiorem); pełny zestaw na wszystkich systemach daje bieg wydania. Krok `[T]` żadnego z nich nie zastępuje.
 
 ## Który krok i który przebieg
 

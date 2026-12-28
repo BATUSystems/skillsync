@@ -26,11 +26,11 @@ A project without `.github/.skillsync.yaml`: add `--manifest <file>` before `--`
 
 - `--base ""` (empty), and a plan without one test check, a BLOCKED plan or no changes give `BLOCKED` before the start (code 2, no events). `--base` and `--layer` work only with `--selected` (otherwise `BLOCKED`, code 2). `--selected` cannot be combined with `-- <command>` or `--import` (`BLOCKED`, code 2).
 - An active selector that returns a list: stderr gets `test-run: check <id> narrowed to N test modules`, and only those modules run.
-- Otherwise the full check runs, and stderr gives the reason: `test-run: full run of check <id> (fallback_reason: …)`. The value `inactive` means no selector, or a selector that narrows another check.
-- The `start` event has the field `selection` (`narrowed`, `count`, `fallback_reason`, `digest`, `log`). The full list of modules with their reasons is in `<n>.selection.json` beside the events of that attempt; the event carries only its path.
+- Otherwise the full check runs, and stderr gives the reason: `test-run: full run of check <id> (fallback_reason: …)`. The value `fallback_reason` `inactive` means no selector, a selector that narrows another check, or the state `INACTIVE` (`fallback-plan`, `profile`, `not-planned`); that reason goes only to stderr, after the colon.
+- The `start` event has the field `selection` (`narrowed`, `count`, `fallback_reason`, `digest`, `log`, `list`). The full list of modules with their reasons is in `<n>.selection.json` beside the events of that attempt; the event carries only its path.
 - A change of the tree between the selection and the start of a narrowed run gives a warning on stderr; the step must then be run again.
-- The time limit is `--timeout` (default 3600 s). The check limit from `workflow.testing` does not apply to `--selected`. A full run of the core `skillsync-unit` check needs `--timeout 19500`.
-- A narrowed run covers only the modules on the list. The full check is given by the gate before the merge and by the release, not by the `[T]` step.
+- The time limit is `--timeout` (default 3600 s). The limit `validation.checks[].timeout` and `selector.run_timeout` (`workflow.testing`) does not apply to `--selected`. A full run of the core `skillsync-unit` check needs `--timeout 19500`. A check with `success_pattern` instead of a test count: `--selected` does not read that pattern (`test_run.py:723`, `has_success_pattern=False`), so a run without a test count ends with code 2 (`BLOCKED`).
+- A narrowed run covers only the modules on the list. The gate before the merge is the set of `scripts/ci_plan.py` (the `selected` level is a subset); the full set on all systems is the release run. The `[T]` step replaces neither.
 
 ## Which step and which run
 

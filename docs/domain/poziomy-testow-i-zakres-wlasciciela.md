@@ -5,21 +5,26 @@ paths: ['skillsync_workflow/selection.py', 'skillsync_workflow/testing/test_run.
 source: skillsync_workflow/selection.py (`execute_selector`, `selector_state`, `SELECTOR_FALLBACK_CODES`), skillsync_workflow/testing/test_run.py (`_selected`, `_selected_check`, komunikaty `narrowed to`, `full run of check`), scripts/merge_modules.py (`select_owner`, `owner_result`, `UNCERTAIN_PATHS`, `--scope`), scripts/ci_plan.py (poziomy `selected`, `release`, `full`; `FULL_PATHS`), scripts/ci_run_modules.py (`main`), skillsync_workflow/common.py (`deep_merge`, `validate_workflow`), library/workflow/projects/BATUSystems-Skillsync.yaml (`testing.selector`, `validation.checks`, `skillsync-unit`); stan 2026-12-28
 verified: 2026-12-28
 ---
-Reguła: poziomy testów rdzenia nie zastępują się nawzajem. Krok `[T]` daje dowód kroku planu, bramka przed scaleniem
-sprawdza gałąź przed scaleniem, wydanie sprawdza pełny zestaw. Zawężenie na niższym poziomie jest świadome: pełną
-weryfikację daje poziom wyżej.
+Reguła: poziomy testów rdzenia nie zastępują się nawzajem. Krok `[T]` daje dowód kroku planu. Bramka przed scaleniem to zestaw
+z `ci_plan.py` (poziomy `selected`, `docs`, `release`, `full`; `selected` jest podzbiorem). Pełny zestaw na wszystkich
+systemach daje bieg wydania. Zawężenie na niższym poziomie jest świadome.
 
 ## Poziomy
 
 1. **Krok `[T]`** (`skillsync test-run --selected`, albo `-- <polecenie>`). Dowód zapisuje się w `tests/<krok>/<n>.jsonl`
    i bramka `checkpoint` go przyjmuje. `--selected` bierze jedyną kontrolę testową planu `smart-test --profile quick`
    i zawęża ją selektorem, gdy ten działa (`test_run.py`, `_selected`). Zawężony bieg obejmuje tylko moduły z listy.
-2. **Bramka przed scaleniem** (`ci_plan.py` na diffie od merge-base). Poziom `selected`: pull request, którego każda ścieżka
-   leży w `SELECTED_PATHS`; zestaw modułów daje `merge_modules.py` (zakres `merge`) ze świeżą mapą wczytań. Poziom
-   `release`: gałąź `release/*`, etykieta `ci:full` albo zmiana rdzenia wydania (`ci_plan.py`, `FULL_PATHS`), także nieznany
-   diff. Poziom `full`: push, harmonogram, `workflow_dispatch`. Zestaw `selected` to dolna granica, nie pełny zestaw.
-3. **Wydanie.** Pull request z gałęzi `release/*` idzie na poziomie `release` (pełna macierz zredukowana). Poziom `full`
-   (po scaleniu i nocą) jest według `ci_plan.py` siatką przed każdym wydaniem (`ci_plan.py`, komentarz przy poziomach).
+2. **Bramka przed scaleniem** (`ci_plan.py` na diffie od merge-base; kolejność: `full`, `release`, `docs`, `selected`).
+   Poziom `selected`: pull request, którego każda ścieżka leży w `SELECTED_PATHS`; zestaw modułów daje
+   `merge_modules.select` (z zabezpieczeniami) i testy nazywające zmieniony plik Markdown, na zredukowanej macierzy.
+   Poziom `docs`: tylko pliki `*.md` w katalogu głównym i pod `docs/` (nie `docs/examples/`), jedna komórka Ubuntu 3.11.
+   Poziom `release`: gałąź `release/*`, etykieta `ci:full`, zmiana rdzenia generatora/linku, CI, `scripts/merge_modules.py`,
+   `scripts/ci_*.py`, `pyproject.toml`, pusty lub nieznany diff; każda ścieżka spoza `SELECTED_PATHS` (np. `library/`,
+   `layers/`) też wymusza `release`. Poziom `full`: push, harmonogram, `workflow_dispatch`. Zestaw `selected` to dolna granica,
+   nie pełny zestaw. Ustalona bramka (spec CORE-2120-TESTSCOPE, decyzje Q3 i Q10): `merge_modules.py` ze świeżą mapą
+   wczytań na Linuksie; przy poziomie `release` albo `full` dodatkowo pełny bieg Linux przed scaleniem.
+3. **Wydanie.** Pełny zestaw na wszystkich systemach daje bieg wydania: poziom `release` to każdy moduł na macierzy
+   wydania (6 komórek); poziom `full` (po scaleniu i nocą) jest według `ci_plan.py` siatką przed każdym wydaniem.
 
 ## Zakres właściciela
 
@@ -35,21 +40,22 @@ Klucz projektu `workflow.testing.selector` (`narrows`, `argv`, `run_argv`, `prof
 Stany pola `selector` raportu: `NOT_RUN`, `PASS` (z `modules`), `FALLBACK` (z `fallback_reason` z listy
 `SELECTOR_FALLBACK_CODES`), `INACTIVE` (`fallback-plan`, `profile`, `not-planned`). Każda porażka selektora daje pełny bieg
 z powodem, nigdy `BLOCKED` (`selection.py`, `execute_selector`). Rdzeń konfiguruje selektor dla profilu `quick` (`profiles: [quick]`),
-więc profil `final` biegnie w pełni.
+więc profil `final` biegnie w pełni. Log stderr selektora ucięty ponad 256 KiB (albo niekompletny) ma w końcu znacznik
+`[skillsync: selector stderr truncated …]` (`selection.py:166-167`, `:233-234`).
 
 ## Ustawienia rdzenia i migracja
 
 - Timeout kontroli `skillsync-unit` w `library/workflow/projects/BATUSystems-Skillsync.yaml` to 19500 s: dwukrotność najdłuższego
-  znanego pełnego biegu Linux rdzenia (9706 s, 15306 testów, log `2026-12-04-core-2700-progress/full-linux.log`).
+  znanego pełnego biegu Linux rdzenia (pomiar z 2026-12-04: 15306 testów, 9706 s).
   Pełny fallback kroku `[T]` wymaga `test-run --timeout 19500`, bo `--selected` ma własny limit `--timeout` (domyślnie 3600 s).
-- Lista w manifeście projektu zastępuje całą listę rdzenia (`common.py`, `deep_merge`: wartość nie-słownikowa idzie w całości).
-  Lokalne `workflow.testing` i `workflow.validation` przesłaniają więc selektor i kontrole rdzenia. Migracja: usunąć oba klucze
-  z lokalnych manifestów.
+- Mapy scalają się z warstwą rdzenia, listy zastępuje cała wartość (`common.py`, `deep_merge`). Lokalny `workflow.testing`
+  zastępuje więc listy `rules` i `wide_paths`, a `workflow.validation` listę `checks`; mapa `selector` zostaje. Migracja:
+  usunąć oba klucze z lokalnych manifestów (szczegóły: [development.md](../development.md#migracja-lokalnych-manifestów-2120)).
 
 ## Granice (uczciwie)
 
-- Zawężenie jest celowo węższe niż bezpieczne (moduły spoza listy nie biegną w kroku `[T]`); pełną weryfikację daje bramka
-  przed scaleniem i wydanie.
+- Zawężenie jest celowo węższe niż bezpieczne (moduły spoza listy nie biegną w kroku `[T]`). Bramka przed scaleniem to
+  zestaw z `ci_plan.py` (poziom `selected` jest podzbiorem); pełny zestaw daje bieg wydania.
 - Zmiana drzewa między selekcją a startem zawężonego biegu daje ostrzeżenie na stderr, nie blokadę.
 - Pomocnik `[…, SKILLSYNC_PATH, *args]` nie daje powodu `command`; łapie to bramka przed scaleniem.
 
@@ -58,4 +64,4 @@ więc profil `final` biegnie w pełni.
 - Krok `[T]`: stderr `test-run: check <id> narrowed to N test modules` (zawężony) albo `test-run: full run of check <id> (fallback_reason: …)`;
   zdarzenie `start`, pole `selection`.
 - `smart-test … --run`: pole `selector` raportu; `reason: profile` dla profilu `final`.
-- Zakres właściciela: `python3 scripts/merge_modules.py --scope owner --worktree --json`, pola `uncertain` i `modules[].reasons`.
+- Zakres właściciela: `python3 scripts/merge_modules.py --scope owner --worktree --json`, pola `uncertain`, `uncertainty` i `modules[].reasons`.
