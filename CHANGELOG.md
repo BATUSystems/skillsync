@@ -32,13 +32,15 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
-- **Secret mask of the status page HTML: an environment secret that runs from one text part into the next is masked (CORE-2111-PEM).**
+- **Secret mask of HTML fields: an environment secret that runs from one text part into the next is masked (CORE-2111-PEM).**
   `common.redact` masked each text node of an HTML field (`html`, `moreHtml`, `…Html`) on its own before it looked at the visible text of the
   block; a shorter secret that filled one node (`<code>…</code>`) was masked there, and a longer or overlapping secret that ran on into the next
   node was no longer found, so its rest stayed in the open. An occurrence that spans parts of one block is now found in the joined text of the
   block (read without hidden characters, as `redact` reads a text) and masked first; that block is then shown as its masked text without the
   markup and the tag before it loses its id, as for a secret that formatting splits, so no id or link of the block spells the secret. A block
-  tag still ends the joined text, as it ends a line of what the reader sees.
+  tag still ends the joined text, as it ends a line of what the reader sees. Known limit on the status page routes that render Markdown
+  (`GET /api/doc`, step results): their source is masked before it is rendered, so when a shorter secret stands whole in the source and a
+  longer one that holds it is split by Markdown markup, the shorter one is masked in the source and the rest of the longer one stays visible.
 - **Milestone tracker: a credential no longer uncovers the rest of another one or of an environment secret (CORE-2111-PEM).** The tracker
   cleaner (`milestone_tracker._clean`, states and errors of GitHub, Jira and Azure) replaced the credentials of the drivers one after another, the
   longest first, before `redact`: two credentials that overlapped in the text, or a credential that was a part of an environment secret, left the
