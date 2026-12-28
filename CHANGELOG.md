@@ -24,6 +24,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `secret_words.mask_token_shapes`. A block now ends at the latest where the header of the next private key block starts, and every such
   header is masked from itself; any other `-----BEGIN` (a certificate, a bare one in a comment) cuts nothing. Known limit: a key body without a
   recognised header (a header with four dashes) is not masked as a block of its own.
+- **Secret mask: a shorter environment secret no longer uncovers the rest of a longer one (CORE-2111-PEM).** `common.redact` replaced the
+  environment secrets one after another in the order of the environment; when a shorter secret was a part of a longer one (or overlapped it in
+  the text) and came first, the longer one was not found any more and its rest stayed in the open. Every occurrence of every secret is now found
+  in the text first and overlapping occurrences become one `[REDACTED]`; occurrences that only touch stay separate masks, so a text without
+  overlaps is masked as before.
 
 ## [2.11.0] - 2026-12-28
 
