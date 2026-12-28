@@ -205,7 +205,7 @@ class PrivateKeyBlockBoundaries(unittest.TestCase):
             with self.subTest(function=name):
                 out = mask(text)
                 for body in self.BODIES:
-                    for start in range(0, len(body) - 8, 8):   # no piece of a body, not only the whole of it
+                    for start in range(0, len(body) - 7):   # no piece of a body, not only the whole of it
                         self.assertNotIn(body[start:start + 8], out)
                 if expected is not None:
                     self.assertEqual(out, expected)
@@ -229,15 +229,23 @@ class PrivateKeyBlockBoundaries(unittest.TestCase):
     def test_t5_no_end_line_and_the_next_block_across_the_limit(self):
         a, b, _ = self.BODIES
         first = f'{PEM_BEGIN}\n{a}\n'
-        for gap in (200, 120, 60):   # the next header that many characters before the limit of the first block, its body across the limit
+        for gap in (200, 120, 60, 11, 10, 9, 5, 2, 1, -20):   # the next header that many characters before the limit of the first block (-20: after it)
             with self.subTest(gap=gap):
-                filler = 'x' * (secret_words.PRIVATE_KEY_WINDOW - len(first) - gap) + '\n'
+                filler = 'x' * (secret_words.PRIVATE_KEY_WINDOW - len(first) - gap - 1) + '\n'
                 tail = 'y' * 400
                 text = f'{first}{filler}{PEM_BEGIN}\n{b}{tail}\n{PEM_END}\nafter'
                 self.assert_hidden(text)
                 for mask in (redact, secret_words.mask_token_shapes):
                     self.assertNotIn('y' * 8, mask(text))   # the body of the next block past the limit of the first one
                     self.assertTrue(mask(text).endswith('\nafter'))
+
+    def test_t5b_a_cut_end_line_and_the_next_header_across_the_limit(self):
+        a, b, _ = self.BODIES
+        first = f'{PEM_BEGIN}\n{a}\n{self.CUT_END}\n'
+        for gap in (10, 5, 1):
+            with self.subTest(gap=gap):
+                filler = 'x' * (secret_words.PRIVATE_KEY_WINDOW - len(first) - gap - 1) + '\n'
+                self.assert_hidden(f'{first}{filler}{PEM_BEGIN}\n{b}\n{PEM_END}\nafter')
 
     def test_t6_no_end_line_and_the_next_block_inside_the_window(self):
         a, b, _ = self.BODIES
@@ -254,6 +262,27 @@ class PrivateKeyBlockBoundaries(unittest.TestCase):
     def test_t9_a_cut_end_line_at_the_end_of_the_text(self):
         a, _, _ = self.BODIES
         self.assert_hidden(f'x\n{PEM_BEGIN}\n{a}\n{self.CUT_END}', f'x\n{MASK}')
+
+    def test_t11_a_certificate_header_inside_a_key_block_does_not_cut_it(self):
+        a, b, _ = self.BODIES
+        cert = '-----BEGIN ' + 'CERTIFICATE-----'
+        self.assert_hidden(f'x\n{PEM_BEGIN}\n{a}\n{cert}\n{b}\n{PEM_END}\ny', f'x\n{MASK}\ny')
+
+    def test_t12_a_bare_begin_inside_a_key_block_does_not_cut_it(self):
+        a, b, _ = self.BODIES
+        self.assert_hidden(f'{PEM_BEGIN}\nComment: -----BEGIN\n{a}\n-----BEGIN foo\n{b}\n{PEM_END}', MASK)
+
+    def test_t13_no_end_line_then_a_broken_header_stays_inside_the_first_block(self):
+        a, b, _ = self.BODIES
+        broken = '-----BEGIN ' + 'RSA PRIVATE ' + 'KEY----'
+        self.assert_hidden(f'{PEM_BEGIN}\n{a}\n{broken}\n{b}\n', MASK)
+
+    def test_t14_key_certificate_key(self):
+        a, _, c = self.BODIES
+        cert = '-----BEGIN ' + 'CERTIFICATE-----\nMIIcert\n-----END ' + 'CERTIFICATE-----'
+        self.assert_hidden(f'{PEM_BEGIN}\n{a}\n{PEM_END}\n{cert}\n{PEM_BEGIN}\n{c}\n{PEM_END}', f'{MASK}\n{cert}\n{MASK}')
+        # a cut END line ends at the dashes of the certificate header, which is no secret and may stay partly in the open
+        self.assert_hidden(f'{PEM_BEGIN}\n{a}\n{self.CUT_END}\n{cert}\n{PEM_BEGIN}\n{c}\n{PEM_END}')
 
     def test_t10_a_header_with_four_dashes_is_no_header(self):
         # a known limit (spec, „Znane ograniczenie”): without a header the body is not masked as a block
