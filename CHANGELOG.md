@@ -28,7 +28,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   environment secrets one after another in the order of the environment; when a shorter secret was a part of a longer one (or overlapped it in
   the text) and came first, the longer one was not found any more and its rest stayed in the open. Every occurrence of every secret is now found
   in the text first and overlapping occurrences become one `[REDACTED]`; occurrences that only touch stay separate masks, so a text without
-  overlaps is masked as before.
+  overlaps is masked as before. Occurrences of one secret that overlap each other (a periodic secret) are found like `str.replace` finds them.
 
 ## [2.11.0] - 2026-12-28
 

@@ -15,8 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from skillsync_workflow import common  # noqa: E402
 from skillsync_workflow.common import redact  # noqa: E402
 
-SHORT = 'Qw7' + 'eR4tY9' + 'u1'                 # 10 characters
-LONG = SHORT + 'Kk3M' + 'n8Rt'                  # 18 characters, SHORT is its prefix
+SHORT = 'Qw7' + 'eR4tY9' + 'u1'                 # 11 characters
+LONG = SHORT + 'Kk3M' + 'n8Rt'                  # 19 characters, SHORT is its prefix
 MIDDLE = 'Ab5C' + 'd6Ef' + SHORT + 'Gh8J'       # SHORT in the middle
 END = 'Zx2' + 'Cv5Bn' + SHORT                   # SHORT at the end
 SHARED = 'Lp0O'                                 # the 4 characters two secrets share in the text
@@ -108,9 +108,14 @@ class OrderOfSecrets(unittest.TestCase):
                 times.append(time.perf_counter() - started)
             return min(times)
 
-        small, large = best(unit * 5000), best(unit * 10000)
+        small, large = best(unit * 5000), best(unit * 20000)   # four times the text: linear is about 4x, quadratic about 16x
         self.assertLess(large, 3.0)
-        self.assertLess(large, 4 * small + 0.05)
+        self.assertLess(large, 8 * small + 0.05)
+
+    def test_an_empty_secret_is_skipped(self):
+        # an empty secret may come from the branch of hidden characters (a secret made only of them); `find('')` would never move on
+        self.assertEqual(common._mask_text('abc ' + SHORT, ['', SHORT]), 'abc [REDACTED]')
+        self.assertEqual(common._mask_text('abc', ['']), 'abc')
 
     def test_text_without_any_secret_is_unchanged(self):
         text = 'nothing to hide here, only words'
