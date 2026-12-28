@@ -6,7 +6,7 @@ source: skillsync_workflow/selection.py (`execute_selector`, `selector_state`, `
 verified: 2026-12-28
 ---
 Reguła: poziomy testów rdzenia nie zastępują się nawzajem. Krok `[T]` daje dowód kroku planu. Bramka przed scaleniem to zestaw
-z `ci_plan.py` (poziomy `selected`, `docs`, `release`, `full`; `selected` jest podzbiorem). Pełny zestaw na wszystkich
+z `ci_plan.py` (poziomy `selected`, `docs`, `release`; `selected` jest podzbiorem; `full` to push, harmonogram i `workflow_dispatch`, nie pull request). Pełny zestaw na wszystkich
 systemach daje bieg wydania. Zawężenie na niższym poziomie jest świadome.
 
 ## Poziomy
@@ -14,15 +14,15 @@ systemach daje bieg wydania. Zawężenie na niższym poziomie jest świadome.
 1. **Krok `[T]`** (`skillsync test-run --selected`, albo `-- <polecenie>`). Dowód zapisuje się w `tests/<krok>/<n>.jsonl`
    i bramka `checkpoint` go przyjmuje. `--selected` bierze jedyną kontrolę testową planu `smart-test --profile quick`
    i zawęża ją selektorem, gdy ten działa (`test_run.py`, `_selected`). Zawężony bieg obejmuje tylko moduły z listy.
-2. **Bramka przed scaleniem** (`ci_plan.py` na diffie od merge-base; kolejność: `full`, `release`, `docs`, `selected`).
+2. **Bramka przed scaleniem** (`ci_plan.py` na diffie od merge-base; kolejność sprawdzania w `decide`: `full` dla zdarzeń bez pull requestu, potem `release`, `docs`, `selected`).
    Poziom `selected`: pull request, którego każda ścieżka leży w `SELECTED_PATHS`; zestaw modułów daje
    `merge_modules.select` (z zabezpieczeniami) i testy nazywające zmieniony plik Markdown, na zredukowanej macierzy.
    Poziom `docs`: tylko pliki `*.md` w katalogu głównym i pod `docs/` (nie `docs/examples/`), jedna komórka Ubuntu 3.11.
    Poziom `release`: gałąź `release/*`, etykieta `ci:full`, zmiana rdzenia generatora/linku, CI, `scripts/merge_modules.py`,
-   `scripts/ci_*.py`, `pyproject.toml`, pusty lub nieznany diff; każda ścieżka spoza `SELECTED_PATHS` (np. `library/`,
+   `scripts/ci_*.py`, `pyproject.toml`, `tests/skip-baseline.json`, `tests/ci-durations.json`, mapa wczytań `tests/runtime-map.json`, pusty lub nieznany diff; każda ścieżka spoza `SELECTED_PATHS` (np. `library/`,
    `layers/`) też wymusza `release`. Poziom `full`: push, harmonogram, `workflow_dispatch`. Zestaw `selected` to dolna granica,
    nie pełny zestaw. Ustalona bramka (spec CORE-2120-TESTSCOPE, decyzje Q3 i Q10): `merge_modules.py` ze świeżą mapą
-   wczytań na Linuksie; przy poziomie `release` albo `full` dodatkowo pełny bieg Linux przed scaleniem.
+   wczytań na Linuksie; przy poziomie `release` albo `full` dodatkowo pełny bieg Linux przed scaleniem (Q10; wywołanie bramki z `--event pull_request` daje najwyżej `release`).
 3. **Wydanie.** Pełny zestaw na wszystkich systemach daje bieg wydania: poziom `release` to każdy moduł na macierzy
    wydania (6 komórek); poziom `full` (po scaleniu i nocą) jest według `ci_plan.py` siatką przed każdym wydaniem.
 
