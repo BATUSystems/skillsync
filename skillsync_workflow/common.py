@@ -784,6 +784,33 @@ def redact(value, _key=False):
     return _redact(value, masking_secrets())
 
 
+# The marks of inline Markdown that a renderer of the status page drops from the shown text, and the shortest form of a secret without them that
+# is searched for: a secret made mostly of marks would otherwise hide every occurrence of a few ordinary characters.
+_MARKDOWN_MARKS = '`*_~'
+_WITHOUT_MARKDOWN_MARKS = str.maketrans('', '', _MARKDOWN_MARKS)
+_SPLIT_SECRET_MIN_LENGTH = 4
+
+
+def redact_markdown_source(text):
+    """`redact` for the Markdown SOURCE of a document that is rendered afterwards. The renderer drops marks (`` ` * _ ~ ``), so a secret from the
+    environment that marks split in the source is in one piece in the shown text (and in the id of a heading), and a shorter secret that stands
+    whole in one element would hide only its own part of a longer one. The environment secrets are therefore looked for also without the marks and
+    the hidden characters (the secrets read the same way), each place found is mapped back to the source, joined with the places found in the
+    source as it is, and replaced there by one `[REDACTED]` (the marks inside it go with it). Then the text is masked like in `redact`."""
+    secrets = masking_secrets()
+    if not any(mark in text for mark in _MARKDOWN_MARKS):   # nothing to split a secret apart but hidden characters, which `_redact` reads
+        return _redact(text, secrets)
+    forms = [form for form in (_without_format_characters(secret).translate(_WITHOUT_MARKDOWN_MARKS) for secret in secrets)
+             if len(form) >= _SPLIT_SECRET_MIN_LENGTH]
+    plain = _without_format_characters(text).translate(_WITHOUT_MARKDOWN_MARKS)
+    if not any(form in plain for form in forms):   # the cheap look: no map of positions for a text that holds none of them
+        return _redact(text, secrets)
+    kept = [position for position, char in enumerate(text) if char not in _MARKDOWN_MARKS and (char.isascii() or not _hidden_char(char))]
+    found = _secret_spans(''.join(text[position] for position in kept), forms)
+    spans = [(kept[start], kept[end - 1] + 1) for start, end in found]
+    return _redact(_masked_spans(text, _joined_spans(spans + _secret_spans(text, secrets))), secrets)
+
+
 def write_all(fd, data):
     """Every byte of `data` to the descriptor: `os.write` may take a part of it (OSError when the rest cannot be written)."""
     view = memoryview(data)
@@ -993,9 +1020,13 @@ def _secret_spans(text, secrets):
         while at >= 0:
             found.append((at, at + len(secret)))
             at = text.find(secret, at + len(secret))
-    found.sort()
+    return _joined_spans(found)
+
+
+def _joined_spans(found):
+    """The sorted `(start, end)` spans of `found`, spans that overlap joined into one; spans that only touch stay separate."""
     spans = []
-    for begin, finish in found:
+    for begin, finish in sorted(found):
         if spans and begin < spans[-1][1]:   # overlaps the open span
             spans[-1] = (spans[-1][0], max(spans[-1][1], finish))
         else:
@@ -1009,8 +1040,11 @@ def _mask_secrets(text, secrets):
     secret after another would let a shorter secret that is a part of a longer one (or that overlaps it in the text) uncover the rest of it.
     Occurrences that only touch stay separate masks, so a text without overlaps reads as before."""
     spans = _secret_spans(text, secrets)
-    if not spans:
-        return text
+    return _masked_spans(text, spans) if spans else text
+
+
+def _masked_spans(text, spans):
+    """`text` with each of the sorted disjoint `spans` as `[REDACTED]`."""
     pieces, done = [], 0
     for start, end in spans:
         pieces += [text[done:start], '[REDACTED]']
