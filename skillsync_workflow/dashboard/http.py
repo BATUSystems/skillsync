@@ -1731,6 +1731,7 @@ class TabRegistry:
         self._history_cache = None   # (key, time, answer) of `history_response`
         self._plans_cache = None   # (key, time, state) of `plans_state`
         self._plans_lock = threading.Lock()   # one build of the list at a time: the polls that arrive meanwhile wait for it and take its answer
+        self._plans_failed_at = None   # time (`time.monotonic`) of the last background build of the list that failed; None after a success
         self._plans_refreshing = threading.Lock()   # held by the thread in the background that builds the list for `/api/status` (one at a time)
         self._plan_sources_cache = None   # (time, sources, problems) of `dashboard.plans` (the manifest of the main checkout is read at most `PLAN_SOURCES_CACHE_S` apart)
         self._logged: dict[str, float] = {}   # `log_limited` table of the registry (a lasting refusal is not logged on every refresh)
@@ -2186,6 +2187,7 @@ def history_response(registry: "TabRegistry") -> dict:
     return dict(answer)
 
 
+PLANS_RETRY_S = 10.0   # after a failed build in the background the next one starts no sooner (a lasting error costs one thread and one log line per this time, not per poll)
 PLANS_CACHE_S = 10.0   # `GET /api/plans` keeps its answer for the same stamp of the plan files this long (a write into a file of a run does not change the stamp)
 PLAN_SOURCES_CACHE_S = 10.0   # the manifest of the main checkout (`dashboard.plans`) is read at most this often
 
@@ -2249,14 +2251,19 @@ def plans_links(registry: "TabRegistry") -> dict | None:
 
 
 def _refresh_plans_in_background(registry: "TabRegistry") -> None:
+    failed = registry._plans_failed_at
+    if failed is not None and time.monotonic() - failed < PLANS_RETRY_S:
+        return
     if not registry._plans_refreshing.acquire(blocking=False):
         return
 
     def work():
         try:
             plans_state(registry)
+            registry._plans_failed_at = None
         except Exception as exc:  # noqa: BLE001 - the list is an aid; nothing here may end the thread with a trace
-            log(f"plans: {exc!r}")
+            registry._plans_failed_at = time.monotonic()
+            log_limited(registry._logged, "plans-refresh", f"plans: {exc!r}")
         finally:
             registry._plans_refreshing.release()
 

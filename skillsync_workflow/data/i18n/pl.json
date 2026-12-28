@@ -956,6 +956,7 @@
   "ui.plans.run.testsNoStep": "bez kroku",
   "ui.plans.run.testsLine": "{step}: zaliczone {passed}, niezaliczone {failed}, w toku {running}, czeka {waiting}",
   "ui.plans.run.checkpoints": "Checkpointy ({n})",
+  "ui.plans.run.checkpointsCut": "Pokazano {shown} najnowszych z {n}.",
   "ui.plans.run.empty": "Przebieg nie ma jeszcze checkpointów.",
   "ui.plans.hiddenPlan.title": "Worktree planu jest ukryte",
   "ui.plans.hiddenPlan.body": "Postęp i zgody nie są ładowane z worktree, którego Kokpit nie pokazuje. Dołącz je poleceniem `skillsync dashboard attach KATALOG`.",

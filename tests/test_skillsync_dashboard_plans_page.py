@@ -267,6 +267,7 @@ LIST_TAIL = r"""
     runs.runItems = arr(root.querySelectorAll('.pl-run-log li')).map(text);
     runs.runTests = arr(root.querySelectorAll('.pl-run-tests li')).map((li) => ({ text: text(li), cls: li.getAttribute('class') }));
     runs.runTags = (() => { const tags = []; walk(root.querySelector('.pl-run'), (n) => { if (n instanceof E && n.localName === 'b') tags.push(n.localName); }); return tags; })();
+    runs.runCut = bind(Object.assign({}, base, { page: false, readOnly: true, external: true, reason: 'run', run: Object.assign({}, withRun, { total: 75 }), doc: null }));
     runs.runEmpty = bind(Object.assign({}, base, { page: false, readOnly: true, external: true, reason: 'run', run: { id: '2026-12-23-run', inProgress: [], checkpoints: [], tests: null }, doc: null }));
     runs.runNone = bind(Object.assign({}, base, { page: false, readOnly: true, external: true, reason: 'run', run: null, doc: null }));
     runs.readOnlyNone = bind(Object.assign({}, base, { page: false, readOnly: true, external: true, state: 'none', reason: 'no-directory', name: '', branch: '', steps: null }));
@@ -508,6 +509,9 @@ class PlanListRenderer(unittest.TestCase):
         self.assertEqual([item["text"] for item in bind["runTests"]],
                          ["K1 pierwszy: zaliczone 4, niezaliczone 0, w toku 0, czeka 0", "bez kroku: zaliczone 1, niezaliczone 2, w toku 0, czeka 3"])
         self.assertEqual([item["cls"] for item in bind["runTests"]], ["", "s-warn"])
+        self.assertIn("Checkpointy (75)", bind["runCut"]["text"], "the real count of the log, not the length of the cut list")
+        self.assertIn("Pokazano 2 najnowszych z 75.", bind["runCut"]["text"])
+        self.assertNotIn("Pokazano", bind["run"]["text"], "a log that is shown whole has no note of a cut")
         self.assertIn("Przebieg nie ma jeszcze checkpointów.", bind["runEmpty"]["text"])
         self.assertNotIn("Testy kroków", bind["runEmpty"]["text"])
         self.assertNotIn("Przebieg 2026", bind["runNone"]["text"], "no run: no section")
@@ -698,6 +702,28 @@ class PlanPageAdapter(unittest.TestCase):
         self.assertIsNone(out["log"]["bindModels"][-1]["run"], "a run that is not an object with an id is nothing")
         out = page(routes={"/api/plans": plans_route(HIDDEN, LINKED), "/api/doc": {"status": 200, "body": {"html": "<p>x</p>", "run": run}}}, search="?p=" + IDS["i9"])
         self.assertIsNone(out["log"]["bindModels"][-1]["run"], "only a plan of another repository has a run on this line")
+
+    def test_the_run_of_a_linked_plan_of_another_repository_is_read_again_quietly_by_the_poll(self):
+        linked_remote = pitem("f6", "Plan of another repository", "linked", "name", TAB_B, readOnly=True)
+        run1 = {"id": "2026-12-23-run", "inProgress": [], "checkpoints": [{"time": "08:00", "text": "start"}], "checkpointsTotal": 1}
+        run2 = {**run1, "checkpoints": [{"time": "08:10", "text": "zrobione: K1"}, {"time": "08:00", "text": "start"}], "checkpointsTotal": 2}
+        doc = lambda run: {"status": 200, "body": {"html": "<p>remote</p>", "run": run}}
+        routes = {"/api/plans": plans_route(linked_remote, LINKED), "/api/plan-doc": doc(run1)}
+        out = page(routes=routes, search="?p=" + IDS["f6"], steps=[{"op": "poll"}])
+        self.assertEqual(len(self.fetches(out, "/api/plan-doc")), 2, "the run grows while the file of the plan does not: the poll reads it again")
+        states = [m["doc"]["state"] for m in out["log"]["bindModels"] if m and m["doc"]]
+        first = page(routes=routes, search="?p=" + IDS["f6"])
+        loading = [m["doc"]["state"] for m in first["log"]["bindModels"] if m and m["doc"]].count("loading")
+        self.assertEqual(states.count("loading"), loading, "the quiet read after the poll shows no `loading` again")
+        out = page(routes=routes, search="?p=" + IDS["f6"], steps=[{"op": "route", "path": "/api/plan-doc", "value": doc(run2)}, {"op": "poll"}])
+        bind = out["log"]["bindModels"][-1]
+        self.assertEqual([c["text"] for c in bind["run"]["checkpoints"]], ["zrobione: K1", "start"], "the new data of the run is on the page")
+        self.assertEqual((bind["run"]["total"], bind["doc"]["state"]), (2, "ready"))
+        self.assertEqual([m["doc"]["state"] for m in out["log"]["bindModels"] if m and m["doc"]].count("loading"), loading)
+        failing = page(routes=routes, search="?p=" + IDS["f6"], steps=[{"op": "route", "path": "/api/plan-doc", "value": {"status": 500, "body": {}}}, {"op": "poll"}])
+        self.assertEqual(failing["log"]["bindModels"][-1]["doc"]["state"], "ready", "a failed quiet read keeps what is shown")
+        plain = page(routes={"/api/plans": plans_route(REMOTE, LINKED)}, search="?p=" + IDS["f6"], steps=[{"op": "poll"}])
+        self.assertEqual(len(self.fetches(plain, "/api/plan-doc")), 1, "a plan without a worktree has no run to follow: the document is read once")
 
     def test_an_address_that_names_a_plan_survives_a_list_that_comes_after_three_seconds(self):
         routes = {"/api/plans": {"hold": "plans"}}

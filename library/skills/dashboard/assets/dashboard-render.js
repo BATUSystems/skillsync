@@ -722,6 +722,7 @@
     "ui.plans.rowAriaMore": "{title}: {status}, {pct}%, {more}",
     "ui.plans.run.aria": "Przebieg planu",
     "ui.plans.run.checkpoints": "Checkpointy ({n})",
+    "ui.plans.run.checkpointsCut": "Pokazano {shown} najnowszych z {n}.",
     "ui.plans.run.empty": "Przebieg nie ma jeszcze checkpointów.",
     "ui.plans.run.inProgress": "W toku: {ids}",
     "ui.plans.run.tests": "Testy kroków",
@@ -5579,7 +5580,9 @@
           return h("li", { class: section.state === "failed" ? "s-warn" : "" }, t("ui.plans.run.testsLine", { step: name, passed: counts.passed || 0, failed: counts.failed || 0, running: counts.running || 0, waiting: counts.waiting || 0 }));
         })));
       }
-      parts.push(h("p", { class: "strong" }, t("ui.plans.run.checkpoints", { n: checkpoints.length })));
+      const total = Number.isInteger(run.total) && run.total >= checkpoints.length ? run.total : checkpoints.length;
+      parts.push(h("p", { class: "strong" }, t("ui.plans.run.checkpoints", { n: total })));
+      if (total > checkpoints.length) parts.push(h("p", { class: "t-hint" }, t("ui.plans.run.checkpointsCut", { shown: checkpoints.length, n: total })));
       parts.push(checkpoints.length ? h("ul", { class: "pl-run-log" }, checkpoints.map((item) => h("li", null, h("code", null, String(item.time || "")), " ", String(item.text || ""))))
         : h("p", { class: "t-hint" }, t("ui.plans.run.empty")));
       return h("section", { class: "pl-run", "aria-label": t("ui.plans.run.aria") }, parts);

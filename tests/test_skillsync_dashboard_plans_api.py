@@ -253,9 +253,9 @@ class Cost(Tree):
         again = time.monotonic()
         api.collect(tabs, [entry(tab.name, tab.id, main=tab.id == 'main') for tab in tabs], [], read['files'])
         warm = time.monotonic() - again
-        self.assertLess(cold, 60, 'a guard, not a measurement: 40 plans x 16 tabs and 185 files of a source')
+        self.assertLess(cold, 30, 'a guard, not a measurement: 40 plans x 16 tabs and 185 files of a source')
         self.assertLess(stamped, 5)
-        self.assertLess(warm, 60)
+        self.assertLess(warm, 30, 'a guard, not a measurement: the second `collect` without the cache of the server')
         print(f'\nK4 cost (synthetic, 16 tabs x 40 plans + 185 source files): stamp {stamped * 1000:.0f} ms, cold {cold * 1000:.0f} ms, warm {warm * 1000:.0f} ms',
               file=sys.stderr)
 
@@ -418,6 +418,34 @@ class Routes(TabsCase):
             self.assertEqual(code, 200)
             self.assertIn('worktree', next(item for item in status['plans'] if item['path'] == NEWPLAN), 'the old links are shown')
             self.assertEqual(state.call_count, 0)
+
+    def test_a_lasting_error_of_the_background_build_is_retried_no_sooner_than_every_ten_seconds_and_logged_once(self):
+        def settle():
+            for _ in range(200):
+                if self.reg._plans_refreshing.acquire(blocking=False):
+                    self.reg._plans_refreshing.release()
+                    return
+                time.sleep(0.01)
+            self.fail('the refresh in the background did not end')
+
+        self.reg._plans_cache = None
+        with mock.patch.object(srv, 'plans_state', side_effect=RuntimeError('broken')) as state, mock.patch.object(srv, 'log') as logged:
+            for _ in range(5):   # five polls of the status
+                srv.plans_links(self.reg)
+                settle()
+            self.assertEqual(state.call_count, 1, 'the polls after the error start no thread')
+            self.assertEqual(logged.call_count, 1, 'one line of the log')
+            self.reg._plans_failed_at -= srv.PLANS_RETRY_S + 1   # ten seconds later
+            srv.plans_links(self.reg)
+            settle()
+            self.assertEqual(state.call_count, 2, 'the next try after the pause')
+            self.assertEqual(logged.call_count, 1, 'the same error is not logged again within a minute')
+        with mock.patch.object(srv, 'plans_state', return_value={'links': {}}) as state:
+            self.reg._plans_failed_at -= srv.PLANS_RETRY_S + 1
+            srv.plans_links(self.reg)
+            settle()
+            self.assertEqual(state.call_count, 1)
+            self.assertIsNone(self.reg._plans_failed_at, 'a success ends the pause')
 
     def test_a_plan_linked_to_a_worktree_without_its_copy_names_the_tabs_that_hold_it(self):
         self.write_plan(self.root_a, self.link_text(self.root_b.name))   # the plan lies in A only, the name of the directory is B's (and A's: both are named alike)
@@ -723,6 +751,19 @@ class SourceRoutes(TabsCase):
         self.assertEqual(code, 200)
         self.assertNotIn('run', doc)
         self.assertNotIn('SEKRET-POZA', json.dumps(doc))
+
+    def test_a_linked_plan_with_a_run_id_outside_the_pattern_has_no_run_though_the_directory_exists(self):
+        """The link is given (a linked, visible worktree), the run id is not of the pattern: the directory exists in the worktree and is still never read."""
+        from skillsync_workflow.dashboard import plan_run
+        outside = Path(self.root_b) / '.skillsync' / 'outside'
+        outside.mkdir(parents=True, exist_ok=True)
+        (outside / 'checkpoints.md').write_text('- 08:10 SEKRET-POZA\n', encoding='utf-8')
+        linked = {'state': 'linked', 'id': self.id_b}
+        for run_id in ('../outside', '../../outside', '..', 'a/b', '.hidden', 'x' * 300):
+            with self.subTest(run_id=run_id[:20]):
+                text = plan_text('Plan: Run', header=f'Przebieg: {run_id}\n')
+                self.assertIsNone(plan_run.run_view(Path(self.root_b), run_id, text), 'the check of the run id is the one of `run_view`')
+                self.assertIsNone(srv.plan_run_of(self.reg, linked, text, 'docs/plans/x.md'), 'the answer of the route for a linked plan')
 
     def test_a_run_directory_that_is_a_link_in_the_worktree_gives_no_run(self):
         self.run_plan('2026-12-23-link.md', '2026-12-23-link')

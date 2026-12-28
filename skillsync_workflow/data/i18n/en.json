@@ -928,6 +928,7 @@
   "ui.plans.run.testsNoStep": "no step",
   "ui.plans.run.testsLine": "{step}: passed {passed}, failed {failed}, running {running}, waiting {waiting}",
   "ui.plans.run.checkpoints": "Checkpoints ({n})",
+  "ui.plans.run.checkpointsCut": "The newest {shown} of {n} shown.",
   "ui.plans.run.empty": "The run has no checkpoints yet.",
   "ui.plans.hiddenPlan.title": "The worktree of the plan is hidden",
   "ui.plans.hiddenPlan.body": "Progress and consents are not loaded from a worktree that the dashboard does not show. Attach it with `skillsync dashboard attach DIRECTORY`.",

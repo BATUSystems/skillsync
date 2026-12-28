@@ -699,7 +699,7 @@
     if (st.bind && !planOf(st.bind)) { st.bind = null; st.pdoc = null; showPanels(); }
     if (st.p && !planOf(st.p)) st.p = null;
     const item = st.bind ? planOf(st.bind) : null;
-    if (item) loadPlanDoc(item);
+    if (item) loadPlanDoc(item, { live: true });
   }
   // The run of a plan of another repository (`/api/plan-doc` → `run`): only the fields the page shows, cut to their sizes.
   function cleanRun(run) {
@@ -710,15 +710,20 @@
       return { step: typeof x.step === "string" ? text(x.step, 40) : "", title: typeof x.title === "string" ? text(x.title, 200) : "", state: typeof x.state === "string" ? text(x.state, 20) : "",
         counts: { passed: n(c.passed), failed: n(c.failed), running: n(c.running), waiting: n(c.waiting) } };
     }) } : null;
-    return { id: text(run.id, 120), inProgress: ids(run.inProgress), tests,
+    const total = Number.isInteger(run.checkpointsTotal) && run.checkpointsTotal >= 0 ? run.checkpointsTotal : 0;
+    return { id: text(run.id, 120), inProgress: ids(run.inProgress), tests, total,
       checkpoints: Array.isArray(run.checkpoints) ? run.checkpoints.slice(0, 40).filter((x) => x && typeof x === "object").map((x) => ({ time: text(x.time, 8), text: text(x.text, 600) })) : [] };
   }
-  async function loadPlanDoc(item) {
+  // `live`: the list was read again. The file of a plan of another repository is the same, but its run (checkpoints, tests of the worktree) grows, so for such a plan that is
+  // linked to a visible worktree the document is read again quietly (no `loading` state; a failure keeps what is shown; the page is drawn again only when the answer differs).
+  async function loadPlanDoc(item, { live = false } = {}) {
     const key = item.id + "|" + (item.sha || "") + "|" + (item.mtime || "");
-    if (st.pdoc && st.pdoc.key === key && st.pdoc.state !== "error") return;
+    const same = st.pdoc && st.pdoc.key === key && st.pdoc.state !== "error";
+    const quiet = same && live && item.readOnly && item.worktree && item.worktree.state === "linked" && st.pdoc.state === "ready" && !st.pdoc.refreshing;
+    if (same && !quiet) return;
     const mine = ++st.pdocSeq;
-    st.pdoc = { key, id: item.id, state: "loading", html: "" };
-    renderBind();
+    if (quiet) st.pdoc.refreshing = true;
+    else { st.pdoc = { key, id: item.id, state: "loading", html: "" }; renderBind(); }
     try {
       const url = item.readOnly ? "/api/plan-doc?p=" + item.id : item.tab ? "/api/doc?path=" + encodeURIComponent(item.path) + "&tab=" + item.tab : null;
       if (!url) throw new Error("no document");
@@ -726,9 +731,12 @@
       const body = (await r.json().catch(() => ({}))) || {};
       if (mine !== st.pdocSeq) return;
       if (!r.ok) throw new Error("HTTP " + r.status);
-      st.pdoc = { key, id: item.id, state: "ready", html: typeof body.html === "string" ? body.html : "", run: item.readOnly ? cleanRun(body.run) : null };
+      const next = { key, id: item.id, state: "ready", html: typeof body.html === "string" ? body.html : "", run: item.readOnly ? cleanRun(body.run) : null };
+      if (quiet && st.pdoc && JSON.stringify([st.pdoc.html, st.pdoc.run]) === JSON.stringify([next.html, next.run])) { st.pdoc.refreshing = false; return; }
+      st.pdoc = next;
     } catch {
       if (mine !== st.pdocSeq) return;
+      if (quiet && st.pdoc) { st.pdoc.refreshing = false; return; }
       st.pdoc = { key, id: item.id, state: "error", html: "" };
     }
     renderBind();
