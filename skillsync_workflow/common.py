@@ -911,8 +911,7 @@ def _mask_text(text, secrets):
     No word may hold the letter `i`: the dotless and the dotted I match it, and `casefold` keeps the first and adds a combining dot to the second. The sieves read the
     text that the patterns read (after the secrets and the format characters are gone), whole, never line by line (a match may span lines).
     The folded text is taken once: a replacement only puts `[REDACTED]` in place of a part, which makes no new word of a sieve."""
-    for secret in secrets:
-        text = text.replace(secret, '[REDACTED]')
+    text = _mask_secrets(text, secrets)
     if '://' in text and '@' in text:
         text = _URL_CREDENTIALS.sub(r'\1[REDACTED]@', text)
     text = mask_token_shapes(text)
@@ -926,6 +925,33 @@ def _mask_text(text, secrets):
     if delimited and ('passw' in folded or 'token' in folded or 'secret' in folded or 'key' in folded):
         text = _SECRET_KEY_VALUE.sub(_mask_value, text)
     return _mask_short_pairs(text)
+
+
+def _mask_secrets(text, secrets):
+    """`text` with every occurrence of every secret as `[REDACTED]`, whatever the order of `secrets`. The occurrences are all found in the
+    text as given (each secret without overlapping itself, like `str.replace`), and occurrences that overlap become one mask: replacing one
+    secret after another would let a shorter secret that is a part of a longer one (or that overlaps it in the text) uncover the rest of it.
+    Occurrences that only touch stay separate masks, so a text without overlaps reads as before."""
+    spans = []
+    for secret in secrets:
+        if not secret:
+            continue
+        at = text.find(secret)
+        while at >= 0:
+            spans.append((at, at + len(secret)))
+            at = text.find(secret, at + len(secret))
+    if not spans:
+        return text
+    spans.sort()
+    pieces, done, start, end = [], 0, spans[0][0], spans[0][1]
+    for begin, finish in spans[1:]:
+        if begin < end:   # overlaps the open mask
+            end = max(end, finish)
+            continue
+        pieces += [text[done:start], '[REDACTED]']
+        done, start, end = end, begin, finish
+    pieces += [text[done:start], '[REDACTED]', text[end:]]
+    return ''.join(pieces)
 
 
 def _mask_short_pairs(text):
