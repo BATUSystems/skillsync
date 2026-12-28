@@ -193,8 +193,9 @@ class PrivateKeyBlock(unittest.TestCase):
 
 
 class PrivateKeyBlockBoundaries(unittest.TestCase):
-    """CORE-2111-PEM: a block that is cut off (an END line without its dashes, no END line at all) ends at the latest where the next header starts,
-    so the next block is masked from its own header and none of its body is left in the open (T1-T10 of the spec)."""
+    """CORE-2111-PEM: a block that is cut off (an END line without its dashes, no END line at all) ends at the latest where the header of the next
+    private key block starts, so that block is masked from its own header and none of its body is left in the open; any other BEGIN line cuts
+    nothing (T1-T14 of the spec)."""
     BODIES = ('MIIE' + 'owIBAAKCAQEA' + 'q' * 40, 'MIIC' + 'eAIBADANBgkq' + 'z' * 40, 'MIIB' + 'VQIBADANBgkq' + 'w' * 40)
     EC_BEGIN = '-----BEGIN ' + 'EC PRIVATE ' + 'KEY-----'
     EC_END = '-----END ' + 'EC PRIVATE ' + 'KEY-----'
@@ -283,6 +284,22 @@ class PrivateKeyBlockBoundaries(unittest.TestCase):
         self.assert_hidden(f'{PEM_BEGIN}\n{a}\n{PEM_END}\n{cert}\n{PEM_BEGIN}\n{c}\n{PEM_END}', f'{MASK}\n{cert}\n{MASK}')
         # a cut END line ends at the dashes of the certificate header, which is no secret and may stay partly in the open
         self.assert_hidden(f'{PEM_BEGIN}\n{a}\n{self.CUT_END}\n{cert}\n{PEM_BEGIN}\n{c}\n{PEM_END}')
+
+    def test_t15_the_searches_stay_linear_with_many_headers_without_an_end(self):
+        # every block ends at the next private key header, so the `find` calls cover parts that do not overlap (without the cut each header
+        # would search its whole 64 KiB window: headers x window instead of the length of the text)
+        class Counted(str):
+            scanned = 0
+
+            def find(self, sub, start=0, end=None):
+                stop = len(self) if end is None else min(end, len(self))
+                Counted.scanned += max(0, stop - start)
+                return str.find(self, sub, start, end)
+
+        text = Counted(''.join(f'{PEM_BEGIN}\n{self.BODIES[0]}\n' for _ in range(2000)))
+        out = secret_words.mask_private_key_blocks(text)
+        self.assertEqual(out, MASK * 2000)
+        self.assertLess(Counted.scanned, 3 * len(text))
 
     def test_t10_a_header_with_four_dashes_is_no_header(self):
         # a known limit (spec, „Znane ograniczenie”): without a header the body is not masked as a block
