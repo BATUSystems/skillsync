@@ -3,21 +3,39 @@ copy from before the speed-up (`perfpy_reference`), plus the contract of `common
 
 `SieveMutantsAreSeen` builds keyword sieves over the frozen substitutions: the right one is equal on the corpus, every wrong one differs.
 
-Keys, values and addresses are composed at run time: no literal that looks like a secret stands in this file.
+The second part (CORE-2120-RMASK, K1 / K2 / K9 f): `common.redact` and `common.redact_markdown_source` give, byte for byte, the text of the
+self-contained frozen copy `redact_reference` (`perfpy_reference` above takes helpers of the product, so it would change with them).
+
+- `FrozenImportsTest` (K9 f): the frozen copy takes nothing of the product but the allowed constants.
+- `FrozenHandWrittenTest`: the hand written cases of the first part, also against the frozen copy.
+- `FrozenGateRegressionsTest` (K2): the counterexamples of the `pre-implement` gates, by name.
+- `FrozenCorpusToolTest`: K1 itself on small corpora (refused directories, a document that holds a test value, UTF-16, binary files).
+- `FrozenCorpusTest` (K1): the text files of a corpus, as they are and with a secret of every stage injected.
+- `FrozenRandomTest` (K2, without the sieve): random cases, many lines (Q11 (2)), long texts, HTML fields, markdown sources.
+
+`SKILLSYNC_K1_CORPUS`: directories (separated by `os.pathsep`) instead of `docs/`; each must exist and give at least one string.
+`SKILLSYNC_K1_SEED` / `SKILLSYNC_K2_SEED`: other seeds; the seed is in every result line and failure.
+
+Keys, values, tokens and addresses are composed at run time: no literal that looks like a secret stands in this file.
 """
+import ast
 import contextvars
 import os
 import random
 import sys
+import tempfile
 import threading
+import time
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import perfpy_reference as reference  # noqa: E402
-from skillsync_workflow import common  # noqa: E402
+import redact_reference as frozen  # noqa: E402
+from skillsync_workflow import common, secret_words  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 AT = '@'
@@ -426,6 +444,730 @@ class SecretsScopeTest(unittest.TestCase):
         with common.secrets_scope():
             for text in (f'{TOKEN}={VALUE}', f'{BEARER} {VALUE}', url(), f'pass{ZWSP}word={VALUE}'):
                 self.assertNotIn(VALUE, common.redact(text))
+
+
+# =========================================================================== CORE-2120-RMASK: the frozen copy of `redact`
+
+PRODUCT_ROOT = Path(common.__file__).resolve().parents[1]
+K1_CORPUS_VARIABLE = 'SKILLSYNC_K1_CORPUS'
+K1_SEED = int(os.environ.get('SKILLSYNC_K1_SEED', '21201'))
+K2_SEED = int(os.environ.get('SKILLSYNC_K2_SEED', '21202'))
+MASK = '[REDACTED]'
+
+# --------------------------------------------------------------------------- secrets, composed at run time
+
+F0_VALUE = 'Qv7' + 'nRt2' + 'Kp9x' + 'Lm4s'
+F0_ENV_PLAIN = 'env' + F0_VALUE[::-1]
+F0_ENV_LONGER = F0_ENV_PLAIN + 'Tail' + '55'                  # holds the plain one
+F0_ENV_OVERLAP = F0_ENV_PLAIN[-8:] + 'Over' + 'lap77'         # overlaps the plain one
+F0_ENV_LINES = 'first-' + F0_VALUE + '\nsecond-' + F0_VALUE   # the CRLF variant comes with it
+F0_ENV_HIDDEN = 'zw' + F0_VALUE[:8] + '\u200b' + F0_VALUE[8:]
+F0_ENV_MARKS = 'mk_' + F0_VALUE[:6] + '*' + F0_VALUE[6:] + '<x>'   # a secret that holds marks of its own
+F0_ENV_SHORT_FORM = 'q*_~`<>_*z'                               # its search form is too short to be looked for
+F0_ENVIRONMENT = {
+    'F0_MARKS_' + 'TOKEN': F0_ENV_MARKS, 'F0_FORM_' + 'TOKEN': F0_ENV_SHORT_FORM,
+    'F0_' + 'TOKEN': F0_ENV_PLAIN, 'F0_LONG_' + 'TOKEN': F0_ENV_LONGER, 'F0_OVER_' + 'SECRET': F0_ENV_OVERLAP,
+    'F0_LINES_' + 'SECRET': F0_ENV_LINES, 'F0_HIDDEN_' + 'PASSWORD': F0_ENV_HIDDEN, 'F0_PLAIN': 'not-secret-' + F0_VALUE,
+}
+# secrets that are a mask or a part of one: a second pass of the replacement of the secrets would change the text
+F0_MASK_ENVIRONMENT = {'F0_A_' + 'TOKEN': 'REDACTED', 'F0_B_' + 'TOKEN': 'EDACTED]', 'F0_C_' + 'TOKEN': F0_ENV_PLAIN}
+
+_ALNUM = 'Ab3Cd5Ef7Gh9Jk2Mn4Pq6Rs8Tu1Vw0Xy'
+_UPPER = 'Q7W3E9R5T1Y8U2I6'
+# one entry per literal of the token shapes: written here, not read from the product (a test compares the keys with the frozen list)
+F0_TOKENS = {
+    **{'gh' + letter + '_': 'gh' + letter + '_' + _ALNUM[:20] for letter in 'pousr'},
+    'github' + '_pat_': 'github' + '_pat_' + _ALNUM[:22],
+    'gl' + 'pat-': 'gl' + 'pat-' + _ALNUM[:20],
+    **{'xo' + 'x' + letter + '-': 'xo' + 'x' + letter + '-' + _ALNUM[:14] for letter in 'abprs'},
+    **{'sk' + '-' + kind + '-': 'sk' + '-' + kind + '-' + _ALNUM[:16] for kind in ('ant', 'proj', 'svcacct')},
+    'sk' + '-': 'sk' + '-' + _ALNUM[:24],
+    'k_' + 'live_': 's' + 'k_' + 'live_' + _ALNUM[:12],
+    'k_' + 'test_': 'r' + 'k_' + 'test_' + _ALNUM[:12],
+    'AK' + 'IA': 'AK' + 'IA' + _UPPER,
+    'AS' + 'IA': 'AS' + 'IA' + _UPPER,
+    'AI' + 'za': 'AI' + 'za' + _ALNUM + 'abc',
+    'np' + 'm_': 'np' + 'm_' + _ALNUM + 'abcd',
+    'ey' + 'J': 'ey' + 'J' + _ALNUM[:10] + '.' + _ALNUM[10:22] + '.' + _ALNUM[2:10],
+    'hooks.' + 'slack.com/services/': 'hooks.' + 'slack.com/services/' + 'T0AB12/B0CD34/' + _ALNUM[:12],
+}
+F0_TOKEN_NAMES = sorted(F0_TOKENS)
+F0_KEYS = ['pass' + 'word', 'pass' + 'wd', 'to' + 'ken', 'sec' + 'ret', 'api' + '_key', 'api' + '-key', 'api' + 'key', 'secret' + '_key',
+           'secret' + 'key', 'access' + '-key', 'private' + '_key', 'client_' + 'sec' + 'ret']
+F0_SHORT = ['pat', 'pwd', 'PAT', 'DB_PWD', 'githubPat', 'GITHUB_PAT_RO', 'azure-pat', 'ADOPat']
+F0_AUTH = 'Author' + 'ization'
+F0_BEARER = 'Bea' + 'rer'
+F0_BEGIN = '-----BEGIN ' + 'RSA PRIVATE ' + 'KEY-----'
+F0_END = '-----END ' + 'RSA PRIVATE ' + 'KEY-----'
+MARKS = ['`', '*', '_', '~', '<', '>']
+GAPS = MARKS + ['**', '__', '~~', ' ', '\n', '\r\n', '\n> ', '\n>> ', '\t', '\xa0', '\u2028', '\u200b', '\u00ad', '\u034f', '\ufe0f']
+CSI_STARTS = ['\x1b', '\\x1b', '\\x1B', '\\u001b', '\\u001B', '\\033', '\\e']
+HIDDEN = ['\u200b', '\u00ad', '\ufeff', '\u202e', '\u034f', '\u115f', '\ufe0f', '\U000e0101', '\U000e0041', '\u2065']
+BREAKS = ['\n', '\n', '\n', '\r\n', '\r\n', '\r', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\x85', '\u2028', '\u2029']
+
+
+def f0_url(rng):
+    return rng.choice(['http', 'https', 'HTTPS']) + '://bob:' + F0_VALUE + '@' + 'host.example.test/p'
+
+
+def f0_quote(rng):
+    return rng.choice(['', '"', "'"])
+
+
+def stage_forms(rng, token_name):
+    """`[(stage, text, hidden_part)]`: one secret of every stage of the masking, with the part that must not be shown."""
+    quote = f0_quote(rng)
+    end = rng.choice(['\n', '\r\n', '\x0c'])
+    value = F0_VALUE
+    return [
+        ('environment', 'see ' + rng.choice([F0_ENV_PLAIN, F0_ENV_LONGER, F0_ENV_PLAIN + F0_ENV_OVERLAP[8:]]) + ' here', F0_ENV_PLAIN),
+        ('environment lines', F0_ENV_LINES.replace('\n', rng.choice(['\n', '\r\n'])), 'second-' + F0_VALUE),
+        ('url', 'at ' + f0_url(rng), value),
+        ('token', 'x ' + F0_TOKENS[token_name] + ' y', F0_TOKENS[token_name]),
+        ('private key', F0_BEGIN + end + value + end + value[::-1] + end + F0_END, value[::-1]),
+        ('authorization', F0_AUTH + ':' + end + rng.choice(['', 'Basic ', 'Digest ', F0_BEARER + ' ']) + value, value),
+        ('bearer', F0_BEARER + rng.choice([' ', '\n', '\r\n', '\x0c']) + value, value),
+        ('key value', rng.choice(F0_KEYS) + quote + end + rng.choice(['=', ':']) + rng.choice([' ', end]) + quote + value + quote, value),
+        ('short pair', rng.choice(['pat=', 'DB_PWD=', 'githubPat: ', 'GITHUB_PAT_RO:']) + quote + value + quote, value),
+    ]
+
+
+def shown_form(text):
+    """What is left of `text` without marks, white space and hidden characters: written here, to see that a split secret is gone."""
+    for mark in MARKS + HIDDEN:
+        text = text.replace(mark, '')
+    return ''.join(text.split())
+
+
+def split_at(rng, secret, gap, parts=1):
+    for at in sorted(rng.sample(range(1, len(secret)), parts), reverse=True):
+        secret = secret[:at] + gap + secret[at:]
+    return secret
+
+
+def split_forms(rng):
+    """`[(gap, text)]`: the environment secret split once by every mark, a hidden character, a line end and the prefix of a quoted line."""
+    return [(gap, 'see ' + split_at(rng, F0_ENV_PLAIN, gap) + ' here') for gap in MARKS + ['\u200b', '\u034f', '\n', '\n> ']]
+
+
+def clean_environment(values=F0_ENVIRONMENT):
+    """A clean environment with the given secrets and a machine config that does not exist (the real one is not read)."""
+    absent = os.path.join(tempfile.gettempdir(), 'skillsync-f0-absent-config', 'config.yaml')
+    return mock.patch.dict(os.environ, {**values, 'SKILLSYNC_CONFIG': absent}, clear=True)
+
+
+def first_difference(left, right):
+    return next((at for at, pair in enumerate(zip(left, right)) if pair[0] != pair[1]), min(len(left), len(right)))
+
+
+def shrink(text, differs):
+    """A shorter text for which `differs` still holds (delta debugging over pieces of the text)."""
+    size = max(len(text) // 2, 1)
+    while True:
+        at, removed = 0, False
+        while at < len(text):
+            shorter = text[:at] + text[at + size:]
+            if differs(shorter):
+                text, removed = shorter, True
+            else:
+                at += size
+        if size == 1 and not removed:
+            return text
+        if not removed:
+            size = max(size // 2, 1)
+
+
+# --------------------------------------------------------------------------- the imports of the frozen copy
+
+
+class FrozenImportsTest(unittest.TestCase):
+    """K9 (f): a reference that takes a helper of the product would change with the product."""
+
+    STANDARD = frozenset({'html', 're', 'unicodedata'})
+    ALLOWED = frozenset({'SECRET_MIN_LENGTH'})   # the test holds its own list: widening the list of the module is not enough
+
+    def test_the_reference_imports_only_the_allowed_names(self):
+        self.assertLessEqual(frozen.ALLOWED_PRODUCT_IMPORTS, self.ALLOWED)
+        tree = ast.parse(Path(frozen.__file__).read_text(encoding='utf-8'))
+        refused = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                refused += [f'line {node.lineno}: import {alias.name}' for alias in node.names if alias.name not in self.STANDARD]
+            elif isinstance(node, ast.ImportFrom):
+                module = node.module or ''
+                product = not node.level and module.split('.')[0] == 'skillsync_workflow'
+                refused += [f'line {node.lineno}: from {"." * node.level}{module} import {alias.name}' for alias in node.names
+                            if not (product and alias.name in self.ALLOWED)]
+            elif isinstance(node, ast.Name) and node.id in ('__import__', 'importlib', 'eval', 'exec', 'globals'):
+                refused.append(f'line {node.lineno}: {node.id}')
+        self.assertEqual(refused, [], 'the frozen reference takes more than the allowed constants')
+
+
+# --------------------------------------------------------------------------- K1: the corpus
+
+
+def corpus_files(directory, skipped):
+    """`(path, text)` of every file under `directory` that reads as text: no NUL byte, or UTF-16 with a byte order mark (decoded as the
+    product decodes it). Every other file is counted in `skipped` by the reason."""
+    for folder, folders, names in os.walk(directory):
+        folders[:] = sorted(name for name in folders if name not in ('.git', '__pycache__', 'node_modules'))
+        for name in sorted(names):
+            path = Path(folder, name)
+            try:
+                data = path.read_bytes()
+            except OSError:
+                skipped['unreadable'] += 1
+                continue
+            if not data:
+                skipped['empty'] += 1
+            elif b'\x00' in data and data[:2] not in (b'\xff\xfe', b'\xfe\xff'):
+                skipped['binary'] += 1
+            else:
+                yield path, common.decode_text(data)
+
+
+class FrozenCorpusTest(unittest.TestCase):
+    """K1. A failure names the file and the place, never the text (a corpus outside the repository may hold real data)."""
+
+    def assert_same(self, secrets, text, where):
+        expected = frozen.redact(text, secrets)
+        actual = common.redact(text)
+        if actual != expected:
+            self.fail(f'redact differs from the frozen copy: {where}, seed {K1_SEED}, first difference at character '
+                      f'{first_difference(actual, expected)} of the result (lengths {len(actual)} and {len(expected)})')
+        return expected
+
+    def assert_same_source(self, secrets, text, where):
+        expected = frozen.redact_markdown_source(text, secrets)
+        actual = common.redact_markdown_source(text)
+        if actual != expected:
+            self.fail(f'redact_markdown_source differs from the frozen copy: {where}, seed {K1_SEED}, first difference at character '
+                      f'{first_difference(actual, expected)} of the result (lengths {len(actual)} and {len(expected)})')
+        return expected
+
+    def test_a_secret_split_by_every_mark_is_masked_and_the_same(self):
+        rng = random.Random(K1_SEED)
+        with clean_environment():
+            secrets = common._environment_secrets()
+            for gap, text in split_forms(rng):
+                with self.subTest(gap=ascii(gap)):
+                    for shown in (text, '# title\n\n' + text + '\n'):
+                        self.assertNotIn(F0_ENV_PLAIN, shown_form(self.assert_same_source(secrets, shown, f'split by {gap!a}')))
+
+    def test_every_token_literal_of_the_reference_has_a_form(self):
+        literals = {literal for names, _pattern in frozen.TOKEN_SHAPES for literal in names}
+        self.assertEqual(literals, set(F0_TOKENS))
+
+    def test_every_stage_form_alone_is_masked_and_the_same(self):
+        rng = random.Random(K1_SEED)
+        with clean_environment():
+            secrets = common._environment_secrets()
+            for name in F0_TOKEN_NAMES:
+                for stage, text, hidden in stage_forms(rng, name):
+                    with self.subTest(stage=stage, token=name if stage == 'token' else ''):
+                        for shown in (text, text + '\n', 'zażółć\n' + text):
+                            self.assertNotIn(hidden, self.assert_same(secrets, shown, f'{stage}/{name}'))
+                            self.assertNotIn(hidden, self.assert_same_source(secrets, shown, f'{stage}/{name}'))
+
+    def test_the_files_of_the_corpus_as_they_are_and_with_secrets(self):
+        listed = os.environ.get(K1_CORPUS_VARIABLE)   # read before the environment is cleared
+        if listed is None:
+            directories = [PRODUCT_ROOT / 'docs']
+        else:
+            directories = [Path(part) for part in listed.split(os.pathsep) if part]
+            self.assertTrue(directories, f'{K1_CORPUS_VARIABLE} is set and names no directory')
+        absent = [str(directory) for directory in directories if not directory.is_dir()]
+        self.assertEqual(absent, [], f'{K1_CORPUS_VARIABLE}: no such directory')
+        rng = random.Random(K1_SEED)
+        counts, skipped, started, injected = {}, {}, time.perf_counter(), 0
+        with clean_environment():
+            secrets = common._environment_secrets()
+            self.assertEqual(len(secrets), 8)   # seven values and the CRLF variant of the one with two lines
+            for directory in directories:
+                count, left_out = 0, Counter()
+                for path, text in corpus_files(directory, left_out):
+                    count += 1
+                    # the document as it is: what of the composed values it shows by itself is not a leak of the injection
+                    base = self.assert_same(secrets, text, str(path))
+                    base_source = shown_form(self.assert_same_source(secrets, text, str(path)))
+                    lines = text.splitlines(keepends=True)
+                    forms = stage_forms(rng, F0_TOKEN_NAMES[injected % len(F0_TOKEN_NAMES)])
+                    injected += 1
+                    for _stage, form, _hidden in forms:
+                        at = rng.choice([0, len(lines), rng.randrange(len(lines) + 1)])
+                        lines.insert(at, '\n' + form + '\n')
+                    shown = self.assert_same(secrets, ''.join(lines), f'{path} with injected secrets')
+                    # not vacuous: what was put in is gone (counted against the same document without the injection, which may hold the value)
+                    leaked = [stage for stage, _form, hidden in forms if shown.count(hidden) > base.count(hidden)]
+                    self.assertEqual(leaked, [], f'{path}, seed {K1_SEED}: an injected secret is shown by the reference')
+                    # one split secret alone in the document: a whole secret or another split would open the way for it (the cheap look)
+                    gaps = split_forms(rng)
+                    gap, form = gaps[injected % len(gaps)]
+                    alone = self.assert_same_source(secrets, text + '\n\n' + form + '\n', f'{path} with one secret split by {gap!a}')
+                    self.assertFalse(shown_form(alone).count(F0_ENV_PLAIN) > base_source.count(F0_ENV_PLAIN),
+                                     f'{path}, seed {K1_SEED}: a split secret is shown')
+                    for _gap, form in gaps:
+                        lines.insert(rng.choice([0, len(lines), rng.randrange(len(lines) + 1)]), '\n\n' + form + '\n\n')
+                    source = self.assert_same_source(secrets, ''.join(lines), f'{path} with injected and split secrets')
+                    self.assertFalse(shown_form(source).count(F0_ENV_PLAIN) > base_source.count(F0_ENV_PLAIN),
+                                     f'{path}, seed {K1_SEED}: a split secret is shown')
+                counts[str(directory)], skipped[str(directory)] = count, dict(left_out)
+        type(self).last_run = (counts, skipped)
+        print(f'\nK1: seed {K1_SEED}, reference {frozen.SOURCE_SHA[:8]}, strings (files, each also with secrets) per directory {counts}, '
+              f'skipped files {skipped}, {time.perf_counter() - started:.1f} s', file=sys.stderr)
+        self.assertEqual([name for name, count in counts.items() if not count], [], f'a directory of the corpus gave no string; counts {counts}')
+
+
+class FrozenCorpusToolTest(unittest.TestCase):
+    """K1 itself, run on corpora made here (`SKILLSYNC_K1_CORPUS`)."""
+
+    NAME = 'test_the_files_of_the_corpus_as_they_are_and_with_secrets'
+
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.root = Path(holder.name)
+
+    def run_k1(self, listed):
+        result = unittest.TestResult()
+        with mock.patch.dict(os.environ, {K1_CORPUS_VARIABLE: listed}):
+            FrozenCorpusTest(self.NAME).run(result)
+        self.assertEqual(result.testsRun, 1)
+        self.assertEqual(result.errors, [])
+        return [message for _test, message in result.failures]
+
+    def test_a_document_that_holds_the_test_values_is_no_leak(self):
+        held = [F0_VALUE, F0_VALUE[::-1], 'second-' + F0_VALUE, F0_ENV_PLAIN, F0_TOKENS['AK' + 'IA']]
+        (self.root / 'holds.md').write_text('# a log of an earlier run\n\n' + '\n\n'.join('saw ' + value + ' here' for value in held) + '\n',
+                                            encoding='utf-8')
+        with clean_environment():   # the case is not vacuous: the document shows the value by itself
+            self.assertIn(F0_VALUE, frozen.redact((self.root / 'holds.md').read_text(encoding='utf-8'), common._environment_secrets()))
+        self.assertEqual(self.run_k1(str(self.root)), [])
+
+    def test_utf16_is_read_and_binary_and_empty_files_are_counted(self):
+        (self.root / 'wide.txt').write_bytes(('to' + 'ken=' + F0_VALUE + '\n').encode('utf-16'))
+        (self.root / 'blob.bin').write_bytes(b'a\x00b')
+        (self.root / 'none.txt').write_bytes(b'')
+        self.assertEqual(self.run_k1(str(self.root)), [])
+        counts, skipped = FrozenCorpusTest.last_run
+        self.assertEqual((counts[str(self.root)], skipped[str(self.root)]), (1, {'binary': 1, 'empty': 1}))
+
+    def test_a_masking_that_shows_everything_is_red(self):
+        """The control of the two "is shown" assertions of K1: product and frozen copy agree (both give the input back), so only they can fail.
+        The message names the file, never its text."""
+        marker = 'a line of the document that no message may repeat'
+        (self.root / 'plain.md').write_text(marker + '\n', encoding='utf-8')
+        plain = mock.patch.multiple(common, redact=lambda value: value)
+        source = mock.patch.multiple(common, redact_markdown_source=lambda value: value)
+        frozen_plain = mock.patch.multiple(frozen, redact=lambda value, secrets: value)
+        frozen_source = mock.patch.multiple(frozen, redact_markdown_source=lambda value, secrets: value)
+        for name, patches, expected in (
+                ('injected', (plain, source, frozen_plain, frozen_source), 'an injected secret is shown'),
+                ('split', (source, frozen_source), 'a split secret is shown')):   # `redact` stays: the injected ones are masked
+            with self.subTest(case=name):
+                for patch in patches:
+                    patch.start()
+                try:
+                    failures = self.run_k1(str(self.root))
+                finally:
+                    for patch in reversed(patches):
+                        patch.stop()
+                self.assertEqual(len(failures), 1)
+                self.assertIn(expected, failures[0])
+                self.assertFalse(marker in failures[0], f'{name}: the message of the failure repeats the document')
+
+    def test_a_missing_and_an_empty_directory_fail(self):
+        empty = self.root / 'empty'
+        empty.mkdir()
+        absent = str(self.root / 'absent')
+        documents = str(PRODUCT_ROOT / 'docs')
+        for name, listed, expected in (('absent', absent, 'no such directory'), ('empty', str(empty), 'gave no string'),
+                                       ('docs and empty', documents + os.pathsep + str(empty), 'gave no string'),
+                                       ('no directory named', os.pathsep, 'names no directory')):
+            with self.subTest(case=name):
+                failures = self.run_k1(listed)
+                self.assertEqual(len(failures), 1)
+                self.assertIn(expected, failures[0])
+
+
+# --------------------------------------------------------------------------- the hand written cases and the counterexamples of the gates
+
+
+class FrozenHandWrittenTest(unittest.TestCase):
+    """`basic_cases()` and `structured_cases()` (the first part holds them against `perfpy_reference`) against the self-contained copy."""
+
+    def test_basic_and_structured_cases(self):
+        absent = os.path.join(tempfile.gettempdir(), 'skillsync-f0-absent-config', 'config.yaml')
+        changed, cases = 0, basic_cases()
+        with environment(), mock.patch.dict(os.environ, {'SKILLSYNC_CONFIG': absent}):
+            secrets = common._environment_secrets()
+            for value in cases + structured_cases():
+                expected = frozen.redact(value, secrets)
+                self.assertEqual(common.redact(value), expected, ascii(value))
+                changed += expected != value
+            for text in cases:
+                self.assertEqual(common.redact_markdown_source(text), frozen.redact_markdown_source(text, secrets), ascii(text))
+        self.assertGreater(changed, len(cases) // 2)
+
+    def test_the_special_letters_are_masked(self):
+        with clean_environment():
+            for head in SPECIAL_KEYS + SPECIAL_AUTH:
+                for text in (f'{head}={F0_VALUE}', f'{head}\n: {F0_VALUE}'):
+                    with self.subTest(text=ascii(text)):
+                        shown = common.redact(text)
+                        self.assertEqual(shown, frozen.redact(text, []))
+                        self.assertNotIn(F0_VALUE, shown)
+
+
+PROSE = ('plain prose of a long document, nothing to hide here\n' * 100)   # longer than the threshold of the sieve (4096)
+
+
+class FrozenGateRegressionsTest(unittest.TestCase):
+    """The counterexamples of the `pre-implement` gates (spec, K2), each in a text longer than the threshold of the sieve: the same text
+    as the frozen copy, and the hidden part is not shown."""
+
+    def check(self, cases):
+        """`cases`: `(name, text, hidden parts)`."""
+        with clean_environment():
+            secrets = common._environment_secrets()
+            for name, text, hidden in cases:
+                with self.subTest(case=name):
+                    self.assertGreater(len(text), 4096)
+                    expected = frozen.redact(text, secrets)
+                    self.assertTrue(common.redact(text) == expected, f'differs from the frozen copy: {name}')
+                    self.assertEqual([part for part in hidden if part in expected], [])
+
+    def test_authorization_with_the_scheme_a_blank_line_before_the_value(self):
+        """Round 1, the safety net: the scheme (`Basic`, `Digest`) must not be taken for the value."""
+        head = F0_AUTH + ':'
+        self.check([(f'{scheme} {end!a}', PROSE + head + end + scheme + end + end + F0_VALUE + end + PROSE, [F0_VALUE])
+                    for scheme in ('Basic', 'Digest') for end in ('\n', '\r\n')])
+
+    def test_every_csi_mark_without_its_bracket(self):
+        """Rounds 2 and 3 (C-A, C-B): the second pass over the shapes depends on a mark anywhere in the text, also one that only the mask
+        makes; the marks are read from the product, and each must end with `[` (that is how a mask makes one)."""
+        marks = secret_words._CSI_MARKS
+        self.assertEqual(len(marks), 7)   # the seven starts of the spec
+        self.assertEqual(sorted(marks), sorted(start + '[' for start in CSI_STARTS))
+        self.assertEqual([mark for mark in marks if not mark.endswith('[')], [])
+        token, key_id = F0_TOKENS['gh' + 'p_'], F0_TOKENS['AK' + 'IA']
+        far = '\n' + PROSE + 'id ' + key_id + token + '\n'
+        cases = []
+        for mark in marks:
+            bare = mark[:-1]
+            for what, glued in (('token', token), ('access key', key_id), ('environment secret', F0_ENV_PLAIN),
+                                ('private key', F0_BEGIN + '\n' + F0_VALUE + '\n' + F0_END)):
+                hidden = [token, F0_VALUE if what == 'private key' else glued]
+                if what == 'token' and bare in ('\\033', '\\e'):
+                    hidden = []   # no escape ends with the last character of these: no left boundary and no mask anywhere, so no mark
+                cases.append((f'{bare!a} before {what}', 'log ' + bare + glued + far, hidden))
+            cases.append((f'{mark!a} far from the glued tokens', 'printf ' + mark + '31m\n' + far, [token, key_id]))
+        self.check(cases)
+
+    def test_a_token_that_takes_the_end_line_of_a_private_key(self):
+        """Rounds 5 and 6: the shape eats `-----END`, so the block goes on over everything behind it."""
+        cases = []
+        for name in ('gh' + 'p_', 'gl' + 'pat-', 'ey' + 'J'):
+            tail = 'x = a[0]\n' + 'later line ' + F0_VALUE + '\nlast]\n' + PROSE
+            text = PROSE + F0_BEGIN + '\nabc\n' + F0_TOKENS[name] + F0_END + '\n' + tail
+            cases.append((name, text, [F0_TOKENS[name], F0_VALUE]))
+        self.check(cases)
+
+    def test_a_private_key_with_a_cut_end_line(self):
+        """Round 1, W1: the block ends at the next `-----`, not at the END line."""
+        body = F0_VALUE[::-1]
+        self.check([('cut END', PROSE + F0_BEGIN + '\nabc\n' + F0_END[:-5] + '\n' + body + '\n-----\n' + PROSE, [body])])
+
+    def test_every_key_with_the_separator_in_the_next_line(self):
+        """Round 5."""
+        cases = []
+        for end in ('\n', '\r\n', '\x0c'):
+            for quote in ('', '"', "'"):
+                block = ''.join(f'{quote}{key}{quote}{end}= {F0_VALUE}{end}{PROSE[:60]}' for key in F0_KEYS)
+                cases.append((f'{quote!a} {end!a}', PROSE + block, [F0_VALUE]))
+        cases.append(('a comment', PROSE + '# monkey patch ' + 'api' + '_key\n= "' + F0_VALUE + '"\n' + PROSE, [F0_VALUE]))
+        self.check(cases)
+
+    def test_a_quoted_value_over_the_line_breaks_of_splitlines(self):
+        r"""Rounds 2 and 6: `\x0b` and the like end a line for `splitlines`, not a quoted value; also at the very start of the text."""
+        cases = []
+        for inner in ('\x0b', '\x0c', '\x1c', '\u2028'):
+            for head in ('pat=', 'DB_PWD: ', 'to' + 'ken: '):
+                value = head + '"a' + inner + 'b' + inner + F0_VALUE + '"\n'
+                cases.append((f'{head}{inner!a} at the start', value + PROSE, [F0_VALUE]))
+                cases.append((f'{head}{inner!a} inside', PROSE + value + PROSE, [F0_VALUE]))
+        self.check(cases)
+
+
+# --------------------------------------------------------------------------- K2: random cases
+
+_WORDS = (F0_KEYS + [key.upper() for key in F0_KEYS[:5]] + F0_SHORT + [F0_AUTH, F0_AUTH.upper(), F0_AUTH.lower(), F0_BEARER,
+          F0_BEARER.lower(), 'Basic', 'basic', 'Digest', 'digest', 'author', 'passw', 'monkey', 'path'] + SPECIAL_KEYS + SPECIAL_AUTH)
+_GLUE = (['=', ':', '"', "'", '\\', ' ', ' ', ' ', '\t', ',', ';', '@', '/', '//', '://', 'http', 'https', '.', '-', '_', '#', 'x', 'user',
+          '[', ']', '{', '}', '(', ')', MASK, '-----', '-----BEGIN ', '-----END ', 'PRIVATE KEY', 'CERTIFICATE',
+          'zażółć', 'gęślą', 'ß', 'é', 'Ω', '😀', '\u0130', '\u0131', '\u017f', '\u212a'] + BREAKS)
+_SECRETS = [F0_VALUE, F0_VALUE, F0_ENV_PLAIN, F0_ENV_LONGER, F0_ENV_OVERLAP, F0_ENV_PLAIN + F0_ENV_OVERLAP[8:], F0_ENV_LINES,
+            F0_ENV_LINES.replace('\n', '\r\n'), F0_ENV_HIDDEN, F0_ENV_PLAIN[:9], 'REDACTED', 'EDACTED]', F0_ENV_MARKS, F0_ENV_SHORT_FORM]
+
+
+def scattered(rng, text):
+    """`text` with one or two hidden characters inside (`gh<ZWSP>p_`, `pass<CGJ>word`)."""
+    for _ in range(rng.choice([1, 1, 2])):
+        at = rng.randrange(1, max(len(text), 2))
+        text = text[:at] + rng.choice(HIDDEN) + text[at:]
+    return text
+
+
+def piece(rng):
+    roll = rng.random()
+    if roll < 0.22:
+        text = rng.choice(_WORDS)
+    elif roll < 0.32:
+        text = rng.choice(_SECRETS)
+    elif roll < 0.38:
+        text = F0_TOKENS[rng.choice(F0_TOKEN_NAMES)]
+    elif roll < 0.41:
+        text = rng.choice(CSI_STARTS) + rng.choice(['', '[', '[01;31m', '[K', '[38;5;208m'])
+    elif roll < 0.43:
+        text = rng.choice([F0_BEGIN, F0_END, F0_BEGIN[:-3], F0_END[:-5], F0_BEGIN.replace('RSA ', ''), f0_url(rng)])
+    else:
+        return rng.choice(_GLUE)
+    return scattered(rng, text) if rng.random() < 0.12 else text
+
+
+def mixed_case(rng):
+    """Pieces in any order: nested, overlapping and glued secrets, triggers without a delimiter."""
+    text = ''.join(piece(rng) for _ in range(rng.randrange(1, 16)))
+    return text.replace('\n', '\r\n') if rng.random() < 0.1 else text
+
+
+def edge(rng):
+    """What stands where a window of lines could end: any of the line breaks, more of them, spaces, hidden characters, carriage returns."""
+    breaks = ''.join(rng.choice(BREAKS) for _ in range(rng.choice([0, 1, 1, 1, 2, 3])))
+    return rng.choice(['', '', ' ', '\t']) + breaks + rng.choice(['', '', ' ', '  ', rng.choice(HIDDEN)])
+
+
+def filler_line(rng):
+    return rng.choice(['', '  ', 'plain line', 'zażółć gęślą jaźń', 'a = 1', 'see the path: /x/y', '# a note', ']', '- item', 'x' * 30])
+
+
+def lines_around(rng, text):
+    before = [filler_line(rng) for _ in range(rng.randrange(0, 4))]
+    after = [filler_line(rng) for _ in range(rng.randrange(0, 4))]
+    return rng.choice(['\n', '\r\n']).join(before + [text] + after)
+
+
+def key_value_case(rng):
+    """A window edge inside the `\\s*` between a key and its delimiter or value."""
+    quote = f0_quote(rng)
+    key = rng.choice(SPECIAL_KEYS if rng.random() < 0.2 else F0_KEYS)
+    head = rng.choice(['', '"', '# monkey patch ', 'my_', 'key ']) + key + rng.choice([quote, '"', ''])
+    value = rng.choice([quote + F0_VALUE + quote, quote + F0_VALUE + rng.choice(BREAKS) + F0_VALUE + quote, '"' + F0_VALUE,
+                        F0_TOKENS[rng.choice(F0_TOKEN_NAMES)], F0_ENV_LINES])
+    text = head + edge(rng) + rng.choice(['=', ':']) + edge(rng) + value
+    return lines_around(rng, scattered(rng, text) if rng.random() < 0.15 else text)
+
+
+def header_case(rng):
+    """`Authorization` and `Bearer` across line ends."""
+    scheme = rng.choice(['', 'Basic', 'basic', 'Digest', 'digest', F0_BEARER, 'BEARER'])
+    if rng.random() < 0.6:
+        text = rng.choice(SPECIAL_AUTH if rng.random() < 0.25 else [F0_AUTH, F0_AUTH.lower()]) + edge(rng) + rng.choice([':', '=']) + edge(rng) + scheme + edge(rng)
+    else:
+        text = rng.choice([F0_BEARER, F0_BEARER.lower(), 'x ' + F0_BEARER]) + edge(rng) + rng.choice(['', ' '])
+    text += rng.choice([F0_VALUE, F0_VALUE, F0_ENV_PLAIN, F0_TOKENS[rng.choice(F0_TOKEN_NAMES)], '"' + F0_VALUE + '"'])
+    return lines_around(rng, scattered(rng, text) if rng.random() < 0.15 else text)
+
+
+def special_letter_case(rng):
+    """A key or a header spelled with a character outside ASCII that IGNORECASE reads as an ASCII letter (dotted and dotless i, long s,
+    Kelvin). The value is `F0_VALUE`, which no other stage takes: only the key or the header can mask it."""
+    head = rng.choice(SPECIAL_KEYS + SPECIAL_AUTH)
+    quote = f0_quote(rng) if head in SPECIAL_KEYS else ''   # the header takes no quoted value
+    gap = lambda: rng.choice(['', '', ' ', '\t', '\n', '\r\n', '\x0c', '\n\n', '\u2028'])   # noqa: E731
+    return lines_around(rng, head + gap() + rng.choice(['=', ':']) + gap() + quote + F0_VALUE + quote)
+
+
+def private_key_case(rng):
+    """Blocks of a private key over the whole text: cut off, two in a row, a token shape that takes the END line with it."""
+    parts = []
+    for _ in range(rng.choice([1, 1, 2])):
+        parts.append(rng.choice([F0_BEGIN, F0_BEGIN, F0_BEGIN[:-5], rng.choice(_WORDS) + '=' + F0_BEGIN]))
+        parts += [rng.choice([F0_VALUE, F0_VALUE[::-1], '', 'token: ' + F0_VALUE]) for _ in range(rng.randrange(0, 4))]
+        closing = rng.choice([F0_END, F0_END, F0_END[:-5], '',
+                              F0_TOKENS[rng.choice(F0_TOKEN_NAMES)] + F0_END,
+                              F0_TOKENS['ey' + 'J'] + F0_END, F0_TOKENS['gl' + 'pat-'] + F0_END])
+        parts.append(closing)
+        parts += [rng.choice([F0_VALUE, 'after]', filler_line(rng), 'pass' + 'word=' + F0_VALUE]) for _ in range(rng.randrange(0, 5))]
+    return lines_around(rng, rng.choice(['\n', '\r\n', '\r']).join(parts))
+
+
+def short_pair_case(rng):
+    """`pat` / `pwd` with a quoted value over the line breaks that `VALUE_PATTERN` takes and `splitlines` cuts at."""
+    quote = rng.choice(['"', "'"])
+    inner = rng.choice(['\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\x85', '\u2028', '\u2029', '\\"', ' ', '\n'])
+    head = rng.choice(['pat=', 'PAT=', '"pwd": ', 'DB_PWD: ', 'githubPat:', 'GITHUB_PAT_RO:', 'azure-pat = ', 'pwd=', rng.choice(F0_KEYS) + '='])
+    return lines_around(rng, head + quote + F0_VALUE + inner + F0_VALUE[::-1] + rng.choice([quote, '', '\\']))
+
+
+def csi_case(rng):
+    """Every start of a CSI sequence, with and without `[`, glued to tokens, secrets and a header."""
+    start = rng.choice(CSI_STARTS) + rng.choice(['', '', '[', '[01;31m', '[m', '[K'])
+    glued = rng.choice([F0_TOKENS[rng.choice(F0_TOKEN_NAMES)], F0_VALUE, F0_ENV_PLAIN, F0_BEGIN, 'AK' + 'IA' + _UPPER])
+    other = F0_TOKENS[rng.choice(F0_TOKEN_NAMES)]
+    parts = [start + glued, filler_line(rng), rng.choice(['AK' + 'IA', '']) + rng.choice(['\\x1b[0m', '\\e[1m', '\x1b[0m', '']) + other]
+    rng.shuffle(parts)
+    return lines_around(rng, rng.choice(['\n', ' ', '']).join(parts))
+
+
+def long_case(rng):
+    """A text longer than the threshold of the sieve (4096): filler, a few secrets far apart and now and then a part that turns the sieve off."""
+    lines = [filler_line(rng) for _ in range(rng.randrange(250, 500))]
+    makers = (key_value_case, header_case, private_key_case, short_pair_case, mixed_case)
+    for _ in range(rng.randrange(1, 7)):
+        lines.insert(rng.randrange(len(lines) + 1), rng.choice(makers)(rng))
+    for _ in range(2):
+        stage_text = rng.choice(stage_forms(rng, rng.choice(F0_TOKEN_NAMES)))[1]
+        lines.insert(rng.choice([0, len(lines), rng.randrange(len(lines) + 1)]), stage_text)
+    if rng.random() < 0.1:
+        lines.insert(rng.randrange(len(lines)), rng.choice(['\u0130', '\u0131', '\u017f', '\u212a', '\x1b', '\\e']))
+    length = sum(len(line) + 1 for line in lines) - 1
+    while length <= 4096:
+        lines.insert(rng.randrange(len(lines) + 1), filler_line(rng))
+        length = sum(len(line) + 1 for line in lines) - 1
+    return rng.choice(['\n', '\n', '\r\n']).join(lines)
+
+
+def html_case(rng):
+    """The fields that hold HTML: secrets split between inline parts and blocks."""
+    secret = rng.choice([F0_ENV_PLAIN, F0_ENV_LONGER, F0_ENV_HIDDEN, F0_VALUE, F0_TOKENS[rng.choice(F0_TOKEN_NAMES)]])
+    at = rng.randrange(1, len(secret))
+    split = secret[:at] + rng.choice(['<b>', '</em>', '<code>', '</p><p>', '<br>', '<a href="x">']) + secret[at:]
+    key = rng.choice(F0_KEYS)
+    body = rng.choice([split, secret, key[:3] + '<strong>' + key[3:] + '</strong>=' + F0_VALUE, key + '<br>=' + secret,
+                       f'<a href="{f0_url(rng)}">{F0_AUTH}: {F0_BEARER} {F0_VALUE}</a>'])
+    rendered = rng.choice(['<p id="a">{}</p>', '<h2 id="b">{}</h2>', '<ul><li>{}</li><li>{}</li></ul>', '{}']).format(body, filler_line(rng))
+    return {rng.choice(['html', 'moreHtml', 'titleHtml']): rendered, 'note': secret}
+
+
+def markdown_piece(rng):
+    """A secret split by one or several gaps (also nested in a longer one, or behind a key), or any other piece."""
+    roll = rng.random()
+    if roll < 0.55:
+        secret = rng.choice([F0_ENV_PLAIN, F0_ENV_PLAIN, F0_ENV_LONGER, F0_ENV_OVERLAP, F0_ENV_PLAIN + F0_ENV_OVERLAP[8:], F0_ENV_LINES,
+                             F0_ENV_HIDDEN, F0_ENV_MARKS, F0_ENV_SHORT_FORM, F0_ENV_PLAIN[:12], F0_TOKENS[rng.choice(F0_TOKEN_NAMES)]])
+        for _ in range(rng.choice([0, 1, 1, 1, 2, 3])):
+            secret = split_at(rng, secret, rng.choice(GAPS))
+        return rng.choice(['', '', rng.choice(F0_KEYS) + '=', F0_BEARER + ' ', '**' + rng.choice(F0_KEYS) + '**: ', '## ', '> ', '`']) + secret
+    if roll < 0.65:
+        return rng.choice(GAPS)
+    return piece(rng)
+
+
+def markdown_case(rng):
+    text = ''.join(markdown_piece(rng) for _ in range(rng.randrange(1, 7)))
+    return lines_around(rng, text) if rng.random() < 0.4 else text
+
+
+K2_MARKDOWN_CASES = 6000
+
+
+# (name, generator, number of cases, the least number of cases in which the reference changed something)
+F0_GENERATORS = (
+    ('mixed', mixed_case, 14000, 7000),
+    ('key value across lines', key_value_case, 4000, 3000),
+    ('header across lines', header_case, 3000, 2200),
+    ('private key', private_key_case, 2000, 1500),
+    ('short pair', short_pair_case, 1500, 1100),
+    ('csi', csi_case, 1500, 1100),
+    ('html', html_case, 1500, 1100),
+    ('long', long_case, 400, 390),
+    ('special letters', special_letter_case, 2000, 1900),
+)
+SPECIAL_LETTERS = ('\u0130', '\u0131', '\u017f', '\u212a')
+
+
+def without_note(value):
+    """What of a case counts as changed: of an HTML case only the field that holds HTML (the `note` next to it is masked anyway)."""
+    return {key: part for key, part in value.items() if key != 'note'} if isinstance(value, dict) else value
+
+
+class FrozenRandomTest(unittest.TestCase):
+    """K2 without the sieve. F3 lowers the threshold of the sieve around `test_random_cases` and adds the counters of the paths (K6a)."""
+
+    def fail_with_example(self, value, product, reference, where):
+        """Fails with a shorter example of the difference; the difference found first is in the message whatever the shrinking does."""
+        first = f'{where}; found on {ascii(value)[:2000]}'
+        try:
+            small = shrink(value, lambda text: product(text) != reference(text)) if isinstance(value, str) else value
+            example = f'smallest example {ascii(small)}: product {ascii(product(small))}, reference {ascii(reference(small))}'
+        except Exception as error:   # the shrinking may give a value that one side does not take
+            example = f'the shrinking stopped: {error!r}'
+        self.fail(f'differs from the frozen copy: {first}; {example}')
+
+    def run_cases(self, values, share):
+        changed, total, started = Counter(), Counter(), time.perf_counter()
+        longer, letters = 0, Counter()
+        for name, make, count, _least in F0_GENERATORS:
+            rng = random.Random(f'{K2_SEED}/{share}/{name}')   # each group has its own stream: a failure repeats without the others
+            with clean_environment(values):
+                secrets = common._environment_secrets()
+                for index in range(max(count // share, 1)):
+                    value = make(rng)
+                    expected = frozen.redact(value, secrets)
+                    if common.redact(value) != expected:
+                        self.fail_with_example(value, common.redact, lambda text: frozen.redact(text, secrets),
+                                               f'redact, seed {K2_SEED}, group {name!r}, case {index}, share {share}')
+                    total[name] += 1
+                    changed[name] += without_note(expected) != without_note(value)
+                    if name == 'long':
+                        longer += len(value) > 4096
+                    if name == 'special letters' and F0_VALUE not in expected:
+                        letters.update(letter for letter in SPECIAL_LETTERS if letter in value)
+        print(f'\nK2: seed {K2_SEED}, share {share}, {sum(total.values())} cases, {time.perf_counter() - started:.1f} s, '
+              f'long over 4096: {longer}/{total["long"]}, masked with a special letter: {dict((ascii(k), v) for k, v in letters.items())}, '
+              f'changed/total {({name: f"{changed[name]}/{total[name]}" for name in total})}', file=sys.stderr)
+        self.assertEqual(longer, total['long'], f'seed {K2_SEED}: a long case is not longer than 4096')
+        for letter in SPECIAL_LETTERS:
+            self.assertGreaterEqual(letters[letter], 100 // share, f'seed {K2_SEED}: too few masked cases with {letter!a}')
+        return changed, total
+
+    def test_random_cases(self):
+        changed, total = self.run_cases(F0_ENVIRONMENT, 1)
+        self.assertGreaterEqual(sum(total.values()), 20000)
+        for name, _make, count, least in F0_GENERATORS:
+            with self.subTest(group=name):
+                self.assertEqual(total[name], count)
+                self.assertGreaterEqual(changed[name], least, f'seed {K2_SEED}: the group {name!r} is close to vacuous')
+
+    def test_random_cases_with_secrets_that_are_parts_of_the_mask(self):
+        changed, total = self.run_cases(F0_MASK_ENVIRONMENT, 8)
+        self.assertGreater(sum(changed.values()), sum(total.values()) // 2)
+
+    def test_random_markdown_sources(self):
+        """`redact_markdown_source`, a stream of its own. `beyond` counts the cases where the search form changed what `redact` gives."""
+        rng = random.Random(f'{K2_SEED}/markdown')
+        changed, beyond, total, started = 0, 0, 0, time.perf_counter()
+
+        with clean_environment():
+            secrets = common._environment_secrets()
+            for index in range(K2_MARKDOWN_CASES):
+                value = markdown_case(rng)
+                expected = frozen.redact_markdown_source(value, secrets)
+                if common.redact_markdown_source(value) != expected:
+                    self.fail_with_example(value, common.redact_markdown_source, lambda text: frozen.redact_markdown_source(text, secrets),
+                                           f'redact_markdown_source, seed {K2_SEED}, case {index}')
+                total += 1
+                changed += expected != value
+                beyond += expected != frozen.redact(value, secrets)
+        print(f'\nK2 markdown: seed {K2_SEED}, {total} cases, {time.perf_counter() - started:.1f} s, changed {changed}, '
+              f'beyond redact {beyond}', file=sys.stderr)
+        self.assertGreaterEqual(total, 5000)
+        self.assertGreaterEqual(beyond, 2000, f'seed {K2_SEED}: the search form of the source is close to vacuous')
+
+    def test_random_cases_without_environment_secrets(self):
+        changed, total = self.run_cases({}, 8)
+        self.assertGreater(sum(changed.values()), sum(total.values()) // 3)
 
 
 if __name__ == '__main__':
