@@ -360,7 +360,7 @@ class PathsAndContext(TlsCase):
     def test_the_listed_paths_are_not_answered_with_the_tls_path_off_message(self):
         self.assertEqual(sorted(dashboard_tls.TLS_ALLOWED_PATHS), sorted(
             ["/healthz", "/", "/index.html", "/api/descriptions", "/_identity/cert-session", "/_api/v1/session", "/_api/v1/logout", "/api/approve",
-             "/api/feedback-approve", "/api/plan-status", "/api/status", "/api/tabs", "/api/history", "/api/doc", "/api/tests"]))
+             "/api/feedback-approve", "/api/plan-status", "/api/status", "/api/tabs", "/api/history", "/api/plans", "/api/plan-doc", "/api/doc", "/api/tests"]))
         for path in sorted(dashboard_tls.TLS_ALLOWED_PATHS):   # control: each reaches the handler of the page (whatever it answers, it is not the gate message)
             with self.subTest(path):
                 post = path in ("/_identity/cert-session", "/_api/v1/logout", "/api/approve", "/api/feedback-approve", "/api/plan-status")

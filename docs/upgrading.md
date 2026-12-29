@@ -32,6 +32,26 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.11.0 → 2.12.0
+
+Wydanie MINOR (sekcja **Breaking** to „None.”). Kokpit dostaje listę planów zamiast paska zakładek worktree (KOKPIT-PLANY). Formaty danych, pliki zgód, kody wyjścia
+i `skillsync status --json` bez zmian; dashboardowy `plans[]` (schema 1) ma pola dodatkowe emitowane tylko przy wartości (`worktree`, `card`, `release`, `steps`).
+
+- Nowe trasy odczytu `/api/plans` i `/api/plan-doc` oraz adres strony `?p=<id>`; stare adresy `?tab=<id>`, `?tab=history` i `?tab=milestones` są przekierowywane
+  na plan, sekcję „Zakończone” i widok Milestone'y ([dashboard-contract](dashboard-contract.md)). Stary `?plan=<ścieżka>` zostaje parametrem API.
+- Nagłówki planu `Karta:`, `Wydanie:` i `Katalog:` (aliasy EN `Card:`, `Release:`, `Directory:`) wiążą plan z worktree bez `dashboard attach`.
+- Nowy klucz `dashboard.plans` (plany z innego repozytorium, tylko odczyt): w manifeście lista korzeni, w configu maszyny allowlista `dashboard.plans.roots`; bez obu nic się nie zmienia
+  ([manifest](manifest.md#sekcja-dashboard), [configuration](configuration.md#pozostałe-klucze)). **Rdzeń 2.11.x nie zna klucza `plans`:** `dashboard serve` w projekcie z manifestem zawierającym `dashboard.plans`
+  kończy się tam BLOCKED z nazwą klucza (`doctor` ostrzega), więc dopisz go dopiero, gdy wszystkie maszyny projektu mają 2.12.0.
+- Nowe moduły płaskie w pakiecie `workflow`: `plan_worktree_link`, `dashboard_plan_sources`, `dashboard_plans_api` ([architecture](architecture.md)).
+
+1. Zatrzymaj procesy na starym kodzie: usługę watch (`skillsync-ctl stop`, Linux) i serwery (`skillsync servers stop --all`).
+2. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.12.0`, potem warstwy (`skillsync layers update core --ref v2.12.0`).
+3. `skillsync link` w projektach (skill `dashboard` ma nowe zasoby strony) i `skillsync doctor`.
+4. Uruchom ponownie zatrzymane procesy; Kokpit ładuje stronę po restarcie serwera.
+
+Cofnięcie: tag `v2.11.0`. Dane się nie zmieniają. Jedyny klucz nowy w 2.12.0 to `dashboard.plans`; przed cofnięciem usuń go z manifestu (starszy rdzeń blokuje przez niego `serve`) i z configu maszyny.
+
 ## Przejście 2.10.0 → 2.11.0
 
 Wydanie MINOR (sekcja **Breaking** to „None.”). Warstwy `core` i `core-en` 2.11.0 mają nadal `core_min: 2.10.0`: nowe komendy, z których korzystają skille

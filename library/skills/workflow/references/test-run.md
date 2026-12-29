@@ -38,6 +38,7 @@ Dla kroku już zacommitowanego podaj `--base <rev przed krokiem>` (rodzic commit
 - Zlecenie dla podumysła **zawiera `--run` i `--step`**; bez `--step` komenda wybiera jedyny krok „w toku” z checkpointów, a przy kilku krokach „w toku” kończy się `BLOCKED` (kod 2): nie zgaduj.
 - Zlecenie podaje też flagę biegu, gdy plan ją przewiduje: `--allow-skips` przy pominięciach zapisanych w planie, `--format lines` albo `--allow-no-count <powód>` przy poleceniu bez liczników testów. `BLOCKED` przy kodzie polecenia 0 to brak dowodu, nie porażka testów: podumysł zgłasza go z linią stderr `test-run`, a flagi nie dobiera sam.
 - Biegi bez kroku idą do sekcji „Bez kroku”.
+- Pełny bieg wspólny dla kilku przebiegów (np. kandydat wydania w osobnym przebiegu, na tej samej maszynie): `--import` przyjmuje tylko rekordy z innej maszyny, i to tego samego przebiegu i kroku, więc ich nie dołączysz, a bramki nie obchodzisz. Krok `[T]` paczki ma własny bieg `test-run` (moduły paczki), a pełny bieg wspólny wpisz w „Wyniku” planu jako odnośnik: id przebiegu, kroki i sha commita, na którym szły biegi.
 
 ## Bramka kroków `[T]`
 

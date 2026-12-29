@@ -23,6 +23,7 @@ from . import boundary, oserrors
 from . import i18n
 from . import plan_format
 from .plan_text import STATUS_TEXT_MAX, _STATUS, _STATUS_WINDOW_READ, _status_fields, status_word  # noqa: F401 (moved in M3; the readers of this module use these names)
+from .plan_text import SPEC_FULL, SPEC_LINE, SPEC_STATUSES  # noqa: F401 (moved in CORE-2120-SPEC-DRAFT-DOCTOR; the readers of this module use these names)
 from . import protocol_tokens as tokens
 from . import plan_closure
 from .layers import add_layer_argument
@@ -32,7 +33,6 @@ from .pathfmt import posix
 SCHEMA = 1
 PLAN_STATUSES = ('draft', 'approved', 'in_progress', 'done', 'archived')
 CLOSED_PLAN_STATUSES = ('done', 'archived')   # `status --open-plan` passes these by; `CLOSED` of the session start hook holds the same plan words
-SPEC_STATUSES = ('draft', 'approved', 'implemented', 'superseded')
 MAX_PLANS = 200
 MAX_DOCS = 200
 MAX_PLAN_BYTES = 512 * 1024
@@ -48,8 +48,6 @@ SUMMARY_MAX_LINES = 40
 SUMMARY_MAX_CHARS = 4000
 _PR = re.compile(r'^PR:\s*#(\d+)\s*\(link:\s*(\S+?)\)\s*$', re.MULTILINE)
 _TICKET = re.compile(r'^Ticket:\s*([A-Z][A-Z0-9_]+-\d+)\s*\(link:\s*(\S+?)\)\s*$', re.MULTILINE)
-SPEC_LINE = re.compile(r'^Spec:(.*)$', re.MULTILINE)
-SPEC_FULL = re.compile(r'^Spec:[ \t]*`?([^\s`]*)`?[ \t\r]*$')
 _SPEC_PLAN_LINE = re.compile(r'^Plan:.*$', re.MULTILINE)
 _SPEC_PLAN_FULL = re.compile(r'^Plan:[ \t]*`?([^\s`]*)`?[ \t\r]*$')
 
@@ -1566,7 +1564,13 @@ def _register_plan_files(actions):
 def _cmd_doc(args):
     folder = 'specs' if args.doc_kind == 'spec' else 'plans'
     try:
-        root, manifest = read_project(args.path)
+        try:
+            root, _ = read_project(args.path, args.manifest)
+        except (ValueError, yaml.YAMLError) as error:   # a bad --manifest file is refused with the flag in the reason (K3)
+            if args.manifest is None or '--manifest' in str(error):
+                raise
+            detail = f'not valid YAML ({type(error).__name__})' if isinstance(error, yaml.YAMLError) else str(error)
+            raise ValueError(f'--manifest {args.manifest}: {detail}') from None
         if args.doc_action == 'abandon':
             report, code = abandon_plan(root, args.doc, args.expect_sha), 0
         else:
@@ -1964,6 +1968,8 @@ def register(subparsers):
             add_layer_argument(sub)
             sub.add_argument('--json', action='store_true', help='accepted for symmetry; the report is always JSON')
             sub.add_argument('--expect-sha', help='git blob sha of the file as shown to the user; a different file is refused')
+            sub.add_argument('--manifest', metavar='FILE',
+                             help='project manifest outside the repository (e.g. a plans repository without .github/.skillsync.yaml); the project root stays <path>')
             sub.set_defaults(func=_cmd_doc, doc_kind=kind)
         if kind == 'spec':
             from .spec_snapshot import register_snapshot  # lazy: the module imports this one

@@ -21,12 +21,39 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Test selector of the owner of a change (CORE-2120-TESTSCOPE).** The project key `workflow.testing.selector` (`argv`, `narrows`, `run_argv`, `profiles`, `timeout`, `run_timeout`) names an external command that narrows one test check to the `tests.*` modules of the change. `smart-test --run` (profile `quick`) and the `[T]` step use it. A failure of the selector (exit code, timeout, invalid output, `FAIL`, an empty or uncertain list, an unknown module) runs the check in full and records the reason: the report field `selector` (`fallback_reason`); the narrowed check gets `narrowed` and `module_count`.
 - **`test-run --selected`** runs the one test check of the quick test selection (`--base REV`, `--layer ID=PATH`), narrowed by the selector when it applies. The `start` event gets the field `selection`; the module list with its reasons goes to `<attempt>.selection.json` beside the events. `--selected` cannot be combined with `-- <command>` or `--import` (BLOCKED, exit code 2).
 - **`scripts/merge_modules.py --scope owner`** (with `--worktree`, `--files-from`): the tests that own a change, with the reasons `direct`, `command` and `dynamic` (a test that loads a changed module by a name computed at run time; no `uncertain`). An uncertain result tells the caller to run the whole suite.
+- **`doctor` and `checkpoint --final` warn about a spec left behind (CORE-2120-SPEC-DRAFT-DOCTOR).** A `done` plan whose spec (the `Spec:` line of its header) is neither
+  `implemented` nor `superseded` gets the `doctor` warning `spec-not-implemented`; at `checkpoint --final` a spec still `draft` is said in `warnings`. A `Spec:` value that is
+  not one `docs/specs/<file>.md` path, or a spec that cannot be read or has no known status, gives `spec-unreadable`. Plans of `docs/plans` and plans registered outside the
+  project (`checkpoint --plan`, read below their own plan repository) are checked; the spec is read without following a link and up to 512 KiB. Warnings only: no file is
+  written, exit codes and the `final` record do not change; a plan without a `Spec:` line gets nothing.
+- **Cockpit plan list instead of worktree tabs (CORE-2120-KOKPIT-PLANY).** On every server that answers `/api/plans` (also a server with one tab) the left panel is a list of the plans of the whole server, not a tab bar:
+  one-line rows (title, status, step percentage, card alias), groups by version (`Release:`, then `Milestone:`, then "No version"), a status filter ("Active" by default), keyboard selection, fixed
+  entries "Milestones" and "Finished" above the list, and a collapsed section "Other worktrees" with the worktrees that have no plan and the reason a worktree is hidden (`unattached`, `inactive`, `limit`).
+  Addresses: `/?p=<id>`, `/?view=done`, `/?view=milestones`; the old `/?tab=<id>`, `?tab=history` and `?tab=milestones` redirect to the plan, the finished plans and the Milestones view. Consents still go to the worktree of the plan (field `tab`);
+  archive, restore and abandon moved to the menu of a row in "Finished". A server without `/api/plans` (an older one) keeps the old tab bar. The header stays on one line in a narrow window.
+- **Plan to worktree link without `dashboard attach`.** The server derives the worktree of a plan from the files alone (no git): the `Directory:` line (`Katalog:`), else, for the plans of `dashboard.plans` only, the run directory of the `Run:` line (`Przebieg:`) in a visible worktree. States `linked`, `none`,
+  `ambiguous` and `linked-hidden` are shown with the reason; with several candidates the newest run record wins. New plan header lines `Card:`, `Release:` and `Directory:` (aliases of `Karta:`, `Wydanie:`, `Katalog:`).
+- **`GET /api/plans` and `GET /api/plan-doc?p=<id>`** (both read-only, in `TLS_DATA_PATHS`). The dashboard `plans[]` gets optional fields emitted only with a value: `card`, `release`, `steps`, and on a server with several tabs `worktree` (`schema: 1` unchanged, additive fields;
+  `dashboard show` carries `card`, `release` and `steps` too, never `worktree`; the other contract of `skillsync status --json` is unchanged). `/api/plan-doc` of a read-only plan adds `run` (progress, checkpoints, tests) read from the run directory of its visible worktree, without links; `/api/plans` rows of plans of tabs carry `copyTabs`. The reader without a session gets them through fail-closed allowlists (`PUBLIC_PLAN_KEYS` and the lists for the new routes), without absolute paths.
+- **Manifest key `dashboard.plans`**: roots of other repositories whose `docs/plans` are shown read-only (no consents, no status changes). It counts only when the manifest of the main checkout lists the root AND the machine config allows it
+  (`dashboard.plans.roots`). The reader refuses symlinks and junctions, reads only flat `docs/plans/*.md` and has limits (16 sources, 200 files, 1 MiB a file, 8 MiB in all). See [docs/manifest.md](docs/manifest.md) and [docs/security.md](docs/security.md).
+- New modules `plan_worktree_link`, `dashboard_plan_sources` and `dashboard_plans_api` in the `workflow` package and `plan_run` in the `dashboard` package.
+
+- **`spec approve` and `plan approve|archive|unarchive|abandon` take `--manifest FILE` (CORE-2120-SPEC-APPROVE-MANIFEST).** A plans repository without
+  `.github/.skillsync.yaml` changes the Status line with the command instead of by hand: the manifest comes from the file, the document and the lock stay under the project path.
+  A bad manifest file (missing, a directory, invalid YAML, not a mapping) is `BLOCKED` (exit 2) with `--manifest` in the reason and the document unchanged. Without the flag nothing changes.
 
 ### Changed
 
 - **Core project settings:** the selector is configured, and the timeout of the `skillsync-unit` check is 19500 s (was 180 s). A full fallback of the `[T]` step needs `test-run --timeout 19500`.
 - **Local manifests:** `workflow.testing` and `workflow.validation` in a local manifest replace the core lists (`workflow.testing`: `rules`, `wide_paths`; `workflow.validation`: `checks`); the `selector` map stays. Remove both keys after the upgrade (see `docs/development.md`).
 - **Test map and CI runner (CORE-2120-TESTSCOPE):** `tests/runtime-map.json` is recorded again on Linux, macOS and Windows (`record_loads.py run` at `1b24b2d8`, merged to 509 entries), so the map narrows the merge selection again. `scripts/ci_run_modules.py` puts the repository root on `sys.path` right after `tests/` (as `unittest discover -s tests` run from the root does), so a test module without its own entry imports without `PYTHONPATH`.
+- A server 2.11.x does not know the key `plans` of the `dashboard` section: with it in the manifest `dashboard serve` there is BLOCKED (like any unknown key). Add `dashboard.plans` only when every machine has 2.12.0
+  ([docs/upgrading.md](docs/upgrading.md)). Without the key nothing changes.
+
+### Fixed
+
+- A plan whose only phase is fully `[x]` is no longer folded to its header: the steps are visible instead of an apparently empty list (a plan with several phases still folds the closed ones).
 
 ## [2.11.0] - 2026-12-28
 

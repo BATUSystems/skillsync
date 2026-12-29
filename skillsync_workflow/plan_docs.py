@@ -16,6 +16,7 @@ from . import doc_open
 from .common import masking_secrets
 from .doctext import MAX_DOC_BYTES, read_masked
 from .plan_text import HEADER_BYTES, doc_status, first_token, parse_header, parse_progress
+from .plan_worktree_link import header_values
 
 
 DOC_DIRS = ('docs/specs', 'docs/plans', 'docs/design', 'docs/domain')
@@ -242,7 +243,8 @@ def _plan_content(path, mark=None, target=None, root=None):
     With a `root` the file is opened by `doc_open` and read once from that handle (the header is the prefix of the same text); a hit in the
     cache costs a stat only and closes the handle at once. `milestone`: `(value, line, "M<n>/P<k>" or None)` of its `Milestone:` header
     line, or None; new fields of the tuple go to its end (`dashboard_http.waiting_signature` reads the spec at index 2); `mtime` is the
-    `st_mtime` of the same open file.
+    `st_mtime` of the same open file. After `mtime`: `links`, the validated lines of the header for the list of plans
+    (`plan_worktree_link.header_values`: `card`, `release`, `directory`, `branch`), and `steps`, `(done, total)` of the steps of `## Progress`.
     Time-dependent parts (`activity`, `runAlive`) are never cached: they come from the run directory and the record files on every
     call."""
     now = time.time_ns()
@@ -271,7 +273,8 @@ def _plan_content(path, mark=None, target=None, root=None):
         title, fields = parse_header(head)
         steps = [step for phase in parse_progress(text) for step in phase['steps']]
         content = (title, doc_status(head)[0], first_token(fields.get('spec')), first_token(fields.get('przebieg')),
-                   bool(steps) and all(step['done'] for step in steps), _milestone_line(head), info.st_mtime)
+                   bool(steps) and all(step['done'] for step in steps), _milestone_line(head), info.st_mtime,
+                   header_values(fields), (sum(1 for step in steps if step['done']), len(steps)))
         _cache_put(_PLAN_CACHE, key, (_kept_stamp(stamp, now, info, mark), content, pre if _lstat_matches(pre, info) else None))
         return content
     finally:
@@ -305,7 +308,7 @@ def list_plans(root, resolve=None):
         content = _plan_content(path, mark, resolved, root)
         if content is None:
             continue
-        title, status, spec, run, complete, milestone, mtime = content
+        title, status, spec, run, complete, milestone, mtime, links, steps = content
         mtime = mtime or 0
         alive, activity = False, mtime
         directory = run_dir(root, run)
@@ -325,6 +328,14 @@ def list_plans(root, resolve=None):
             if milestone[2]:
                 row['milestone'] = milestone[2]
             row['milestoneLine'] = (milestone[0], milestone[1])
+        for key in ('card', 'release'):   # additive: only a plan with a valid `Karta:`/`Wydanie:` line
+            if links[key]:
+                row[key] = links[key]
+        if steps[1]:
+            row['steps'] = {'done': steps[0], 'total': steps[1]}
+        for key in ('directory', 'branch'):   # for the link plan -> worktree (`plan_worktree_link.link_from_header`), not part of the contract
+            if links[key]:
+                row[key + 'Line'] = links[key]
         plans.append(row)
     return plans
 

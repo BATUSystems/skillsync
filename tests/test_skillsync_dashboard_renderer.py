@@ -779,6 +779,20 @@ function summary(m) {
     const s3 = sec().classList.contains('is-folded');
     ex.fold = { s0, s1, otherPrevented, s2, enterPrevented, s3 };
   }
+  // m7b: the only phase of a plan, fully done, is not folded away (a page of a plan with one closed phase would show no step at all); two phases still fold.
+  {
+    const single = clone(F['plan-in-progress']);
+    const ph = single.progress.phases[0]; ph.state = 'done'; ph.total = Math.max(2, ph.total);
+    single.progress.phases = [ph];
+    const m = mount(single, { now: NOW['plan-in-progress'] });
+    const sec = m.root.querySelector(SEL.phase);
+    ex.foldSingle = { phases: m.root.querySelectorAll(SEL.phase).length, folded: sec.classList.contains('is-folded'), toggle: sec.querySelector(SEL.phaseHead).getAttribute('data-phase-toggle'),
+      steps: sec.querySelectorAll('[data-step]').length };
+    const two = clone(F['plan-in-progress']);
+    two.progress.phases = [Object.assign({}, two.progress.phases[0], { state: 'done', total: 2 }), Object.assign({}, two.progress.phases[0], { state: 'active', total: 2 })];
+    const n = mount(two, { now: NOW['plan-in-progress'] });
+    ex.foldTwo = n.root.querySelectorAll(SEL.phase)[0].classList.contains('is-folded');
+  }
   {
     const j = clone(F['empty']);
     j.waiting = [{ what: 'odpowiedź', source: 'checkpoint', since: null, action: 'a', word: 'CP', link: { kind: 'doc', path: 'docs/plans/x.md' } }];
@@ -2071,6 +2085,10 @@ class RendererNodeTests(unittest.TestCase):
         self.assertEqual(f["s1"], {"folded": False, "expanded": "true"})  # kliknięcie rozwija
         self.assertEqual((f["otherPrevented"], f["s2"]), (False, False))  # inny klawisz nic nie robi
         self.assertEqual((f["enterPrevented"], f["s3"]), (True, True))  # Enter zwija
+        one = ex["foldSingle"]
+        self.assertEqual((one["phases"], one["folded"], one["toggle"]), (1, False, None), "the only phase is never folded")
+        self.assertGreater(one["steps"], 0, "its steps are on the page")
+        self.assertTrue(ex["foldTwo"], "a closed phase beside another one still folds")
         b = ex["banner"]
         self.assertEqual(b["openDoc"], ["docs/plans/x.md"])
         self.assertEqual((b["copyButtons"], b["noticeCopy"]), (0, 0))  # brak przycisków „Kopiuj” (karta, baner, komunikat)

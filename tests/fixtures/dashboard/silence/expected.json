@@ -254,6 +254,10 @@
       "run": "2026-01-11-demo-report",
       "spec": null,
       "status": "in_progress",
+      "steps": {
+        "done": 1,
+        "total": 2
+      },
       "title": "Plan: demo report"
     }
   ],

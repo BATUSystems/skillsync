@@ -757,6 +757,22 @@ def worktree_settings(project, root, manifest) -> dict:
     return dashboard_listen.worktree_settings(main)
 
 
+def plan_sources(project, root, manifest):
+    """`(sources, problems)` of `dashboard.plans`: read from the manifest of the MAIN checkout only (never a worktree's), with the consent of the machine config
+    (`dashboard_listen.plans_decision`). A broken manifest of the main checkout gives no source and a problem (never an exception: this is asked on the request path)."""
+    from .. import dashboard_listen, dashboard_plan_sources
+    try:
+        main = _main_manifest(project, root, manifest)
+    except ValueError as error:
+        return [], [str(error)]
+    unknown = dashboard_listen.blocking_unknown_keys(main)
+    if unknown:   # an unknown key of ANOTHER `dashboard.*` entry blocks `serve`; a project that asks for `dashboard.plans` is told why the plans are not read (never silently)
+        project = main.get("dashboard") if isinstance(main, dict) else None
+        asked = isinstance(project, dict) and project.get("plans") is not None
+        return [], ([f"dashboard.plans: ignored, another key of the dashboard configuration blocks the server ({str(unknown)[:200]})"] if asked else [])
+    return dashboard_plan_sources.plan_sources(main)
+
+
 def check_tab(project, root, manifest):
     """`(entry, code)` of the directory `root` as a tab: `code` None when it is the main checkout or a worktree that passes R2 and is not excluded (R3),
     else `worktree_rejected` / `worktree_excluded` (R1, the trace of work, is skipped for the directory a command is run in)."""

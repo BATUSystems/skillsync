@@ -524,6 +524,16 @@ Bramka kroków `[T]` czyta plan przebiegu z `<projekt>/docs/plans`. Gdy tego prz
 - Gdy przebieg nazywa więcej niż jeden plan (z `docs/plans` i zewnętrzny albo kilka w `docs/plans`), bramka sumuje kroki `[T]` wszystkich i każdy `PASS` dostaje ostrzeżenie `tests-gate-ambiguous: more than one plan names run <id> (<pliki>); the test steps of all of them are checked`.
 - Przy `--final` ustalenia (`tests-not-run`, `tests-waived`, `tests-step-not-marked`) dla planu zewnętrznego mają etykietę `external:<plik>`, a ostrzeżenie `plan-closure:` mówi `the plan of run <id> lies outside the project (<plik>); the Zamknięcie: line was not written`.
 
+#### Status specu przy planie `done` i przy `--final`
+
+`doctor` i `checkpoint --final` sprawdzają spec z linii `Spec:` nagłówka planu (plany z `docs/plans` i plan zarejestrowany przez `--plan`). Tylko ostrzeżenia: bez zapisu do specu i planu,
+bez zmiany kodu wyjścia i rekordu `final`. Plan bez linii `Spec:` nie dostaje żadnego.
+
+- `doctor`, plan `done`, spec ze statusem innym niż `implemented` i `superseded`: ostrzeżenie ``Plan <plik> is done but its spec <ścieżka> is still <status> (spec-not-implemented); set `Status: implemented` in the spec``.
+- `checkpoint --final` (plan zwykle jeszcze `in_progress`), spec wciąż `draft`: w `warnings` ``Plan <plik>: spec <ścieżka> is still draft (spec-not-implemented); GO plan sets `Status: approved` in the spec, closing the plan sets `Status: implemented` ``.
+- Spec nieczytelny albo bez znanego statusu, kilka linii `Spec:` albo wartość inna niż jedna ścieżka `docs/specs/<plik>.md` (bezwzględna, z `..`, z `\` albo `:`, spoza `docs/specs`, `README.md`): ostrzeżenie `spec-unreadable`; odrzuconej wartości komunikat nie powtarza.
+- Spec czyta się względem korzenia repozytorium planu (katalog nad jego `docs/plans`; dla planu zarejestrowanego to repozytorium ops, nie projekt), bez dowiązań po drodze (plik i katalogi, na Windows też junction) i do 512 KiB.
+
 #### `checkpoint --note`
 
 `--note TEKST` dopisuje do `.skillsync/runs/<run-id>/checkpoints.md` jedną linię `- HH:MM TEKST` (czas lokalny), którą czyta Kokpit; katalog i plik powstają w razie potrzeby, nowy plik zaczyna się linią `RUN=<iso>`. Kody wyjścia i JSON na stdout są takie same jak bez flagi.
@@ -589,11 +599,13 @@ Kody `retro-decide`: `PASS` 0, `BLOCKED` 2 (JSON z `reason`, bez zmian na dysku 
 |---|---|
 | `plan new <projekt> <slug> [--spec PLIK] [--json]` | nowy plik `docs/plans/<data>-<slug>.md` ze szkieletem planu (`draft`); istniejącego nie nadpisuje |
 | `plan check <projekt> <plik> [--json]` | kontrola formatu planu (F1–F6); tylko odczyt |
-| `spec approve <projekt> <plik> [--expect-sha SHA] [--json]` | zgoda „GO plan”: status speca `draft` → `approved` i usunięcie dopisku „czeka na … GO plan” (inne dopiski zostają) |
-| `plan approve <projekt> <plik> [--expect-sha SHA] [--json]` | zgoda „GO implement”: status planu `draft` → `approved` i usunięcie dopisku „czeka na GO implement”; plan łamiący F1–F6 dostaje `BLOCKED` ([blokada](#blokada-formatu-planu-przy-go-implement)) |
-| `plan archive <projekt> <plik> [--expect-sha SHA] [--json]` | status planu `done` → `archived` (poza kolejkami, bez `needsHuman`); zapis pod blokadą `.skillsync/locks/plan-status.lock` wspólną z przyciskami strony (zajęta po 5 s: `BLOCKED`, kod 2) |
-| `plan unarchive <projekt> <plik> [--expect-sha SHA] [--json]` | status planu `archived` → `done`; plan z linią `Porzucony:` wraca do `approved` i traci linię |
-| `plan abandon <projekt> <plik> [--expect-sha SHA] [--json]` | status [porzuconego](workflow.md#plan-porzucony) planu `approved` → `archived` z linią `Porzucony: <data UTC>`; inny plan = `BLOCKED` (kod 2); zapis pod tą samą blokadą i z audytem `.skillsync/audit/plan-status.jsonl` (`via: cli`); wynik: `reason`, `plan`, `from`, `to`, `sha`, `warnings` (np. nie zapisany audyt `done`) |
+| `spec approve <projekt> <plik> [--expect-sha SHA] [--manifest PLIK] [--json]` | zgoda „GO plan”: status speca `draft` → `approved` i usunięcie dopisku „czeka na … GO plan” (inne dopiski zostają) |
+| `plan approve <projekt> <plik> [--expect-sha SHA] [--manifest PLIK] [--json]` | zgoda „GO implement”: status planu `draft` → `approved` i usunięcie dopisku „czeka na GO implement”; plan łamiący F1–F6 dostaje `BLOCKED` ([blokada](#blokada-formatu-planu-przy-go-implement)) |
+| `plan archive <projekt> <plik> [--expect-sha SHA] [--manifest PLIK] [--json]` | status planu `done` → `archived` (poza kolejkami, bez `needsHuman`); zapis pod blokadą `.skillsync/locks/plan-status.lock` wspólną z przyciskami strony (zajęta po 5 s: `BLOCKED`, kod 2) |
+| `plan unarchive <projekt> <plik> [--expect-sha SHA] [--manifest PLIK] [--json]` | status planu `archived` → `done`; plan z linią `Porzucony:` wraca do `approved` i traci linię |
+| `plan abandon <projekt> <plik> [--expect-sha SHA] [--manifest PLIK] [--json]` | status [porzuconego](workflow.md#plan-porzucony) planu `approved` → `archived` z linią `Porzucony: <data UTC>`; inny plan = `BLOCKED` (kod 2); zapis pod tą samą blokadą i z audytem `.skillsync/audit/plan-status.jsonl` (`via: cli`); wynik: `reason`, `plan`, `from`, `to`, `sha`, `warnings` (np. nie zapisany audyt `done`) |
+
+`--manifest PLIK` w `spec approve` i `plan approve|archive|unarchive|abandon`: manifest projektu z pliku poza repozytorium (np. repozytorium planów bez `.github/.skillsync.yaml`); katalog projektu, plik dokumentu i blokada zostają pod `<projekt>`, obok pliku manifestu nic nie powstaje. Zły plik (brak, katalog, zły YAML, nie mapa): `BLOCKED` (kod 2) z `--manifest` w `reason`, dokument bez zmian. Bez flagi zachowanie bez zmian. Plik manifestu służy tylko do odczytu projektu: raporty `pre-implement`, lokalne przebiegi i audyt `plan abandon` (`.skillsync/audit/plan-status.jsonl`) są pod `<projekt>`, a datowanie planu przy `plan abandon` czyta ustawienie `workflow.specs.tracked` z `<projekt>/.github/.skillsync.yaml` (bez niego decydują reguły ignore gita), nie z pliku `--manifest`.
 
 `--expect-sha` to 40-znakowe sha bloba gita pliku w wersji pokazanej użytkownikowi (inny plik = odmowa). Wynik JSON ma pole `warnings` (ostrzeżenie `preImplement`; nie zmienia statusu ani kodu). Kody: `PASS` 0, `BLOCKED` 2. `spec snapshot` opisano niżej.
 
@@ -852,7 +864,7 @@ Kokpit z żywym odświeżaniem (SSE), przyciskami zgód i logowaniem kontem. Bez
   Nazwa `Host` musi być nazwą lub adresem z SAN certyfikatu serwera. **Na gnieździe TLS dostępne ścieżki** (stała `TLS_ALLOWED_PATHS` w `dashboard/tls.py`, jedno miejsce):
   otwarte bez sesji `TLS_OPEN_PATHS` (`/healthz`; powłoka strony `/`, `/index.html`, `/assets/*` i statyczne `/api/descriptions`, bez żadnych danych projektu; `/_identity/cert-session`,
   `/_api/v1/session`, `/_api/v1/logout`; zgody `/api/approve`, `/api/feedback-approve`, `/api/plan-status`, które sprawdza bramka zgód: sesja, rola `approver`, CSRF)
-  oraz odczyty danych `TLS_DATA_PATHS` (`/api/status`, `/api/tabs`, `/api/history`, `/api/doc`, `/api/tests`). Każdy odczyt danych, także `GET` i `HEAD`, wymaga w TYM żądaniu
+  oraz odczyty danych `TLS_DATA_PATHS` (`/api/status`, `/api/tabs`, `/api/history`, `/api/plans`, `/api/plan-doc`, `/api/doc`, `/api/tests`). Każdy odczyt danych, także `GET` i `HEAD`, wymaga w TYM żądaniu
   żywej sesji `cert`: odcisk połączenia równy odciskowi sesji, odcisk w zatwierdzonym rejestrze zespołu, zespół włączony. Bez tego odpowiedź to 401 (`cert_required`: brak certyfikatu,
   `not_a_member`: certyfikat spoza rejestru, `cert_session_required`: członek bez sesji) albo 403 `registry_unavailable` (rejestru nie da się odczytać: nikt nie wchodzi), bez danych projektu.
   Ścieżka dopisana do `TLS_ALLOWED_PATHS`, a nie do `TLS_OPEN_PATHS`, jest za sesją. Wyłączone (404 `tls_path_off`, także z ważną sesją): prototypy, link logowania, ramka, przekazanie sesji,

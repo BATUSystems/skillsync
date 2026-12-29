@@ -509,6 +509,10 @@ class PlanClosureStamp(WorkflowFixture):
     def put(self, text, name=None):
         path = descend(self.root, name or self.PLAN)
         path.parent.mkdir(parents=True, exist_ok=True)
+        spec = descend(self.root, 'docs/specs/demo.md')   # the spec of `TAIL`: a missing one is a `spec-unreadable` warning at --final
+        if not spec.exists():
+            spec.parent.mkdir(parents=True, exist_ok=True)
+            spec.write_text('# Spec: demo\n\nStatus: approved\n', encoding='utf-8')
         path.write_bytes(text.encode('utf-8') if isinstance(text, str) else text)
         return path
 

@@ -1,4 +1,4 @@
-"""CORE-2000-UNIFIED U-7: the buttons of the tab "Historia" of a server with several worktrees, clicked in a real browser: archive, bring
+"""CORE-2000-UNIFIED U-7: the buttons of the view "Zakończone" (the former tab "Historia", opened from the list of plans: `/?view=done`) of a server with several worktrees, clicked in a real browser: archive, bring
 back and abandon through the session and CSRF, the audit with the account of the session, the refusals after the file or the session changed.
 
     python3 -m unittest discover -s tests/e2e/unified -p 'unified_history_e2e.py'
@@ -70,6 +70,7 @@ class HistoryTests(BrowserCase):
         owned = "docs/plans/2026-01-06-zarchiwizowany.md"
         own = "docs/plans/2026-01-11-tylko-drugi.md"
         write(descend(worktree, own), plan("Plan tylko w drugim katalogu", "archived"))
+        write(worktree / ".skillsync" / "dashboard-attach", "")   # the default mode `attached`: only a worktree with the marker is a tab
         old = datetime.fromisoformat(OLD).timestamp()
         for root in (self.project, worktree):
             for found in (root / "docs" / "plans").glob("*.md"):
@@ -92,7 +93,7 @@ class HistoryTests(BrowserCase):
         found = self.run_script("history", {"page": f"http://127.0.0.1:{server.port}", "account": ACCOUNT, "rows": context,
                                             "audits": [str(root / ".skillsync" / "audit" / "plan-status.jsonl") for root in (self.project, worktree)]},
                                 self.start_chrome())
-        self.assert_all_pass(found, tuple(f"HIS-{number}" for number in range(1, 9)))
+        self.assert_all_pass(found, tuple(f"HIS-{number}" for number in range(1, 10)))
         # the audit of a change lies in the working copy that owns the plan
         self.assertIn("tylko-drugi", (worktree / ".skillsync" / "audit" / "plan-status.jsonl").read_text(encoding="utf-8"))
 

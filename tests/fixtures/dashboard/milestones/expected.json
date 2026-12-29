@@ -697,6 +697,10 @@
       "run": null,
       "spec": null,
       "status": "in_progress",
+      "steps": {
+        "done": 1,
+        "total": 2
+      },
       "title": "Plan widoku katalogu"
     },
     {

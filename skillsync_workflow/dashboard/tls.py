@@ -44,7 +44,7 @@ MAX_HANDSHAKES = 32   # handshakes running at once; a connection beyond it is cl
 # answered behind the session, never open.
 TLS_OPEN_PATHS = frozenset({"/healthz", "/", "/index.html", "/api/descriptions", "/_identity/cert-session", "/_api/v1/session", "/_api/v1/logout",
                             "/api/approve", "/api/feedback-approve", "/api/plan-status"})
-TLS_DATA_PATHS = frozenset({"/api/status", "/api/tabs", "/api/history", "/api/doc", "/api/tests"})
+TLS_DATA_PATHS = frozenset({"/api/status", "/api/tabs", "/api/history", "/api/plans", "/api/plan-doc", "/api/doc", "/api/tests"})
 TLS_ALLOWED_PATHS = TLS_OPEN_PATHS | TLS_DATA_PATHS
 TLS_ASSET_PREFIX = "/assets/"   # the static files of the page (`dashboard.http.ASSET_NAME_RE` decides which names exist)
 _SAN_RE = re.compile(r"X509v3 Subject Alternative Name:[^\n]*\n\s*([^\n]+)")

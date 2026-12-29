@@ -11,7 +11,7 @@ this skill supplies the page (`assets/`: HTML, CSS, JS) and the descriptions (`d
 `feature` skill in the project and shows them as a page called **Cockpit** (a browser, also through an SSH tunnel), refreshed live
 while the agents work. The page state is the same JSON as `skillsync dashboard show` (contract `schema: 1`,
 `docs/dashboard-contract.md` in the skillsync repo). It does not execute commands from data. It writes only actions from a logged-in
-session: consents (below: "Consent and word buttons"), plan statuses in History and actions on prototypes.
+session: consents (below: "Consent and word buttons"), plan statuses in "Finished" and actions on prototypes.
 
 ## Starting
 
@@ -31,7 +31,7 @@ skillsync dashboard detach <directory> [--json]   # detaches a worktree (removes
   commands; a later layer wins per file).
 - `--detach` starts the server in the background (waits up to 30 s for the page, prints the address, the console goes to a log in the machine's state directory; `BLOCKED` `detach_failed` / `detach_timeout`). `dashboard stop` stops the page servers of this project, also foreground ones (codes: 0 stopped or there was nothing to stop, 1 still running, 2 refusal, 3 `--dry-run`); the project server is shared, so it closes the page for all tabs.
 - Without port flags one page socket on **5140** (all interfaces): anyone who reaches it reads, and consents are given only by a logged-in session of an account with the `approver` role, locally or through TLS. The same process serves the prototypes from a **second origin** (`--prototype-port`; by default the page port plus 2, and when it is busy, the next free one). Page ports **5100–5199** (never 4444–4448, 9222, 9333); another number for the only socket: `--page-port`. One project
-  server per git project (below: "Worktree tabs and History"); the port is chosen per project. A busy port = BLOCKED with the port
+  server per git project (below: "Plan list, worktree tabs and Finished"); the port is chosen per project. A busy port = BLOCKED with the port
   number and the owner (no fallback to another port; a taken page port plus 2 does not block the start, and a warning names the owner and the port of the prototype origin); a server of an older version = `legacy_server` (stop it; repo: `docs/upgrading.md`).
 - Page listening: `--read-bind`, then `dashboard:` (`local_only`, `read_bind`, `approve_bind`) in the manifest, then in the machine config, finally `0.0.0.0`. `approve_bind` works only with `--approve-port`; set in the default mode it changes nothing and `serve` prints a warning.
   A phone on the same network opens `http://<machine IP>:5140/` (addresses: `dashboard url <project> --lan`), but only reads: consents and `approver` login require loopback or TLS
@@ -70,16 +70,20 @@ skillsync dashboard detach <directory> [--json]   # detaches a worktree (removes
 - **The agent does not run `skillsync identity pair`, does not open the pairing address, does not read or change the `identity` store and does not use a paired browser for consents.** It is the consent of the user, like the password of an `approver` account.
 - After pairing give the user the address from `dashboard url` (`skillsync.localhost`). Safari stays with the password.
 
-## Worktree tabs and History
+## Plan list, worktree tabs and Finished
 
 One page (one project server) serves the working directories of a git project: the main checkout always has a tab, and a worktree only when it is **attached**
-(`skillsync dashboard attach`) or pinned by `dashboard serve` run in it; the tabs stand at the top of the page, and the "History" tab is at the end of the bar.
-The inside of a tab is the ordinary Cockpit of that directory (progress, consents, questions, tests, documents), with its own plan and run. The tab registry
-refreshes itself, so attaching and detaching work without a restart of the server (a detached tab disappears after two refreshes).
+(`skillsync dashboard attach`) or pinned by `dashboard serve` run in it. With more than one tab the left panel is the **plan list** of the whole server
+(`GET /api/plans`), not a tab bar; tabs stay the server model (consents, write protection, `?tab=`). The selected plan shows the ordinary Cockpit of its worktree. The tab registry refreshes itself (no server restart).
+
+- **Plan list.** A one-line row: title, status, % of steps, the alias from the `Card:`/`Karta:` line; the full title in `aria-label`. Groups: `Release:`, `Milestone:`, "No version"; a status filter (default "Active"), arrows and Enter.
+  Above the list the fixed items "Milestones" and "Finished". Addresses: `/?p=<id>` (a plan), `/?view=done`, `/?view=milestones`; the old `/?tab=<id>` redirects to the plan of that tab (without a plan: to "Other worktrees"), `?tab=history` to "Finished", `?tab=milestones` to Milestones.
+- **Plan to worktree link** is computed by the server from files, without `dashboard attach` and without git: the `Directory:`/`Katalog:` line (`worktree <name>`), and when it is missing, the run directory from `Run:`/`Przebieg:`. States: `linked`, `none` ("No realisation"), `ambiguous` (clashing names), `linked-hidden` (a hidden worktree, with the reason `unattached`, `inactive` or `limit`; no progress and no consents). With several candidates: the newest write of the run, the chip "Newest of N chosen". A consent goes to the plan worktree (`tab`).
+- **"Other worktrees"** is a section, folded by default, of worktrees without a plan: branch, last activity and the reason it is hidden.
+- **Read-only plans.** The key `dashboard.plans` (manifest of the main checkout, `dashboard.plans.roots` in the machine config; `docs/manifest.md`) adds plans from another repository with the chip "read only": no consents and no status change, content from `GET /api/plan-doc?p=<id>`. Core 2.11.x blocks `serve` on this key: add it when all machines have 2.12.0.
 
 - **Adding a tab.** `skillsync dashboard serve` without server-settings flags, run in a directory of a git project with a running project server, opens no sockets:
-  it adds a tab for that directory and prints its address (`/?tab=<id>`) as the **last line of stdout**
-  (messages go to stderr). Without a running server the same command starts the project server: the root is the main checkout, the start tab is the directory it was run in.
+  it adds a tab and prints its address (`/?tab=<id>`) as the **last line of stdout** (messages to stderr). Without a running server the same command starts the project server: the root is the main checkout, the start tab is the directory it was run in.
   Only a directory that is the main checkout or a worktree with a valid git back link, and is not excluded, gets a tab; exclusion is the file
   `.skillsync/no-dashboard` or the list `dashboard.worktrees.exclude` in the manifest. Adding pins the start directory (always visible), and its tab counts toward the limit of 16.
   The address of the own tab is also given by `skillsync dashboard url` run in its directory; a directory without a tab gets `BLOCKED`.
@@ -87,44 +91,36 @@ refreshes itself, so attaching and detaching work without a restart of the serve
   and the exclusion, then writes the marker `<directory>/.skillsync/dashboard-attach`; `dashboard detach <directory>` removes it. Both commands can be repeated,
   need no server and write nothing else; `<directory>` is the root directory of the worktree; for the main checkout it is a `PASS` without a write. `BLOCKED` (exit 2):
   `invalid_project`, `worktree_rejected`, `worktree_excluded`, `marker_unsafe` (`.skillsync` or the marker is a link), `marker_failed`.
-  The marker is a convenience, not access control (like `no-dashboard`). `feature` attaches when it creates a worktree and when a plan starts or resumes in it, and a
+  `feature` attaches when it creates a worktree and when a plan starts or resumes in it, and a
   `dispatch` card after `ASSIGN`; it detaches after handing over to the base (`direct`), after `READY` or after the PR is closed (`pr`) and when the plan is abandoned, not at `done` alone
   nor at `CP` in `pr`. A failed attach is a warning, not a stop.
 - **Tab visibility.** An attached tab does not depend on a trace of work. Attached tabs inactive for longer than 7 days (`dashboard.worktrees.inactive_days`)
   and over the limit of 16 visible ones sit under "show all" (reasons `inactive`, `limit`); worktrees that are not attached are there with the reason `unattached`, without a path.
   The activity of an attached worktree includes the time of the marker: a repeated `attach` refreshes only that time and brings back an `inactive` tab.
-  Exclusion wins over attaching. Tabs are sorted by last activity, the main checkout first; a tab with a pending consent is marked.
-  `dashboard.worktrees.mode: auto` in the manifest of the main checkout restores the choice of 2.2.x and older (a worktree with a trace of skillsync work gets a tab: an entry
-  in `.skillsync/runs/`, or a plan or spec that differs from the main checkout; without a trace the reason `trace`), and the marker has no meaning. A core 2.2.x or older does not know
-  the `mode` key and ends `serve` as `BLOCKED`: add the key when all machines of the project have 2.3.0.
-- **Bar with one tab.** With one visible tab the bar is drawn when there are worktrees under "show all" (any reason): that tab
-  and "show all", without "History"; also when the selected tab disappeared, `?tab=` names an unknown tab or a consent of another tab ended with
-  an outcome to show. Without that the bar is not drawn. The "Milestones" item (below) is also on the bar with one tab when the project has milestones
-  (next to a tab that disappeared only while its view is open). About a tab that disappeared the page says that the worktree was "removed or detached"; about a tab hidden as inactive or over the limit it says that the tab is hidden and the worktree still exists (attach it: `skillsync dashboard attach DIR`).
+  Exclusion wins over attaching. Order: last activity, the main checkout first; a pending consent is marked.
+  `dashboard.worktrees.mode: auto` in the manifest of the main checkout restores the choice of 2.2.x and older (a worktree with a trace of skillsync work gets a tab: an entry in `.skillsync/runs/` or a plan or spec that differs from the main checkout; no trace: reason `trace`), and the marker has no meaning. A core 2.2.x or older
+  ends `serve` as `BLOCKED` at the `mode` key: add it when all machines have 2.3.0.
+- **Tab bar** (a server without `/api/plans` or one visible tab): drawn when there are worktrees under "show all" or a tab disappeared ("removed or detached"; hidden: `skillsync dashboard attach DIR`).
 - **Consents.** A consent is always for the worktree and sha of its own tab (the `tab` field of the request); other tabs do not see it. One `approver` session works on all tabs.
-  Consents, routes with `?tab=`, the write protection and the view without login concern the visible tabs: a worktree without a tab accepts no consents from the page until you attach it.
+  Note: a worktree without a tab accepts no consents from the page until you attach it.
 - **Standalone server.** When a project server is running and any server-settings flag is given (ports, bind, hosts, proxy and addresses, `--allow-*`, `--local-only`, `--secure-cookies`, `--single-origin`, `--session-url`, `--poll`, `--verbose`),
   a separate server with one tab starts, which other directories do not join and which `dashboard url` without `--port` picks only when no project server runs
-  (address: `dashboard url --port N`). When no project server is running, these flags start the project server. A standalone server is always started by `--standalone`, `--no-approvals`,
-  `--layer` and `--read-port` without `--approve-port`. The kind of a server is set at start and does not change.
-  A preview with another layer (`--port <port> --no-approvals --layer core=<worktree>/library`) is always a standalone server on its own port.
-- **Cards (agents)** do not assign ports by hand: they attach their worktree (`skillsync dashboard attach <worktree>`), and the address of the tab
-  is given by `skillsync dashboard url` in the worktree; `dashboard serve` in their worktree adds and pins a tab and prints the address.
-  `--all-tabs` (the addresses of all tabs, the own one last) is for a human; cards do not use it.
+  (`dashboard url --port N`). When no project server is running, these flags start the project server. A standalone server is always started by `--standalone`, `--no-approvals`,
+  `--layer` and `--read-port` without `--approve-port`; the kind is set at start.
+  A preview with another layer (`--port <port> --no-approvals --layer core=<worktree>/library`) is always standalone.
+- **Cards (agents)** do not assign ports by hand: they attach their worktree (`dashboard attach <worktree>`), and the address is given by `skillsync dashboard url` in the worktree; `dashboard serve` in their worktree adds and pins a tab and prints the address.
+  `--all-tabs` is for a human; cards do not use it.
 - **Reading.** The page (and the read socket) exposes the status, documents and tests of all tabs of the project (paths, branches, HEAD, plan contents); the boundary is the exclusion of a worktree.
 - **Server terminal.** The project server runs as long as its process does: closing the terminal it was started in closes the page for all tabs (the page and `url` warn about it).
-  After the connection is lost it is enough to run `skillsync dashboard serve` again in any directory of the project.
-- **History** is a tab with finished plans (`done` and `archived`) of all registered tabs (plans of worktrees that are not attached do not appear in it; tracked ones are visible in the main checkout after the merge), grouped by tab (address `/?tab=history`); it also shows abandoned `approved` plans
-  (no `[x]`, no local run, unchanged for over 14 days according to git) with the action "Abandon". The preview of a plan is read-only, but with the actions "Archive", "Abandon" and "Restore" (for an `approver` session). The same file visible in several
-  worktrees is shown once with the number of copies. Historical plans are only in History, not in the plan menu of a tab, but only on a server with more than one tab (a server with one tab shows the menu as before).
-  A `done` plan has an "Archive" button, an abandoned `approved` one "Abandon", an `archived` plan "Restore" (an abandoned one returns to `approved`, another to `done`); each asks for confirmation, other statuses have no button. The counter of the tab is the `count` of `GET /api/history`, read in the background only while the browser tab is visible
-  and at most every 60 s (at once after History is opened and after a successful status change); the field `tabs[].history` of `/api/tabs` is only a hint (until the first read the bar shows its largest value). The write changes the `Status` line of the plan (abandoning and restoring also the `Porzucony:`/`Abandoned:` line) (route `POST /api/plan-status`, an `approver` session with CSRF, the `tab` of the file's owner, sha check, an audit row in
-  `.skillsync/audit/plan-status.jsonl` of the tab's directory) and dirties the `git status` of that worktree; it does not touch `approvals.jsonl`. Excluded worktrees have no plans in History.
+  After the connection is lost, run `skillsync dashboard serve` again.
+- **Finished** (`/?view=done`; on a server without `/api/plans` the "History" tab, `?tab=history`) are the `done` and `archived` plans of the registered tabs (not attached worktrees have none; tracked ones show in the main checkout after the merge) and abandoned `approved` ones
+  (no `[x]`, no local run, unchanged for over 14 days according to git). The preview is read-only; the actions "Archive" (`done`), "Abandon" (an abandoned `approved`) and "Restore" (`archived`; an abandoned one returns to `approved`, another to `done`) are in the "⋯" menu of the row,
+  for an `approver` session, each with confirmation and only for a plan with a worktree. The same file in several worktrees is one row with the number of copies; finished plans are not in the active list. The counter from `GET /api/history` refreshes in the background at most every 60 s. The write changes the `Status` line (abandoning and restoring also `Porzucony:`/`Abandoned:`) through `POST /api/plan-status` (an `approver` session, CSRF, the `tab` of the owner, sha check, audit `.skillsync/audit/plan-status.jsonl`), dirties the `git status` of the worktree and does not touch `approvals.jsonl`.
 
 ## Milestones (project view)
 
 When the source checkout of the project has milestones (`docs/milestones/M<n>-*.md`) or a release plan with a release heading (`docs/releases.md`; the `milestone` skill),
-the bar has the item **"Milestones"** at the project level, between the worktree tabs and "History" (address `/?tab=milestones`). The item is there when the status
+the plan list (the bar, when the server has no `/api/plans`) has the item **"Milestones"** at the project level (address `/?view=milestones`). The item is there when the status
 of the tab on the page has `milestones`; with an undetected source checkout it is not, and the warning `milestone-unverified` stands in the "Progress" view. It shows
 the same data whatever tab is selected:
 
@@ -132,7 +128,7 @@ the same data whatever tab is selected:
 - the list of milestones in the layers of the graph with a text description of the dependencies, a bar of packages and requirements (the whole and every slice of a release), "ready to start",
   open gates, the decision log, a view by release, errors and warnings and a tracker badge with the time of the read (only from the cache of the reads
   `.skillsync/milestone-tracker.json` after `skillsync milestone tracker --run`; the page does not ask the tracker);
-- with a package that has a plan, the name of the worktree with a link to its tab only when it is exactly one registered tab (otherwise "no tab");
+- with a package that has a plan, the name of the worktree with a link to its plan only when it is exactly one registered tab (otherwise "no tab");
   in a worktree tab a plan with a `Milestone:` line has a link to the package;
 - the documents of the milestones and of the release plan in the **Documents** tab as the group `milestones`, only in the tab of the source checkout (usually the main checkout;
   copies in worktrees are not shown, and a `standalone` server in a worktree shows the data without a preview of these documents). The release plan has no status badge
@@ -325,7 +321,7 @@ The "Tests" tab (hidden until the first run) shows the test results of plan step
 
 | File | Role |
 | --- | --- |
-| `index.html` | the roots `<div id="wtabs">` (the tab bar, `createTabBar`; hidden with one tab, unless there are hidden worktrees, milestones or an alert of the bar), `<div id="whistory">` (History, `createArchiveView`; hidden until selected), `<div id="wmilestones">` (the "Milestones" view, `createMilestoneView`; hidden until selected) and `<div id="app">` (the page of a tab); in `<head>` `app.css` and `theme.js`; scripts: `dashboard-render.js`, then `app.js` |
+| `index.html` | the roots `<div id="wplans">` (the plan list, `createPlanList`; on a server without `/api/plans` the tab bar `<div id="wtabs">`, `createTabBar`), `<div id="whistory">` (History, `createArchiveView`; hidden until selected), `<div id="wmilestones">` (the "Milestones" view, `createMilestoneView`; hidden until selected) and `<div id="app">` (the page of a tab); in `<head>` `app.css` and `theme.js`; scripts: `dashboard-render.js`, then `app.js` |
 | `dashboard-render.js` | the **renderer**: a pure view JSON (`schema: 1`) → DOM, the whole page skeleton, the icon sprite, collapsed descriptions, consents; the same file is loaded by the Skippster webview |
 | `app.js` | the **page adapter**: `fetch` of `/api/status`, `/api/doc`, `/api/approve` (headers `X-Status-Board: 1` and `X-Skillsync-CSRF`), `/api/descriptions`, the session (`/_api/v1/*`) and `/api/prototypes`; on a server with tabs also `/api/tabs`, `/api/history`, `/api/plan-status`, `/api/feedback-approve` and the parameter `?tab=<id>` (status, documents, tests, `/events`); SSE `/events` with polling every 5 s and a 40 s watchdog (no stream and no polling for a removed tab); `localStorage` (`dashboard:plan`, `dashboard:theme`, and with tabs `dashboard:plan:<tab>`, `dashboard:view:<tab>` and `dashboard:terminalNote`); the theme; the address `#hash`; a clock every 1 s; keys at the document level |
 | `theme.js` | the theme before the first paint (remembered or system) |
@@ -354,7 +350,7 @@ The layout depends on the width of the host column, not of the window: `.dash-wr
 A host with its own CSS takes over from `app.css` the rules of the classes listed above and `.note` (muted explanation lines), `details.about` (collapsed descriptions), `.q-summary`, on the tab bar `.wt-wait` and `.wt-ro`, in History `.wh-note`, the rules `.meta:not(.is-open) [data-more]` (the hidden secondary facts of the header), `.side-more.is-narrow-only` (hidden in the wide layout; in the narrow one shown only as `.side-more.is-narrow-only:not([hidden])`) and `.skip-link` (off screen while it has no focus), as well as the `[hidden]` rules for elements that get `display` from a class; it also gives `.dash-wrap` a defined width (an inline-size container has no width of its own content).
 
 The renderer is a UMD: `window.DashboardRenderer` in the browser, `module.exports` in Node. Exports:
-`create(root, deps)` (alias `createDashboard`), `createTabBar(root, deps)` (the bar of worktree tabs with alerts), `createArchiveView(root, deps)` (the History view: list, preview, confirmation), `buildSprite(doc)`, `SPRITE` (the data of the `i-…` symbols), `version`, `defaultTexts` (the built-in Polish `ui.*` catalog, `DEFAULT_TEXTS`; generated from `pl.json` by `scripts/sync_renderer_defaults.py`, do not edit by hand).
+`create(root, deps)` (alias `createDashboard`), `createTabBar(root, deps)` (the bar of worktree tabs with alerts), `createPlanList(root, deps)` (the plan list, "Other worktrees", the link), `createArchiveView(root, deps)` (the "Finished" view), `buildSprite(doc)`, `SPRITE` (the data of the `i-…` symbols), `version`, `defaultTexts` (the built-in Polish `ui.*` catalog, `DEFAULT_TEXTS`; generated from `pl.json` by `scripts/sync_renderer_defaults.py`, do not edit by hand).
 The tab bar and History use about 90 keys `ui.wt.*` and `ui.history.*` (they are in `defaultTexts`, so a host with its own catalog, like Skippster, gets them at once); a host without tabs (one tab, an editor webview) does not call these functions and supplies nothing, and a host that calls them passes `deps.t` and its own roots (`createTabBar(root, {t, panel, panelId, archivePanel, onSelect, onToggleAll, onDismiss})`, `createArchiveView(root, {t, mountHtml, onSelect, onAction, onConfirm, onCancel, onMore, onReload, onDismiss, onLogin, panelId})`).
 `create` changes only its own root: it adds to `root` the class `dashboard-root`, the sprite (skipped with `deps.sprite === false`,
 when the host has its own) and a skeleton with fixed identifiers (`title`, `meta`, `live`, `planBtn`, `planBtnText`, `planAuto`, `planMenu`, `metaMore` (when there are secondary facts), `sideMore`, `account`, `sessionBar`, `waitBanner`, `attentionTitle`, `attentionItems`, `fbHost`,

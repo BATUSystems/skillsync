@@ -19,6 +19,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Core project settings:** the selector is configured, and the timeout of the `skillsync-unit` check is 19500 s (was 180 s). A full fallback of the `[T]` step needs `test-run --timeout 19500`.
 - **Skills and roles (PL and EN):** `smart-test`, `workflow/references/test-run.md`, `workflow/references/configuration.md`, `skillsync`; agents `test-runner` and `implementer` run the `[T]` step through `test-run --selected`.
 - **Local manifests:** `workflow.testing` and `workflow.validation` in a local manifest replace the core lists (`workflow.testing`: `rules`, `wide_paths`; `workflow.validation`: `checks`); the `selector` map stays. Remove both keys after the upgrade (see `docs/development.md`).
+- `skills/workflow/references/test-run.md` (PL and EN): a shared full run for several runs (for example a release candidate in a separate run on the same
+  machine) is not attached with `--import` and does not bypass the `[T]` gate: the package step keeps its own `test-run`, and the plan “Result” references
+  the shared run (run id, steps and the commit sha the runs were made on).
+- `skills/skillsync/SKILL.md` (PL and EN): the `plan approve|archive|unarchive|abandon` row shows `--manifest FILE` (a plans repository without a manifest; the same flag
+  in `spec approve`, details in the generator's `docs/cli.md`; CORE-2120-SPEC-APPROVE-MANIFEST).
 
 ## [2.11.0] - 2026-12-28
 

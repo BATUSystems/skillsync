@@ -18,7 +18,7 @@ files:
   skills/codereview/references/diff-signals.md: c67d00330218ec36151457cae541d2fe0c564d131afa686f30e359aa122c16e3
   skills/codereview/references/summary-template.md: 633304616a287aa7f3d9079c92982c165621ca262f717c2c1d16e27648a5d76e
   skills/codereview/references/worktree.md: f53aeb1e4ed97f079508c8742c30f9dd08db1e0d49bf278d90001a54682608ef
-  skills/dashboard/SKILL.md: d3b672e938854ab992affbaf6cc17ce9af9224507783276d3c9cb095ea8c5b3c
+  skills/dashboard/SKILL.md: d7f13f8c8af2314721d89b108e8b026878ec2c6e0c1d60faa5b53152bd39d853
   skills/dispatch/SKILL.md: 3968d2dc159c36c9f6eab0d1d49bd9c95b5088fb051301eb09d9776df68f090d
   skills/dispatch/references/claude.md: 7b7a1ee504de634d5986cb004d415cd66eee256dc2c40dc1dc0d26cba61aa188
   skills/dispatch/references/codex.md: ace8e6ddde9021c8e398ba068e7d2b8cb64ecc1798144eacd6e71a5847931d46
@@ -75,7 +75,7 @@ files:
   skills/prototype/references/screen-patterns.md: b3dceedc074827ee0e099eccdc0e26f042f867ab790e59651a71128de7e12bf0
   skills/prototype/references/style.md: 39706f7d4447db70319f0ccf1d3007c133ba4bf7e9fbd453a6b897f9baffa423
   skills/prototype/references/theme-check.md: e760f081b868b1d5f971d764e23fa46d93d9c4d88370dd340e052990159514d6
-  skills/skillsync/SKILL.md: f40345dc4e839e07d61037945b04bed41fbe0465b0546895ad5ff9c2bcb1783c
+  skills/skillsync/SKILL.md: 5c476f1e57c33dc581041a1710bc6313b12d16ef12196b744a78decdb98c52ce
   skills/skillsync/references/authoring.md: 63b81c826c53fc85635bcecb91272ce6b2b9195e84b92e848ac445f67ddf89f2
   skills/smart-test/SKILL.md: cbdf84c626c449b7d5455786d4b31fc7e8c072fba4e0587b916628b375a16cf4
   skills/test-env/SKILL.md: da34c956d6e0348c113b18926de42679fc2ffd2335b62057a0c0cd4da18a8654
@@ -91,6 +91,6 @@ files:
   skills/workflow/references/planning.md: bb9fefc0e8c4f5d68b0be0230bb2f8242571835636fca268c003c5c1f2c75998
   skills/workflow/references/release.md: 8546442d04b3a48f068d441d95e5d20dbc1b4d62e6b3e246c9e747be0bdedbca
   skills/workflow/references/review.md: 83c9f5aa395bd87ca1de9a4c7f6ccb4e32f704ed924e5f148b72df44ed3e7e2c
-  skills/workflow/references/test-run.md: 16296ca1a33a92d95f68e0a72a98fb9853fe8ffe390edd9b30a151e5c357fa2a
+  skills/workflow/references/test-run.md: ec6c5aa5c64be44700dc913c278b4d87feea40c2116855f1642b1dcf39bb5488
   skills/workflow/references/tools.md: fe3a7fdd521a3dad87fcc2346308a36cdaed22c55e7f4c025eb2e52e93e03a09
 schema: 1

@@ -308,6 +308,10 @@
       "run": "2026-01-12-demo-release",
       "spec": "docs/specs/2026-01-12-demo-release.md",
       "status": "in_progress",
+      "steps": {
+        "done": 2,
+        "total": 2
+      },
       "title": "Plan: demo release"
     }
   ],

@@ -243,6 +243,10 @@
       "run": "2026-01-11-demo-export",
       "spec": "docs/specs/2026-01-11-demo-export.md",
       "status": "draft",
+      "steps": {
+        "done": 0,
+        "total": 2
+      },
       "title": "Plan: demo export"
     }
   ],
