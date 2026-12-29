@@ -41,6 +41,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   A bad manifest file (missing, a directory, invalid YAML, not a mapping) is `BLOCKED` (exit 2) with `--manifest` in the reason and the document unchanged. Without the flag nothing changes.
 ### Changed
 
+- **On Windows the process environment block is read once per state of `os.environ`, not on every `redact` (CORE-2120-MASK5-WIN).** `common._environment_items()` remembers
+  the block of `GetEnvironmentStringsW` together with a snapshot of `os.environ`; any change of `os.environ` (set, delete, `mock.patch.dict`) makes the next call read the block again,
+  so the set of masked names does not change. This returns the cold `build_status` of the dashboard on Windows to the time before the MASK-5 masking. A variable changed by native
+  code without going through `os.environ` is seen only after the next change of `os.environ` (see [docs/security.md](docs/security.md)). Breaking: None.
 - A server 2.11.x does not know the key `plans` of the `dashboard` section: with it in the manifest `dashboard serve` there is BLOCKED (like any unknown key). Add `dashboard.plans` only when every machine has 2.12.0
   ([docs/upgrading.md](docs/upgrading.md)). Without the key nothing changes.
 
