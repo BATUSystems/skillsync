@@ -791,8 +791,9 @@ class WriteRefused(Exception):
     """A `before_write` callback of a writer said no, under the lock of the write: nothing was written."""
 
 
-# `[thread, secrets]` of the open `secrets_scope`, or None. The thread is kept because a Python that lets a new thread inherit the context of
-# its parent (`-X thread_inherit_context`, the default of the free-threaded build) must not hand the old list to it.
+# `[thread, secrets, memory]` of the open `secrets_scope`, or None. The thread is kept because a Python that lets a new thread inherit the context of
+# its parent (`-X thread_inherit_context`, the default of the free-threaded build) must not hand the old list to it. `memory` maps a whole input
+# string to what `_redact` gives for it with that list (`_scope_memory`).
 _SECRETS_SCOPE = ContextVar('skillsync_secrets_scope', default=None)
 
 
@@ -800,19 +801,25 @@ _SECRETS_SCOPE = ContextVar('skillsync_secrets_scope', default=None)
 def secrets_scope():
     """`masking_secrets` (so `redact`) inside uses the environment secrets read once here (also when there are none), in this thread only. For a command that runs
     once and ends; never around a long running process (a server), which must mask a secret set while it runs, and never around a `yield` or
-    an `await`. The list is dropped at the exit, so a copy of the context kept from inside reads the environment again."""
-    scope = [get_ident(), _environment_secrets()]
+    an `await`. The list of the scope is a tuple (it cannot change in place: the memory below trusts it) and is dropped at the exit,
+    so a copy of the context kept from inside reads the environment again.
+    With the list the scope keeps a memory of masked strings, so one string is masked once: the key is the whole input string, the value the
+    result of `_redact` for it. Only a plain `str` masked in this thread with that very list uses it (`_scope_memory`); only
+    `_redact` writes into it, under the string it was given. It is dropped at the exit together with the list."""
+    scope = [get_ident(), tuple(_environment_secrets()), {}]
     token = _SECRETS_SCOPE.set(scope)
     try:
         yield
     finally:
         scope[1] = None
+        scope[2] = None
         _SECRETS_SCOPE.reset(token)
 
 
 def masking_secrets():
     """The environment secrets that `redact` masks with now: the list of the open `secrets_scope` of this thread, else read from the
-    environment. A reader that keys a cache on the secrets takes them from here, so the key and the masked text come from one list."""
+    environment. The list of a scope is a tuple: it cannot be changed. A reader that keys a cache on the secrets takes them from here, so the key
+    and the masked text come from one list."""
     scope = _SECRETS_SCOPE.get()
     secrets = scope[1] if scope is not None and scope[0] == get_ident() else None
     return _environment_secrets() if secrets is None else secrets
@@ -899,6 +906,15 @@ def append_line(fd, line):
         raise
 
 
+def _scope_memory(secrets):
+    """The memory of masked strings of the open `secrets_scope` when it belongs to this thread and `secrets` is its very list (an equal list
+    is another one: it may be read at another time or hold more values), else None."""
+    scope = _SECRETS_SCOPE.get()
+    if scope is None or scope[0] != get_ident() or secrets is not scope[1]:
+        return None
+    return scope[2]
+
+
 def _redact(value, secrets):
     if isinstance(value, dict):
         return {_redact(key, secrets): _redact_html(item, secrets) if is_html_field(key, item) else _redact(item, secrets)
@@ -909,6 +925,16 @@ def _redact(value, secrets):
         return tuple(_redact(item, secrets) for item in value)
     if not isinstance(value, str):
         return value
+    memory = _scope_memory(secrets) if type(value) is str else None
+    if memory is None:
+        return _redact_string(value, secrets)
+    masked = memory.get(value)
+    if masked is None:
+        masked = memory[value] = _redact_string(value, secrets)
+    return masked
+
+
+def _redact_string(value, secrets):
     if not value.isascii() and _HIDDEN_HINT.search(value):   # a secret behind hidden characters (zero-width space, bidi controls, variation selectors...): the key or the value is read without them
         plain = _without_format_characters(value)
         if plain != value:
