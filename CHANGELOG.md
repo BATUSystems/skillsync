@@ -36,6 +36,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   (`dashboard.plans.roots`). The reader refuses symlinks and junctions, reads only flat `docs/plans/*.md` and has limits (16 sources, 200 files, 1 MiB a file, 8 MiB in all). See [docs/manifest.md](docs/manifest.md) and [docs/security.md](docs/security.md).
 - New modules `plan_worktree_link`, `dashboard_plan_sources` and `dashboard_plans_api` in the `workflow` package and `plan_run` in the `dashboard` package.
 
+- **`spec approve` and `plan approve|archive|unarchive|abandon` take `--manifest FILE` (CORE-2120-SPEC-APPROVE-MANIFEST).** A plans repository without
+  `.github/.skillsync.yaml` changes the Status line with the command instead of by hand: the manifest comes from the file, the document and the lock stay under the project path.
+  A bad manifest file (missing, a directory, invalid YAML, not a mapping) is `BLOCKED` (exit 2) with `--manifest` in the reason and the document unchanged. Without the flag nothing changes.
 ### Changed
 
 - A server 2.11.x does not know the key `plans` of the `dashboard` section: with it in the manifest `dashboard serve` there is BLOCKED (like any unknown key). Add `dashboard.plans` only when every machine has 2.12.0
