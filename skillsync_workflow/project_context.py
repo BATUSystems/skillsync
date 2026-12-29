@@ -15,7 +15,7 @@ def load_layer_project(path='.', layers=None, *, config=None, manifest_file=None
 
 def as_layerset(library):
     """`LayerSet` as is; a library `Path` as a one-layer `LayerSet` (`core` at that path, origin `path`,
-    no K12 checks). Only for the `Path` form of `skillsync:expand_skills` (generator entry script,
+    no K12 checks). Only for the `Path` form of `projectcfg:expand_skills` (generator entry script,
     e.g. without the workflow package); workflow modules pass a resolved `LayerSet`."""
     if isinstance(library, _layers.LayerSet):
         return library

@@ -949,10 +949,10 @@ class DoctorProgressEntries(HookLinkBase):
         self.assertEqual([f['level'] for f in found], ['warning', 'warning'], found)
 
     def test_an_unreadable_machine_config_skips_only_the_comparison(self):
-        from skillsync_workflow import cli, hooksync
+        from skillsync_workflow import hooksync, projectcfg
         project = self.project()
         self.link(project)
-        with mock.patch.object(cli, 'load_config', side_effect=ValueError('broken')) as load:
+        with mock.patch.object(projectcfg, 'load_config', side_effect=ValueError('broken')) as load:
             found = hooksync.doctor_findings(project, self.manifest, ['feature'], python_command='python3')
         self.assertTrue(load.called)
         self.assertTrue(any(path.endswith('session-context.py') for _, path, _ in found), found)   # the other findings are still there

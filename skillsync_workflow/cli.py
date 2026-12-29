@@ -16,13 +16,16 @@ import yaml
 
 from . import boundary, claude_manifest, filestate, guardhook, hooksync
 from .fsutil import ensure_utf8_streams, isabs, rmtree_force
-from .common import (CONDITIONAL_SKILL_ALIASES, append_missing_lines, checked_out_link, conditional_skill_alias, detect_eol, discover_excludes,
+from .common import (CONDITIONAL_SKILL_ALIASES, checked_out_link, conditional_skill_alias, detect_eol, discover_excludes,
                      file_lines, is_excluded, redact_env_names)
 from .common import load_yaml as parse_yaml
-# Moved to `projectcfg` in 2.12.0 (CORE-2120-M4): the same objects, so `cli.<name>` keeps working. Deprecated here, until 2.14.0.
+# Moved to `projectcfg` and `hooksync` in 2.12.0 (CORE-2120-M4): the same objects, so `cli.<name>` keeps working. Deprecated here, until 2.14.0.
 from .projectcfg import (LAYERSET_KEY, LEGACY_WORKFLOW_SKILL, REMOVED_SKILL_ALIASES, SAFE_SKILL_NAME, WORKFLOW_COMPANIONS,  # noqa: F401
                          WORKFLOW_SKILL, _layers_module, available_skills, claude_enabled, config_layers, config_path, expand_skills,
                          has_feature, load_config, load_yaml, machine_config, project_skills, resolve_project_layers, safe_skill_name)
+from .projectcfg import add_gitignore_entries, ensure_claude_gitignore, is_tracked, json_file_text, read_user_text
+from .hooksync import (CLOSURE_HOOK, PROGRESS_FLAG, _closure_script_hook, build_closure_hook_entry, build_progress_hook_entries,  # noqa: F401
+                       is_closure_hook, is_progress_hook, progress_strict, progress_wanted)
 
 STATE_FILE = Path(".github") / ".skillsync-state.json"
 BASE_PREAMBLE_END_MARKER = "<!-- SKILLSYNC:BASE-END -->"
@@ -462,36 +465,6 @@ def generated_text(project_dir: Path, manifest: dict, config: dict, rel: str, re
             print(f"[warn] {target}: the file is in the shared repository, so it is generated for the manifest language 'pl' without the "
                   f"translation layer {', '.join(fs.dropped)}; it changes once now, check it with `git diff`")
     return text, False
-
-
-def read_user_text(path: Path) -> str:
-    """Text of a user's file without newline translation (CRLF stays CRLF, so it can be written back byte for byte)."""
-    return path.read_bytes().decode("utf-8")
-
-
-def json_file_text(data, like: str = "") -> str:
-    """JSON text for a user's file in the line ending of `like` (its previous content); LF for a new file."""
-    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-    return text.replace("\n", detect_eol(like)) if like else text
-
-
-def add_gitignore_entries(gitignore_path: Path, entries: list[str], dry_run: bool = False) -> bool:
-    """Append the missing `entries` to a .gitignore without touching the existing bytes.
-
-    The existing content (also mixed CRLF/LF, a missing final newline, non-UTF-8 bytes) stays byte for byte;
-    the new lines use the line ending of the file's last line (LF for an empty or new file). Returns True when
-    the file would change (or was changed)."""
-    raw = gitignore_path.read_bytes() if gitignore_path.exists() else b""
-    updated = append_missing_lines(raw.decode("utf-8", errors="surrogateescape"), entries)
-    if updated is None:
-        return False
-    boundary.check(gitignore_path)
-    if dry_run:
-        print(f"[dry-run] Would update: {gitignore_path}")
-        return True
-    boundary.make_dirs(gitignore_path.parent)
-    boundary.write_bytes(gitignore_path, updated.encode("utf-8", errors="surrogateescape"))
-    return True
 
 
 def ensure_gitignore(github_dir: Path, dry_run: bool = False) -> None:
@@ -2972,9 +2945,6 @@ def is_skillsync_test_hook(hook: dict) -> bool:
     return len(args) >= 2 and args[1] == ".claude/hooks/check-tests.py"
 
 
-CLOSURE_HOOK = ".claude/hooks/check-closure.py"
-
-
 def closure_wanted(manifest: dict, config: dict) -> bool:
     """Hook zamkniecia planu (K17): projekty z `feature`, wylaczany przez `hooks.stop_closure: false`."""
     hooks_config = manifest.get("hooks")
@@ -2987,20 +2957,6 @@ def nudge_wanted(manifest: dict, config: dict) -> bool:
     hooks_config = manifest.get("hooks")
     disabled = isinstance(hooks_config, dict) and hooks_config.get("plan_nudge") is False
     return claude_enabled(manifest) and has_feature(manifest, config) and not disabled
-
-
-def progress_wanted(manifest: dict, config: dict) -> bool:
-    """Przypomnienie o `checkpoints.md` (PostToolUse `git commit` i UserPromptSubmit): projekty z `feature`, wylaczane przez `hooks.progress_nudge: false`.
-    Niezalezne od `hooks.plan_nudge`."""
-    hooks_config = manifest.get("hooks")
-    disabled = isinstance(hooks_config, dict) and hooks_config.get("progress_nudge") is False
-    return claude_enabled(manifest) and has_feature(manifest, config) and not disabled
-
-
-def progress_strict(manifest: dict, config: dict) -> bool:
-    """`hooks.progress_nudge: strict`: dodatkowy wpis `Stop --progress` (jednorazowa blokada); domyslnie wylaczony."""
-    hooks_config = manifest.get("hooks")
-    return progress_wanted(manifest, config) and isinstance(hooks_config, dict) and hooks_config.get("progress_nudge") == "strict"
 
 
 def copy_closure_script(project_dir: Path, config: dict, dry_run: bool = False) -> bool:
@@ -3037,65 +2993,16 @@ def remove_closure_script(project_dir: Path, dry_run: bool = False) -> None:
             print(f"[warn] Could not remove {dest}: {error}")
 
 
-def build_closure_hook_entry(config: dict, extra_args: tuple = ()) -> dict:
-    # Korzen z git: $CLAUDE_PROJECT_DIR to katalog startu sesji, czesto podkatalog; brak skryptu konczy sie exit 0.
-    python_command = shlex.quote(config.get("python_command", "python3"))
-    # `--cli`: argv tego skillsync (jak w session-context), zeby hook wolal `plan-fresh` bez zgadywania PATH.
-    from .selfcmd import hook_argv_json
-    cli_args = shlex.join(["--cli", hook_argv_json(), *extra_args])
-    command = (f'f="$(git -C "${{CLAUDE_PROJECT_DIR:-.}}" rev-parse --show-toplevel 2>/dev/null)/{CLOSURE_HOOK}"; '
-               f'if [ -f "$f" ]; then {python_command} "$f" {cli_args}; fi')
-    return {"matcher": "", "hooks": [{"type": "command", "command": command, "timeout": 10}]}
-
-
 def build_nudge_hook_entry(config: dict) -> dict:
     """Wpis PostToolUse tego samego skryptu: matcher `Agent|Task`, timeout 5 s (skrypt sam trzyma termin 3 s)."""
     entry = build_closure_hook_entry(config)
     return {"matcher": "Agent|Task", "hooks": [{**entry["hooks"][0], "timeout": 5}]}
 
 
-PROGRESS_FLAG = "--progress"
-
-
-def build_progress_hook_entries(config: dict) -> dict:
-    """Wpisy przypomnienia o postepie, oznaczone argumentem `--progress`: PostToolUse (`Bash`, filtr `git commit *`), UserPromptSubmit
-    i (tylko `strict`) Stop."""
-    command = build_closure_hook_entry(config, (PROGRESS_FLAG,))["hooks"][0]["command"]
-    hook = {"type": "command", "command": command, "timeout": 5}
-    return {"PostToolUse": {"matcher": "Bash", "hooks": [{**hook, "if": "Bash(git commit *)"}]},
-            "UserPromptSubmit": {"matcher": "", "hooks": [hook]},
-            "Stop": {"matcher": "", "hooks": [hook]}}
-
-
 def closure_gitignore_entries(manifest: dict, config: dict) -> list[str]:
     if not (closure_wanted(manifest, config) or nudge_wanted(manifest, config) or progress_wanted(manifest, config)):
         return []
     return ["hooks/check-closure.py", "settings.local.json", "settings.local.json.skillsync-backup"]
-
-
-def _closure_script_hook(hook: dict) -> bool:
-    return (isinstance(hook, dict) and hook.get("type") == "command"
-            and CLOSURE_HOOK in str(hook.get("command", "")))
-
-
-def is_progress_hook(hook: dict) -> bool:
-    """Wpis przypomnienia o postepie: ten sam skrypt z argumentem `--progress`."""
-    return _closure_script_hook(hook) and re.search(rf"\s{PROGRESS_FLAG}(?:;|\s|$)", str(hook.get("command", ""))) is not None
-
-
-def is_closure_hook(hook: dict) -> bool:
-    """Wpis Stop albo PostToolUse `Agent|Task` tego skryptu; wpisy `--progress` maja osobny rozpoznawacz."""
-    return _closure_script_hook(hook) and not is_progress_hook(hook)
-
-
-def is_tracked(path: Path) -> bool:
-    """Czy plik jest sledzony przez git; brak gita, blad lub timeout to 'nie'."""
-    try:
-        result = subprocess.run(["git", "-C", str(path.parent), "ls-files", "--error-unmatch", path.name],
-                                capture_output=True, timeout=5)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return result.returncode == 0
 
 
 def merge_closure_settings(project_dir: Path, manifest: dict, config: dict, want: bool,
@@ -3560,12 +3467,6 @@ def claude_gitignore_entries(manifest: dict, config: dict) -> list[str]:
         entries.append("hooks/check-tests.py")
         entries.append("settings.json.skillsync-backup")
     return entries
-
-
-def ensure_claude_gitignore(claude_dir: Path, entries: list[str], dry_run: bool = False) -> None:
-    if not entries:
-        return
-    add_gitignore_entries(claude_dir / ".gitignore", entries, dry_run)
 
 
 def link_project(manifest_path: Path, config: dict, dry_run: bool = False, layerset=None) -> int:

@@ -1,13 +1,16 @@
-"""Project configuration of the generator: the machine config, the layers of a project, the expanded skill list and the switches read from them.
+"""Project configuration of the generator: the machine config, the layers of a project, the expanded skill list and the switches read from them,
+and the helpers for the files of a user's project (byte-preserving reads and writes, `.gitignore` entries, "is it tracked").
 
 Moved from `cli` (CORE-2120-M4), so that modules of `generator` read them without importing `cli`; `cli` keeps the same objects under the same
 names (deprecated, until 2.14.0). `layers` and `project_context` are imported on use only."""
 import fnmatch
+import json
 import re
+import subprocess
 from pathlib import Path
 
-from . import claude_manifest
-from .common import conditional_skill_alias
+from . import boundary, claude_manifest
+from .common import append_missing_lines, conditional_skill_alias, detect_eol
 from .common import load_yaml as parse_yaml
 
 # Workflow skill: `feature` is canonical; `agentflow` is the deprecated name, accepted in manifests as an
@@ -168,3 +171,49 @@ def has_feature(manifest: dict, config: dict) -> bool:
 
 def claude_enabled(manifest: dict) -> bool:
     return claude_manifest.enabled(manifest)
+
+
+def read_user_text(path: Path) -> str:
+    """Text of a user's file without newline translation (CRLF stays CRLF, so it can be written back byte for byte)."""
+    return path.read_bytes().decode("utf-8")
+
+
+def json_file_text(data, like: str = "") -> str:
+    """JSON text for a user's file in the line ending of `like` (its previous content); LF for a new file."""
+    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    return text.replace("\n", detect_eol(like)) if like else text
+
+
+def add_gitignore_entries(gitignore_path: Path, entries: list[str], dry_run: bool = False) -> bool:
+    """Append the missing `entries` to a .gitignore without touching the existing bytes.
+
+    The existing content (also mixed CRLF/LF, a missing final newline, non-UTF-8 bytes) stays byte for byte;
+    the new lines use the line ending of the file's last line (LF for an empty or new file). Returns True when
+    the file would change (or was changed)."""
+    raw = gitignore_path.read_bytes() if gitignore_path.exists() else b""
+    updated = append_missing_lines(raw.decode("utf-8", errors="surrogateescape"), entries)
+    if updated is None:
+        return False
+    boundary.check(gitignore_path)
+    if dry_run:
+        print(f"[dry-run] Would update: {gitignore_path}")
+        return True
+    boundary.make_dirs(gitignore_path.parent)
+    boundary.write_bytes(gitignore_path, updated.encode("utf-8", errors="surrogateescape"))
+    return True
+
+
+def is_tracked(path: Path) -> bool:
+    """Czy plik jest sledzony przez git; brak gita, blad lub timeout to 'nie'."""
+    try:
+        result = subprocess.run(["git", "-C", str(path.parent), "ls-files", "--error-unmatch", path.name],
+                                capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
+def ensure_claude_gitignore(claude_dir: Path, entries: list[str], dry_run: bool = False) -> None:
+    if not entries:
+        return
+    add_gitignore_entries(claude_dir / ".gitignore", entries, dry_run)

@@ -72,7 +72,7 @@ class DecideTests(unittest.TestCase):
                      '.github/workflows/ci.yml', 'tests/skip-baseline.json', 'tests/ci-durations.json', 'scripts/merge_modules.py', 'scripts/ci_plan.py',
                      'scripts/ci_shards.py', 'scripts/ci_run_modules.py', 'pyproject.toml',
                      'skillsync_workflow/machine_config.py', 'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py',
-                     'skillsync_workflow/projectcfg.py'):
+                     'skillsync_workflow/projectcfg.py', 'skillsync_workflow/hooksync.py'):
             self.assertEqual(self.tier(['docs/a.md', path]), 'release', path)
 
     def test_the_map_of_loaded_modules_forces_the_release_matrix(self):
