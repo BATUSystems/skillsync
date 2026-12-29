@@ -129,6 +129,11 @@ bash -n skillsync-ctl                                               # składnia 
 Po każdej zmianie Pythona uruchom `py_compile`, po zmianie `skillsync-ctl` uruchom `bash -n`. Każda zmiana zachowania wymaga testu;
 nie osłabiaj asercji, żeby dopasować je do błędu.
 
+**Testy maski a sekrety maszyny.** Test, który czyta sekrety środowiska (`_environment_secrets`, `_environment_items`, `redact` bez jawnej listy), biegnie w czystym
+środowisku: `setUpModule` albo `with` z `secret_env.clean_environ()` (`tests/secret_env.py`), a własne `patch.dict(os.environ, …)` tylko wewnątrz niego.
+Asercja na liście sekretów nie może wypisać wartości przy porażce: `assertTrue(x in found, 'opis bez wartości')` albo liczby, nigdy `assertIn`/`assertEqual` na samej liście.
+Pilnuje tego `tests/test_skillsync_secret_test_hygiene.py` (znaczniki wyjątków: `# secrets-guard: clean`, `# secrets-guard: no values` z powodem). Mutanty maski uruchamiaj przez `env -i` z minimum zmiennych.
+
 ### Wywołania CLI w procesie testu
 
 Test może wywołać `skillsync` w swoim procesie (`run_cli` albo `skillsync_cli` z `tests/cli_inprocess.py`) zamiast w podprocesie.
