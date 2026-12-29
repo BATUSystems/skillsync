@@ -49,6 +49,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Core project settings:** the selector is configured, and the timeout of the `skillsync-unit` check is 19500 s (was 180 s). A full fallback of the `[T]` step needs `test-run --timeout 19500`.
 - **Local manifests:** `workflow.testing` and `workflow.validation` in a local manifest replace the core lists (`workflow.testing`: `rules`, `wide_paths`; `workflow.validation`: `checks`); the `selector` map stays. Remove both keys after the upgrade (see `docs/development.md`).
 - **Test map and CI runner (CORE-2120-TESTSCOPE):** `tests/runtime-map.json` is recorded again on Linux, macOS and Windows (`record_loads.py run` at `1b24b2d8`, merged to 509 entries), so the map narrows the merge selection again. `scripts/ci_run_modules.py` puts the repository root on `sys.path` right after `tests/` (as `unittest discover -s tests` run from the root does), so a test module without its own entry imports without `PYTHONPATH`.
+- **On Windows the environment secrets are computed once per state of `os.environ`, not on every `redact` (CORE-2120-MASK5-WIN).** The block of `GetEnvironmentStringsW` is read once per state of
+  `os.environ`, and the result of `common._environment_secrets()` is remembered for the state of `os.environ`, of `redact.env` and of the reader it was computed in; any change of `os.environ`
+  or of `redact.env` computes it again, so the set of masked names and values does not change. A variable changed behind `os.environ` (`os.putenv`, `os.unsetenv`, native code) is seen only after
+  the next change of `os.environ` (see [docs/security.md](docs/security.md)). Measured on Windows: the cold `build_status` of the dashboard is 27% faster than in 2.11.0 (median of 12 interleaved triples).
 - A server 2.11.x does not know the key `plans` of the `dashboard` section: with it in the manifest `dashboard serve` there is BLOCKED (like any unknown key). Add `dashboard.plans` only when every machine has 2.12.0
   ([docs/upgrading.md](docs/upgrading.md)). Without the key nothing changes.
 
@@ -59,6 +63,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 ### Fixed
 
 - **Test selection:** a change of a skill, a role or the `layer.yaml` of a layer of this repository (`library/`, `layers/core-en/`) selects the size budget test `test_skillsync_library_budget` (rule `budget` of `scripts/merge_modules.py`, both scopes); before, no rule selected it, so a narrowed run passed a file grown above its ratchet (CORE-2120-TESTSCOPE).
+- The dashboard server process masked environment secrets in its log only partly: exception texts of routes, the embedded prototype app (including internal-error tracebacks), the tracebacks the HTTP servers of the process (page, team identity TLS and prototype origin sockets) print for an exception that left the handling of a request, and the start warning of `dashboard serve` reached stderr unmasked; these lines of the running server are now masked at their outlets (the residual risks are in docs/security.md).
 - A plan whose only phase is fully `[x]` is no longer folded to its header: the steps are visible instead of an apparently empty list (a plan with several phases still folds the closed ones).
 
 ## [2.11.1] - 2026-12-29
