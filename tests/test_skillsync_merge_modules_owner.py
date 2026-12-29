@@ -179,6 +179,46 @@ class DirectReason(OwnerCase):
         self.assertTrue(has(found, 'tests.test_skillsync_dash', 'direct'), found)
 
 
+class LoaderCalls(OwnerCase):
+    """A module loaded by `import_module` / `lazy_module`, with no `import` statement anywhere in the test."""
+
+    def test_a_loader_call_with_a_written_name_is_a_direct_import(self):
+        calls = {'full name': "import importlib\n\n\ndef test():\n    assert importlib.import_module('skillsync_workflow.storage')\n",
+                 'alias': "from importlib import import_module as load\n\n\ndef test():\n    assert load('skillsync_workflow.storage')\n",
+                 'lazy': "from cli_inprocess import lazy_module\n\nS = lazy_module('skillsync_workflow.storage')\n"}
+        for label, text in calls.items():
+            with self.subTest(label):
+                repo, base = self.make({'tests/test_skillsync_loaded.py': text})
+                self.change(repo, {'skillsync_workflow/storage.py': 'DEPTH = 2\n'})
+                result = self.owner_range(repo, base)
+                found = self.found(result)
+                self.assertTrue(has(found, 'tests.test_skillsync_loaded', 'direct'), found)
+                self.assertFalse(result['uncertain'], result['uncertainty'])
+
+    def test_a_loader_call_in_a_helper_selects_the_test(self):
+        repo, base = self.make({'tests/load_steps.py': "import importlib\n\n\ndef storage():\n    return importlib.import_module('skillsync_workflow.storage')\n",
+                                'tests/test_skillsync_via_loader.py': 'from load_steps import storage\n\n\ndef test():\n    assert storage()\n'})
+        self.change(repo, {'skillsync_workflow/storage.py': 'DEPTH = 2\n'})
+        found = self.found(self.owner_range(repo, base))
+        self.assertTrue(has(found, 'tests.test_skillsync_via_loader', 'direct'), found)
+
+    def test_a_computed_name_widens_the_selection_without_uncertainty(self):
+        text = "import importlib\n\n\ndef test(name='storage'):\n    assert importlib.import_module(f'skillsync_workflow.{name}')\n"
+        repo, base = self.make({'tests/test_skillsync_computed.py': text})
+        self.change(repo, {'skillsync_workflow/storage.py': 'DEPTH = 2\n'})
+        result = self.owner_range(repo, base)
+        found = self.found(result)
+        self.assertTrue(has(found, 'tests.test_skillsync_computed', 'dynamic'), found)
+        self.assertNotIn('tests.test_skillsync_unrelated', found)
+        self.assertFalse(result['uncertain'], result['uncertainty'])
+
+    def test_a_computed_name_selects_nothing_when_only_a_test_module_changed(self):
+        text = "import importlib\n\n\ndef test(name='x'):\n    assert importlib.import_module(name)\n"
+        repo, base = self.make({'tests/test_skillsync_computed.py': text})
+        self.change(repo, {'tests/test_skillsync_unrelated.py': 'def test():\n    assert 2 + 2 == 4\n'})
+        self.assertNotIn('tests.test_skillsync_computed', self.found(self.owner_range(repo, base)))
+
+
 SUBPROCESS_FORMS = {
     'wrapper name': "from cli_module import SKILLSYNC_PATH\nimport subprocess\nimport sys\n\n\ndef test():\n    subprocess.run([sys.executable, SKILLSYNC_PATH, 'backlog', 'list'])\n",
     'wrapper str()': "from cli_module import SKILLSYNC_PATH\nimport subprocess\nimport sys\n\n\ndef test():\n    subprocess.run([sys.executable, str(SKILLSYNC_PATH), 'backlog', 'list'])\n",

@@ -101,7 +101,10 @@ Owner scope (`--scope owner`; the default `--scope merge` is everything above): 
 It keeps `changed`, `guard`, `path`, `literal`, `data`, `fixture`, `artefact`, `skills`, `engine`, `version` and `unparsable`, leaves out the
 transitive `import`, `expected`, `sources` and `loads` (the map neither narrows nor widens), and adds:
   direct       the test, or a helper of `tests/` the test imports itself, imports a changed or deleted module of the product, of `scripts/` or of
-               `tests/` itself: no transitive closure, no parents of a package (`import a.b` does not depend on `a/__init__`);
+               `tests/` itself: no transitive closure, no parents of a package (`import a.b` does not depend on `a/__init__`); a call of
+               `import_module` / `lazy_module` whose name is written in it is such an import (also in a command module, see `command`);
+  dynamic      the test, or a helper of `tests/` it imports itself, calls `import_module` / `lazy_module` with a computed name, and a module other
+               than a test module changed or was deleted: the name may be that module;
   command      the item after the launcher (a name of WRAPPER_NAMES such as `CLI` or `x.CLI`, a name the file assigns `<path> / 'skillsync'` or imports
                from a file of the suite that assigns it, an expression `<path> / 'skillsync'`, `str(…)` of any of them, the string `'skillsync'`)
                in a list or tuple literal, or the first item
@@ -578,21 +581,35 @@ def written_name(node, dunders):
     return None
 
 
+def loader_calls(tree):
+    """`(node, keywords)` of every call of `import_module` / `lazy_module` of a parsed file, also under an alias of a `from … import … as`."""
+    loaders = set(DYNAMIC_LOADERS)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            loaders.update(alias.asname for alias in node.names if alias.name in DYNAMIC_LOADERS and alias.asname)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and ((isinstance(node.func, ast.Name) and node.func.id in loaders)
+                                           or (isinstance(node.func, ast.Attribute) and node.func.attr in DYNAMIC_LOADERS)):
+            yield node, {item.arg: item.value for item in node.keywords}
+
+
+def computed_load(tree, own, is_package=False):
+    """True when a loader call takes a name that cannot be read from the source (a variable, an f-string of one)."""
+    dunders = {'__name__': own, '__package__': own if is_package else own.rsplit('.', 1)[0]}
+    for node, keywords in loader_calls(tree):
+        name = node.args[0] if node.args else keywords.get('name')
+        if name is not None and written_name(name, dunders) is None:
+            return True
+    return False
+
+
 def dynamic_targets(tree, own, is_package=False):
     """Names written in the calls of `import_module` / `lazy_module` of a parsed file (the forms `scripts/import_graph.py` reads; that script
     needs PyYAML, so it cannot be imported here)."""
     package = own if is_package else own.rsplit('.', 1)[0]
     dunders = {'__name__': own, '__package__': package}
-    loaders = set(DYNAMIC_LOADERS)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            loaders.update(alias.asname for alias in node.names if alias.name in DYNAMIC_LOADERS and alias.asname)
     found = set()
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call) and ((isinstance(node.func, ast.Name) and node.func.id in loaders)
-                                                or (isinstance(node.func, ast.Attribute) and node.func.attr in DYNAMIC_LOADERS))):
-            continue
-        keywords = {item.arg: item.value for item in node.keywords}
+    for node, keywords in loader_calls(tree):
         name = written_name(node.args[0] if node.args else keywords.get('name'), dunders)
         if name is None:
             continue
@@ -804,8 +821,9 @@ def string_constants(tree):
 
 def own_imports(tree, own, known, by_last, is_package=False):
     """Internal modules a parsed file imports itself, without the parents of a package: `import a.b` depends on `a.b`, `from a import b` on the
-    module `a.b` when there is one, else on `a`; a bare name resolves to `tests/…` and `scripts/` as in `imports_of`. `known` holds the dotted
-    names of the files (deleted ones included), `by_last` the same names by their last component."""
+    module `a.b` when there is one, else on `a`, a loader call (`dynamic_targets`) on the name written in it; a bare name resolves to `tests/…`
+    and `scripts/` as in `imports_of`. `known` holds the dotted names of the files (deleted ones included), `by_last` the same names by their
+    last component."""
     package = own if is_package else (own.rsplit('.', 1)[0] if '.' in own else '')
     wanted = set()
     for node in ast.walk(tree):
@@ -822,8 +840,7 @@ def own_imports(tree, own, known, by_last, is_package=False):
             for alias in node.names:
                 full = (base + '.' + alias.name) if base else alias.name
                 wanted.add(full if full in known or not base else base)
-        elif package and sibling_load(node):
-            wanted.add(package + '.' + sibling_load(node))
+    wanted.update(dynamic_targets(tree, own, is_package))
     found = set()
     for name in wanted:
         if name in known:
@@ -992,6 +1009,7 @@ def owner_result(repo, base, head, worktree, changed, version_bump, modules, by_
             hit = sorted(imports(module) & targets)
             if hit:
                 triggered[module] = f'{module} imports {", ".join(hit)}'
+    loaded = sorted(target for target in targets if not target.startswith('tests.' + TEST_PREFIX))   # what another file can load
     for name in sorted(tests):
         if parsed.get(name) is None:
             continue
@@ -1003,6 +1021,10 @@ def owner_result(repo, base, head, worktree, changed, version_bump, modules, by_
                 add(name, f'direct: {name} -> {helper} -> {target}')
         for file in [name] + helpers:
             tree = parsed.get(file)
+            # a name computed at run time may be any changed module: it widens the selection (no `uncertain`, that would end every narrowing)
+            if loaded and tree is not None and computed_load(tree, file, modules[file].endswith('__init__.py')):
+                where = '' if file == name else f' (in {modules[file]})'
+                add(name, f'dynamic: {name} loads a module by a computed name{where}')
             for command in sorted(commands_named(tree, launchers(file)) if tree is not None else ()):
                 module = commands.get(command)
                 if module in triggered:
