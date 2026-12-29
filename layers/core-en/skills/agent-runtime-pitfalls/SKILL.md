@@ -346,10 +346,10 @@ fitting the environment, fix it here instead of working around it.
 
 ## zsh: parameter modifiers and the background
 
-- In zsh `$S:Q1` is not "the content of `S` plus `:Q1`": `:Q` is a modifier (removes quoting), so
-  `--origin $S:Q1` gives a wrong value. Write `"${S}:Q1"`.
-- A command in the background (`question wait` and similar) ends with the footer `[exited with code 0]` in the output file.
-  It is a marker of the tool, not the output of the command: do not parse it as JSON and do not look for it in the report.
+- In zsh `$S:Q1` is `$S` with the modifier `:Q` (removes quoting), not `S` plus `:Q1`: write `"${S}:Q1"`.
+  The bash forms `${x,,}`/`${x^^}` give `bad substitution`: write `${x:l}`/`${x:u}` or `tr`.
+- The footer `[exited with code 0]` in the output file of a command in the background (`question wait` and similar) is a marker
+  of the tool, not the output of the command: do not parse it as JSON and do not look for it in the report.
 
 ## PDF (reportlab)
 

@@ -10,7 +10,7 @@ files:
   instructions/BATUSystems-Skillsync.md: bc6f01b7abc4cb2182cbd6e7de35fb824e085aa0dbaddef83c826e25cad7fc56
   instructions/BATUSystems-Skippster.md: 369ba104c153693438fe92cf648ff46f74f5190ed00d77e6142a28f5ba339c01
   instructions/_base.md: cfe696be59d1254df1a36b767991e55c9d7b1b00354e297ecd2ab9a6633ebfdf
-  skills/agent-runtime-pitfalls/SKILL.md: 724cf1d94312f707a28f8acdd292790ef00eed72933b7851cca4ecc103c74a9f
+  skills/agent-runtime-pitfalls/SKILL.md: 28ca1f37593614fc04a19a1cf59f74292469aa97fee56d9c5963174efeac024e
   skills/bugfix/SKILL.md: 917e9add972aed86eeabc9dd8ce4a37798a8d50d93feef5405c70576e356e26d
   skills/bugfix/references/oracles.md: 80b9efdd4e89a131046ded4b7fc6c0437c29f564b79b42ab51993a036d24625a
   skills/codereview/SKILL.md: 2909b91502678292e126bdcd687941e3b1571fd649168056add06b29bef1d405
