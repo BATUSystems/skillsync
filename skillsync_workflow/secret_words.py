@@ -291,7 +291,8 @@ _SEPARATOR_RANGES = (range(0xE000, 0xF900), range(0xF0000, 0xFFFFE))   # private
 
 
 def _mask_shapes(text, mask, trace=None, round_name=''):
-    """One round of the stages of the token shapes (`shape:<first literal>`, `TOKEN_SHAPES` is their catalogue) and of the private key blocks (`pem`)."""
+    """One round of the stages of the token shapes (`shape:<first literal>`, `TOKEN_SHAPES` is their catalogue) and of the private key blocks (`pem`).
+    A further step here must be in `shape_stages` too: the window sieve (`mask_sieve`) runs that list, not this function."""
     for literals, pattern in TOKEN_SHAPES:
         spans = None if trace is None else traced(trace, round_name + 'shape:' + literals[0], text)
         if any(literal in text for literal in literals):

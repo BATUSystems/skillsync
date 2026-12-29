@@ -1113,7 +1113,8 @@ def _run_stages(text, secrets, trace, sieve=True):
     """The one pipeline of the masking: `secrets`, `_STAGES_BEFORE_SHAPES`, the token shapes and private key blocks (`mask_token_shapes`),
     `_STAGES_AFTER_SHAPES`. A long text goes through the same stages on windows of lines (`mask_sieve`, the same result), unless a `trace` is
     recorded or the sieve gives up; then everything behind the secrets runs over the whole text. With `sieve=False` it always does, and nothing of
-    `mask_sieve` is read or called (`redact_in_full`).
+    `mask_sieve` is read or called (`redact_in_full`). Every step that masks behind the secrets must be a stage of a catalogue (`_STAGES_BEFORE_SHAPES`,
+    `TOKEN_SHAPES`, `_STAGES_AFTER_SHAPES`): the sieve runs the catalogues, so a step written straight into this function would be missing in long texts.
 
     Each pattern runs only when the text holds what every match of it must hold (a sieve, much cheaper than the search).
     The words of the sieves here are looked for in `text.casefold()`, never `lower()`: with `(?i)` the long s matches `s` and the Kelvin sign `k`

@@ -191,7 +191,7 @@ class MaskDifferentialTest(unittest.TestCase):
             secrets = common._environment_secrets()
         self.assertEqual(len(secrets), 5)   # four values, plus the CRLF variant of the multi-line one
         extra = [f'a {secret} b' for secret in secrets] + [f'{PASSWORD}={secret}' for secret in secrets]
-        self.assertGreater(self.assert_same_masking(corpus() + extra, secrets), 2000)   # secrets-guard: no values (the fixtures of environment() only, in a clean module)
+        self.assertGreater(self.assert_same_masking(corpus() + extra, secrets), 2000)   # secrets-guard: no values (the fixtures of environment() only)
 
     def test_random_cases_without_environment_secrets(self):
         self.assertGreater(self.assert_same_masking(random_texts(seed=3), []), 1500)

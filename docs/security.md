@@ -462,7 +462,7 @@ Maska sekretów (`common.redact`) obejmuje raporty JSON CLI, Kokpit, `dashboard 
 
 - tekst ma znak spoza ASCII, który `re` bez rozróżniania wielkości liter utożsamia z literą ASCII (U+0130, U+0131, U+017F, znak Kelvina U+212A);
 - tekst ma początek sekwencji sterującej terminala (znak ESC albo jego dosłowny zapis, np. `\x1b`, `\033`, `\e`), także bez nawiasu `[`; trafia to też zwykły tekst z `\e`, np. ścieżkę Windows `C:\etc`;
-- etap nie ma reguły w katalogu sita albo jego wzorce różnią się od tych, dla których regułę napisano (skrót wzorców w `RULES`), więc nowy albo zmieniony wzorzec sam wyłącza sito (skrót nie obejmuje kodu funkcji ani list nazw; ich zmianę łapią testy różnicowe);
+- etap nie ma reguły w katalogu sita albo jego wzorce różnią się od tych, dla których regułę napisano (skrót wzorców w `RULES`), więc nowy albo zmieniony wzorzec z katalogu etapów sam wyłącza sito (skrót nie obejmuje kodu funkcji ani list nazw; ich zmianę łapią testy różnicowe). Krok maski dopisany poza katalogiem nie byłby wykonany w długim tekście, dlatego każdy krok po zamianie sekretów środowiska musi być etapem katalogu (`_STAGES_BEFORE_SHAPES`, `TOKEN_SHAPES`, `_STAGES_AFTER_SHAPES`);
 - tekst ma `Authorization` ze schematem `Digest`: lista parametrów może iść przez dowolnie wiele linii, więc ten etap nie ma okien. Koszt: jedno wystąpienie wystarcza, żeby cały tekst (np. długi dziennik HTTP) poszedł pełnym przebiegiem, po części pracy sita;
 - bezpiecznik: dopasowanie dotyka brzegu okna, za którym tekst biegnie dalej;
 - dowolny błąd w sicie poza awarią modułu natywnego (niżej): tekst nie zostaje zamaskowany częściowo, a wyjątek nie wychodzi z `redact`.
