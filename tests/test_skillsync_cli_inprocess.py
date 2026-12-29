@@ -93,7 +93,7 @@ class Isolation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             run_cli(['--version'], cwd=tmp, env={'SKILLSYNC_PROBE': 'x'})
         self.assertEqual(self.snapshot(), before)
-        self.assertNotIn('SKILLSYNC_PROBE', os.environ)
+        self.assertFalse('SKILLSYNC_PROBE' in os.environ, 'the probe is not left in the environment')
 
     def test_the_environment_of_the_call_is_the_parent_plus_the_given_keys(self):
         os.environ['SKILLSYNC_PARENT_KEY'] = 'p'

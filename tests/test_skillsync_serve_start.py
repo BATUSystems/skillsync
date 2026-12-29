@@ -126,7 +126,7 @@ class RequireIsolatedState(unittest.TestCase):
         for platform, name in (('darwin', 'HOME'), ('win32', 'LOCALAPPDATA')):
             with self.subTest(platform=platform), mock.patch.dict(os.environ, {name: '/isolated/by/the/test'}):
                 self.assertFalse(self.refused(platform, {name: '/isolated/by/the/test'}, {name: '/real/user'}))
-                self.assertFalse(self.refused(platform, dict(os.environ), {name: '/real/user'}))
+                self.assertFalse(self.refused(platform, dict(os.environ), {name: '/real/user'}))   # secrets-guard: no values (refused() returns a bool)
 
     def test_the_default_reads_the_values_of_the_import_not_the_live_environment(self):
         """The default path (`real_env=None`): the isolated values of a patched `os.environ` pass, the values of `REAL_ENV` are refused."""

@@ -505,7 +505,7 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
         with common.secrets_scope():
             os.environ['LATER_TOKEN'] = later   # restored by the `patch.dict` of `setUp`
             self.assertEqual(dashboard._secrets_mark(), outside)
-            self.assertNotIn(later, common.masking_secrets())
+            self.assertFalse(later in common.masking_secrets(), 'a secret set inside the scope is not listed')
             self.assertEqual(common.redact(later), later)
             other = []
             thread = threading.Thread(target=lambda: other.append((dashboard._secrets_mark(), common.redact(later))))
@@ -519,7 +519,7 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
             with common.secrets_scope():
                 raise RuntimeError('boom')
         os.environ['THIRD_TOKEN'] = '-'.join(('value', 'set', 'after', 'the', 'error'))
-        self.assertIn(os.environ['THIRD_TOKEN'], common.masking_secrets())
+        self.assertTrue(os.environ['THIRD_TOKEN'] in common.masking_secrets(), 'a secret set after the scope is listed')
 
     def test_a_blocked_report_and_an_unexpected_error_close_the_scope(self):
         with mock.patch.object(dashboard, 'build_status', side_effect=ValueError(self.secret)):

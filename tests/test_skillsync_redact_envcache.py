@@ -183,14 +183,14 @@ class TheResultIsRememberedForTheSameState(unittest.TestCase):
             with mock.patch.object(common, '_environment_items', side_effect=lambda snapshot=None: seen.append(snapshot) or real(snapshot)):
                 common._environment_secrets()
         self.assertEqual(len(seen), 1)
-        self.assertIsInstance(seen[0], tuple)
+        self.assertTrue(isinstance(seen[0], tuple), 'the memory holds a tuple')
 
     def test_there_is_no_memory_outside_windows(self):
         with mock.patch.object(common, 'sys', types.SimpleNamespace(platform='linux')), mock.patch.dict(os.environ, {'DEPLOY_TOKEN': VALUE}), self.spy() as items:
             for _ in range(3):
                 common._environment_secrets()
         self.assertEqual(items.call_count, 3)
-        self.assertEqual(common._SECRETS_MEMO, [])
+        self.assertEqual(len(common._SECRETS_MEMO), 0)
 
 
 if __name__ == '__main__':
