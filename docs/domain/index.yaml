@@ -195,7 +195,7 @@ entries:
   - path: library-budgets.md
     title: "Budżety rozmiaru plików skilli i ról warstwy (budgets w layer.yaml, file-over-budget, zapadki, target-over-budget)"
     tags: [skillsync, layers, budgets, skills, agents, retro, doctor]
-    paths: ['skillsync_workflow/library_budget.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/retro_scan.py', 'library/layer.yaml', 'layers/core-en/layer.yaml', 'tests/test_skillsync_library_budget.py']
+    paths: ['skillsync_workflow/library_budget.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/retro_scan.py', 'library/layer.yaml', 'layers/core-en/layer.yaml', 'library/skills/**', 'layers/core-en/skills/**', 'library/agents/**', 'layers/core-en/agents/**', 'tests/test_skillsync_library_budget.py']
   - path: pakiety-i-mapa-wiedzy.md
     title: "Pakiety rdzenia, mapa wiedzy i budżety per pakiet (scripts/packages.yaml, import_graph.py)"
     tags: [skillsync, packages, boundaries, knowledge, route, budgets, import-graph]

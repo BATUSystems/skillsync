@@ -65,6 +65,7 @@ więc profil `final` biegnie w pełni. Log stderr selektora ucięty ponad 256 Ki
 - Luka zastana: plik `.py` pod `tests/`, który nie jest modułem testów, tylko jest ładowany po ścieżce (np. `tests/fixtures/smart_selector/fake_selector.py`),
   nie wybiera swojego konsumenta ani w trybie `merge`, ani w zakresie właściciela; łapie go dopiero pełny bieg albo reguła statyczna.
 - Pomocnik `[…, SKILLSYNC_PATH, *args]` nie daje powodu `command`; łapie to bramka przed scaleniem.
+- Zakres właściciela zachowuje reguły statyczne trybu `merge` (m.in. `skills`, `budget`): zmiana skilla, roli albo `layer.yaml` warstwy (`library/`, `layers/core-en/`) dobiera strażnika budżetu rozmiaru `test_skillsync_library_budget`, który nie nazywa żadnego zmienionego pliku.
 
 ## Jak wykryć
 

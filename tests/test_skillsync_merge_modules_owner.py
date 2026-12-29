@@ -327,6 +327,12 @@ class OtherOwnerReasons(OwnerCase):
         self.assert_reason({'tests/test_skillsync_skill_frontmatter.py': 'def test():\n    pass\n', 'library/skills/x/SKILL.md': '# X\n'},
                            {'library/skills/x/SKILL.md': '# X\n\nMore.\n'}, 'tests.test_skillsync_skill_frontmatter', 'skills')
 
+    def test_budget(self):
+        self.assert_reason({'tests/test_skillsync_library_budget.py': 'def test():\n    pass\n', 'library/skills/x/SKILL.md': '# X\n'},
+                           {'library/skills/x/SKILL.md': '# X\n\nMore.\n'}, 'tests.test_skillsync_library_budget', 'budget')
+        self.assert_reason({'tests/test_skillsync_library_budget.py': 'def test():\n    pass\n', 'layers/core-en/agents/x.md': 'a\n'},
+                           {'layers/core-en/agents/x.md': 'a\nb\n'}, 'tests.test_skillsync_library_budget', 'budget')
+
     def test_engine(self):
         self.assert_reason({'tests/test_skillsync_prototype_engine.py': 'def test():\n    pass\n',
                             'library/skills/prototype/assets/repo/prototype.js': 'var a = 1;\n'},

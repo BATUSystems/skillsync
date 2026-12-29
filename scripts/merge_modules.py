@@ -43,6 +43,8 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
                (ENGINE_TESTS); it only compares when `SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE` is set, so selecting it without the variable prints a warning on stderr;
   skills       a file of a library skill or of its translation changed (SKILL_SOURCES): the tests that scan every skill, some with closed lists of names
                (SKILL_TESTS), name no changed file, so no other rule sees them;
+  budget       a skill, a role or the `layer.yaml` of a layer of this repository changed or was deleted (BUDGET_SOURCES): the test that checks the size
+               of the skills and roles of the layer against the ratchets of its `layer.yaml` (BUDGET_TESTS) names no changed file, so no other rule sees it;
   sources      a module of the product (`skillsync_workflow`) is changed or deleted (not just its `__version__`) and the test, or a helper of it in `tests/`
                (not one reached through another test module), names the package directory and lists or parses files (the same test as the
                `reads-sources` keep reason below): such a test scans the text of every module, so no change of the product is out of its reach;
@@ -98,7 +100,7 @@ Owner scope (`--scope owner`; the default `--scope merge` is everything above): 
     python scripts/merge_modules.py --scope owner --worktree --base 6b6f8df --files-from changed.txt --json
     python scripts/merge_modules.py --scope owner --worktree --json          # the local changes: unstaged, staged, untracked
 
-It keeps `changed`, `guard`, `path`, `literal`, `data`, `fixture`, `artefact`, `skills`, `engine`, `version` and `unparsable`, leaves out the
+It keeps `changed`, `guard`, `path`, `literal`, `data`, `fixture`, `artefact`, `skills`, `budget`, `engine`, `version` and `unparsable`, leaves out the
 transitive `import`, `expected`, `sources` and `loads` (the map neither narrows nor widens), and adds:
   direct       the test, or a helper of `tests/` the test imports itself, imports a changed or deleted module of the product, of `scripts/` or of
                `tests/` itself: no transitive closure, no parents of a package (`import a.b` does not depend on `a/__init__`); a call of
@@ -160,6 +162,10 @@ ENGINE_ENV = 'SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE'
 # Tests that scan every skill of the library: they name no changed skill, so no other rule sees them.
 SKILL_SOURCES = ('library/skills/', 'layers/core-en/skills/')
 SKILL_TESTS = ('test_skillsync_skill_argument_hint', 'test_skillsync_skill_frontmatter', 'test_skillsync_core_en')
+# The size budget of the layers of this repository (`layers.budget_findings`): the skills and roles of a layer against the ratchets of its `layer.yaml`
+# (a grown file, a ratchet no longer needed, a new file above the limit).
+BUDGET_SOURCES = ('library/skills/', 'library/agents/', 'library/layer.yaml', 'layers/core-en/skills/', 'layers/core-en/agents/', 'layers/core-en/layer.yaml')
+BUDGET_TESTS = ('test_skillsync_library_budget',)
 PACKAGE = 'skillsync_workflow'
 PRODUCT_DIRS = (PACKAGE, 'scripts', 'tests')
 TEST_PREFIX = 'test_skillsync'
@@ -1186,6 +1192,11 @@ def _selection(repo, base, head, use_map=True, system=None, widen=True, owner=No
         for name in SKILL_TESTS:
             if 'tests.' + name in tests:
                 add('tests.' + name, f'skills: {skill_hits[0]} changed, this test scans every skill of the library')
+    budget_hits = sorted(path for path in changed if path.startswith(BUDGET_SOURCES))
+    if budget_hits:
+        for name in BUDGET_TESTS:
+            if 'tests.' + name in tests:
+                add('tests.' + name, f'budget: {budget_hits[0]} changed, this test checks the size of the skills and roles of the layer')
     # a data file of the package: the tests that import a module which reads it, themselves or through a helper (no transitive closure, the
     # catalog loader is loaded by most of the suite), and the tests that name it
     other_changed = sorted(path for path in changed if is_other_file(path))
