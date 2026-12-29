@@ -8,6 +8,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - None.
 
+## [2.12.0] - 2026-12-30
+
+### Breaking
+
+- None.
+
 ### Added
 
 - **Test selector of the owner of a change (CORE-2120-TESTSCOPE).** The project key `workflow.testing.selector` (`argv`, `narrows`, `run_argv`, `profiles`, `timeout`, `run_timeout`) names an external command that narrows one test check to the `tests.*` modules of the change. `smart-test --run` (profile `quick`) and the `[T]` step use it. A failure of the selector (exit code, timeout, invalid output, `FAIL`, an empty or uncertain list, an unknown module) runs the check in full and records the reason: the report field `selector` (`fallback_reason`); the narrowed check gets `narrowed` and `module_count`. Described in `skills/smart-test/SKILL.md` and `skills/workflow/references/configuration.md` (PL and EN).
@@ -16,6 +22,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
+- Skill `pre-implement` (PL and EN): after four consecutive gates of the same spec or plan without `READY`, a fifth one starts only after asking the user, with what keeps coming back and the options (retro 2026-12-28-core-2120-rmask/P1).
 - Skill `workflow` (`references/review.md`, PL and EN): a manual check with a person or a session on another machine takes the UI place and the expected effect from the code (`file:line`); a condition that depends on the person goes in the first line of a separate short message (retro 2026-12-29-cursor-return-layout-pin/P1).
 - Skill `workflow` (`references/test-run.md`, PL and EN): the `command` field of the `start` event is masked and cut to 1000 characters; a long module list of a step goes to a file in the run directory, not rebuilt from the event (retro 2026-12-28-core-2111-pem-boundary/P1).
 - Skill `workflow` (`references/release.md`, PL and EN): in multi-session work a card meets the decided-version condition before the final loop with an entry under “Unreleased”, without a number and without its own version question (retro 2026-12-29-core-2120-route-log-mask/P1).

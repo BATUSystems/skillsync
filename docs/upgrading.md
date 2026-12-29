@@ -37,6 +37,11 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 Wydanie MINOR (sekcja **Breaking** to „None.”). Kokpit dostaje listę planów zamiast paska zakładek worktree (KOKPIT-PLANY). Formaty danych, pliki zgód, kody wyjścia
 i `skillsync status --json` bez zmian; dashboardowy `plans[]` (schema 1) ma pola dodatkowe emitowane tylko przy wartości (`worktree`, `card`, `release`, `steps`).
 
+- **Warstwy `core` i `core-en` 2.12.0 wymagają generatora 2.12.0** (`core_min: 2.12.0`; dotąd 2.10.0): role `test-runner`
+  i `implementer` uruchamiają testy przez `test-run --selected`, którego rdzeń 2.11.x nie zna. Najpierw zaktualizuj generator, potem warstwy; starszy
+  rdzeń zatrzyma `link` komunikatem `core-min-unmet`.
+- Stare nazwy importu modułów `security` (`skillsync_workflow.attribution`, `skillsync_workflow.leakguard`, `skillsync_workflow.winacl`) działają także
+  w 2.12.x; usunięte zostaną najwcześniej w 2.13.0.
 - Nowe trasy odczytu `/api/plans` i `/api/plan-doc` oraz adres strony `?p=<id>`; stare adresy `?tab=<id>`, `?tab=history` i `?tab=milestones` są przekierowywane
   na plan, sekcję „Zakończone” i widok Milestone'y ([dashboard-contract](dashboard-contract.md)). Stary `?plan=<ścieżka>` zostaje parametrem API.
 - Nagłówki planu `Karta:`, `Wydanie:` i `Katalog:` (aliasy EN `Card:`, `Release:`, `Directory:`) wiążą plan z worktree bez `dashboard attach`.
