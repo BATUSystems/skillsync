@@ -101,7 +101,8 @@ PO obliczeniu (brak zależności cyklicznej). Zmiana szkicu, celu, trybu, elemen
   czasy zgody i podglądu mają rozdzielczość mikrosekundy (zgoda musi być nie wcześniejsza niż podgląd); deskryptor dostawcy czytany z warstwy core, która jest dowiązaniem, jest
   odrzucany (komunikat „Missing or oversized provider descriptor”).
 - Odstępstwa od brzmienia speca: zła wartość `feedback.channel` to błąd `doctor` (nie ostrzeżenie); odczyt kontrolny po utworzeniu to osobna operacja `workitem-find-id`;
-  zapytania o otwarte elementy obejmują kategorię stanu `Resolved`; wpis zgody nie ma pola `by`; podgląd i skan odrzucają tekst, który `redact` statusu zamaskowałby
+  zapytania o otwarte elementy obejmują kategorię stanu `Resolved`; wpis zgody nie ma pola `by`; podgląd i skan odrzucają tekst, który maska statusu by zmieniła; sprawdza to
+  pełny przebieg maski (`common.redact_in_full`), bez sita okien i bez pamięci wyników
   (podgląd musi być tym, co idzie w świat).
 
 ## Pliki i testy

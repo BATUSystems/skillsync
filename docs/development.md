@@ -80,7 +80,9 @@ linii. Sito niczego więc nie rozstrzyga, tylko pomija linie bez żadnego litera
 - Literały: wbudowane reguły (`leakguard-patterns.yaml`, `attribution-patterns.json`) mają pole `prefilter`: literał, który jest podciągiem
   każdego trafienia reguły. Literały tożsamości (`TermMatcher.sieve_literals`) wyprowadza kod. Sito działa na sumie literałów wszystkich
   reguł; reguła bez `prefilter` (wzorzec projektu albo celu, pole jest czytane tylko z plików generatora) wyłącza sito dla całego skanu.
-- Linia z jakimkolwiek znakiem spoza ASCII zawsze przechodzi dalej (sito nie składa wielkości liter Unicode). Odpowiedź modułu jest
+- Linia z jakimkolwiek znakiem spoza ASCII zawsze przechodzi dalej (sito nie składa wielkości liter Unicode). Skaner zawsze tak działa.
+  `LineSieve.candidates(…, non_ascii=False)` tych linii nie dokłada; wolno jej użyć tylko temu, kto wcześniej odrzucił każdy tekst ze znakami
+  U+0130, U+0131, U+017F i U+212A (`re` z `(?i)` utożsamia je z literami ASCII). Wyłącza tylko dosłowne `False`. Odpowiedź modułu jest
   sprawdzana przed użyciem (wersja `ABI_VERSION`, zakres i porządek numerów), a przy budowie sita moduł odpowiada na znane pytanie (tekst
   ze wszystkimi rodzajami końca linii, pustą linią i wielką literą; zła odpowiedź = moduł nie pasuje); skan samych commitów sita nie buduje.
 - `SKILLSYNC_NATIVE`: puste albo brak (auto) = sito, gdy moduł jest zainstalowany i pasuje, a każda awaria cicho wraca do pełnego
@@ -90,12 +92,30 @@ linii. Sito niczego więc nie rozstrzyga, tylko pomija linie bez żadnego litera
 - Moduł instaluje się do tego samego środowiska co `skillsync` (`pip install` koła z `rust/dist/`, patrz wyżej); `skillsync` go nie
   instaluje ani nie aktualizuje.
 
+### Sito okien maskowania
+
+`skillsync_workflow/mask_sieve.py` ogranicza etapy maski (`common._run_stages`) do okien wokół słów wyzwalających; co wyłącza sito i dlaczego,
+opisuje [security](security.md). Pełny przebieg i okna używają tych samych etapów, drugiej kopii potoku nie ma.
+
+- **Okno**: linia (podział `str.splitlines()`) spełniająca warunek etapu i po jednej linii z obu stron; okna, które się stykają, są łączone. Okno
+  rośnie w dół, dopóki jedna z dwóch ostatnich linii jest pusta albo kończy się słowem etapu (`Rule.words`), cudzysłowem, `=` lub `:`.
+- **Zmiana wzorca etapu** zmienia jego skrót (`pin`), więc sito wyłącza się dla wszystkich tekstów, a test katalogu jest czerwony. Najpierw sprawdź,
+  czy wyzwalacze, warunek linii i słowa rozszerzenia nadal pasują do wzorca, i dopiero potem wpisz nowy skrót do `RULES`.
+- **Wzorzec testów** `tests/redact_reference.py` to kopia maski z ustalonego commita, wycięta przez `tests/make_redact_reference.py`; nie edytuj jej
+  ręcznie. Celowa zmiana reguł maski wymaga nowego zamrożenia: decyzja w planie i wygenerowanie kopii z nowego commita.
+- **Testy**: `test_skillsync_redact_differential` (korpus `docs/` i przypadki losowe z ziarnem w logu), `test_skillsync_redact_sieve` (katalog,
+  okna, bezpiecznik), `test_skillsync_redact_linear` (wrogie wejścia, koszt liniowy). Krótkie teksty idą przez sito tylko po ustawieniu w teście
+  `mask_sieve.THRESHOLD = -1`.
+- **Liczniki** `mask_sieve.COUNTS` (ustawia je test) mówią, ile tekstów przeszło sitem, ile pełnym przebiegiem i z jakiego powodu oraz ile było
+  błędów. Bez nich test różnicowy byłby zielony także wtedy, gdy sito nigdy nie działa.
+
 ### CI modułu (workflow `rust-wheel`)
 
 Workflow buduje, nic nie publikuje i nie jest wymaganą kontrolą. Działa w pull requestach i po pushu do `main` przy zmianie
 `paths`: `rust/**`, samego workflow, `skillsync_workflow/linesieve.py`, `skillsync_workflow/security/**`, obu plików wzorców i testów
 sita (`tests/test_skillsync_native_sieve.py`, `tests/test_skillsync_linesieve*.py`) i strażnika (`tests/test_skillsync_leakguard*.py`,
-`tests/test_skillsync_leakcheck_text.py`); tagi `v*` uruchamiają go zawsze, bo GitHub nie
+`tests/test_skillsync_leakcheck_text.py`) oraz maskowania (`common.py`, `secret_words.py` i `mask_sieve.py` w `skillsync_workflow/`,
+`tests/redact_reference.py`, `tests/test_skillsync_redact*.py`); tagi `v*` uruchamiają go zawsze, bo GitHub nie
 liczy filtrów ścieżek dla tagów. Joby:
 
 - `wheel (<system>)`: sprawdzenie przypiętego toolchaina, format i lint (`cargo fmt --check`, `cargo clippy -D warnings`), koło
@@ -103,7 +123,8 @@ liczy filtrów ścieżek dla tagów. Joby:
   artefaktem `rust-wheel-<system>` (7 dni). Testy jednostkowe Rust
   (`cargo test`) w CI nie biegną: uruchamia się je lokalnie (blok wyżej), zachowanie sita sprawdzają testy Pythona z kołem;
 - `differential (<system>, Python <wersja>)`: to samo koło obok produktu, testy sita z `SKILLSYNC_NATIVE=1` (`test_skillsync_native_sieve`,
-  `test_skillsync_linesieve`, `test_skillsync_linesieve_native`), trzy systemy i Python 3.11 oraz 3.13; **zero pominiętych testów**
+  `test_skillsync_linesieve`, `test_skillsync_linesieve_native`) i maskowania (`test_skillsync_redact_differential`, `test_skillsync_redact_linear`,
+  `test_skillsync_redact_sieve`), trzy systemy i Python 3.11 oraz 3.13; **zero pominiętych testów**
   jest warunkiem zaliczenia (kontrola w osobnej linii kroku, a `tests/test_skillsync_native_scaffold.py` pilnuje, żeby nie zniknęła);
   najpierw, w osobnym kroku tego jobu, zestawy strażnika (`test_skillsync_leakguard_differential`, `test_skillsync_leakguard`, `_cli`, `_reader`, `_smoke`,
   `test_skillsync_leakcheck_text`) biegną z kołem (`1`) i bez niego (`0`): oba przebiegi zielone i te same pominięte testy (pominięcia są
