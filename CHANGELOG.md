@@ -35,6 +35,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `skillsync_workflow/gate_lines.py` (package `workflow`). The output of `doctor` and `readiness` does not change.
 - For developers: `scripts/packages.yaml` puts all eight packages in `strict` (`kernel`, `security`, `generator`, `workflow`, `testing`, `prototypes`,
   `dashboard`, `cli`) and leaves `compat` empty; `scripts/import_graph.py` exits with code 1 on an upward edge of any of them, lazy ones included.
+- Dashboard: a draft plan whose spec is approved (or, without a spec, whose status says it waits for GO implement) shows 'waiting for GO implement' instead of 'draft'; new additive field `awaits` on plan rows. See `docs/dashboard-contract.md`.
 
 ## [2.12.0] - 2026-12-30
 
