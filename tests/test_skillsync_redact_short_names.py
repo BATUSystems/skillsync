@@ -9,6 +9,20 @@ from skillsync_workflow import delivery, e2e
 from skillsync_workflow.testing import test_events
 from skillsync_workflow.common import redact, secret_key_name
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/: secret_env
+from secret_env import clean_environ  # noqa: E402
+
+
+def setUpModule():
+    """MASK-TESTENV: the module runs without the secrets of the machine (`tests/secret_env.py`); its own patches of `os.environ` add to that."""
+    patcher = clean_environ()
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 VALUE = "abc" + "def" + str(123456)   # put together at run time: no literal looks like a key
 BS = chr(92)
 

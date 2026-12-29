@@ -52,7 +52,8 @@ def url(scheme='https', user='bob', value=VALUE):
 
 def basic_cases():
     cases = [f'Authorization: "{VALUE}"', f'{{"Authorization": "Basic {VALUE}"}}', f"authorization='{VALUE}'", f'{{\\"Authorization\\": \\"Basic {VALUE}\\"}}',
-             f'Authorization: Digest username="x", realm="r", response="{VALUE}", opaque={OTHER}', f'Authorization: Digest {VALUE}', 'Authorization: ""']
+             f'Authorization: Digest username="x", realm="r", response="{VALUE}", opaque={OTHER}', f'Authorization: Digest {VALUE}', 'Authorization: ""',
+             f"Authorization: Digest username='x', response='{VALUE}', nonce='{OTHER}'"]
     for key in KEYS + SPECIAL_KEYS:
         for text in (key, key.upper(), key.title()):
             cases += [f'{text}={VALUE}', f'{text}: {VALUE}', f'"{text}": "{VALUE}"', f"'{text}' = '{VALUE} {OTHER}' tail"]
@@ -163,7 +164,7 @@ class MaskDifferentialTest(unittest.TestCase):
             secrets = common._environment_secrets()
         self.assertEqual(len(secrets), 5)   # four values, plus the CRLF variant of the multi-line one
         extra = [f'a {secret} b' for secret in secrets] + [f'{PASSWORD}={secret}' for secret in secrets]
-        self.assertGreater(self.assert_same_masking(corpus() + extra, secrets), 2000)
+        self.assertGreater(self.assert_same_masking(corpus() + extra, secrets), 2000)   # secrets-guard: no values (the fixtures of environment() only, in a clean module)
 
     def test_random_cases_without_environment_secrets(self):
         self.assertGreater(self.assert_same_masking(random_texts(seed=3), []), 1500)
@@ -345,9 +346,9 @@ class SecretsScopeTest(unittest.TestCase):
 
     def test_environment_secrets_still_reads_fresh_inside(self):
         with common.secrets_scope():
-            self.assertNotIn(self.LATE, common._environment_secrets())
+            self.assertFalse(self.LATE in common._environment_secrets(), 'the late secret is not listed yet')
             self.set_late()
-            self.assertIn(self.LATE, common._environment_secrets())
+            self.assertTrue(self.LATE in common._environment_secrets(), 'the late secret is listed')
 
     def test_after_the_exit_redact_reads_fresh(self):
         self.set_early()

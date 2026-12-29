@@ -20,6 +20,18 @@ from skillsync_workflow import common, doctext  # noqa: E402
 from skillsync_workflow.common import redact  # noqa: E402
 from tests import test_skillsync_dashboard_server as base  # noqa: E402
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/: secret_env
+from secret_env import clean_environ  # noqa: E402
+
+
+def setUpModule():
+    """MASK-TESTENV: the module runs without the secrets of the machine (`tests/secret_env.py`); its own patches of `os.environ` add to that."""
+    patcher = clean_environ()
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 SHORT = 'Qw7' + 'eR4tY9' + 'u1'                                  # 11 characters
 TAIL = 'Kk3M' + 'n8Rt'
 LONG = SHORT + TAIL                                              # SHORT is its prefix
