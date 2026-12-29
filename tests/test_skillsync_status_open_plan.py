@@ -307,7 +307,7 @@ class OpenPlanIsCheap(Fixture):
         with mock.patch.object(common, '_environment_secrets', wraps=common._environment_secrets) as spy:
             code, _report = self.report('--open-plan')
         self.assertEqual((code, spy.call_count), (0, 1))
-        self.assertIsNone(common._SECRETS_SCOPE.get())
+        self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
 
 
 class ActStepsNeedNoCockpit(unittest.TestCase):
@@ -442,7 +442,7 @@ class StatusReadsTheEnvironmentSecretsOnce(WorkflowFixture):
                 code, text = self.run_status()
                 self.assertEqual(code, 0, text)
                 self.assertEqual(spy.call_count, call)
-                self.assertIsNone(common._SECRETS_SCOPE.get())
+                self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
         self.assertEqual(len(json.loads(text)['plans']), 3)
         self.assertNotIn(self.secret, text)
 
@@ -451,13 +451,13 @@ class StatusReadsTheEnvironmentSecretsOnce(WorkflowFixture):
             code, text = self.run_status()
         self.assertEqual((code, json.loads(text)['status'], spy.call_count), (2, 'BLOCKED', 1), text)
         self.assertNotIn(self.secret, text)
-        self.assertIsNone(common._SECRETS_SCOPE.get())
+        self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
 
     def test_an_unexpected_error_closes_the_scope(self):
         with mock.patch.object(status, 'project_status', side_effect=RuntimeError('boom')):
             with self.assertRaises(RuntimeError):
                 self.run_status()
-        self.assertIsNone(common._SECRETS_SCOPE.get())
+        self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
 
 
 class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
@@ -487,7 +487,7 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
                 code, text = self.show()
                 self.assertEqual(code, 0, text)
                 self.assertEqual(spy.call_count, call)
-                self.assertIsNone(common._SECRETS_SCOPE.get())
+                self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
         self.assertIn('[REDACTED]', text)
         self.assertNotIn(self.secret, text)
 
@@ -529,11 +529,11 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
             code, text = self.show()
         self.assertEqual((code, json.loads(text)['status']), (2, 'BLOCKED'), text)
         self.assertNotIn(self.secret, text)
-        self.assertIsNone(common._SECRETS_SCOPE.get())
+        self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
         with mock.patch.object(dashboard, 'build_status', side_effect=RuntimeError('boom')):
             with self.assertRaises(RuntimeError):
                 self.show()
-        self.assertIsNone(common._SECRETS_SCOPE.get())
+        self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
 
     def test_the_kept_row_of_a_document_follows_a_change_of_the_environment(self):
         later = '-'.join(('value', 'set', 'while', 'the', 'server', 'runs'))

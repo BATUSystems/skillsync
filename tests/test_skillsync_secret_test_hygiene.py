@@ -5,7 +5,8 @@ transcript that way). The guard reads the test modules and reports, by file and 
 
 - in every test module: an assertion (any `self.assert*`, `self.fail`, `self.subTest`, a bare `assert`, `print`) that hands over the whole `os.environ`;
 - in a module that reads the environment for the mask (`in_scope`): an assertion that hands over the values read by `_environment_secrets`,
-  `masking_secrets`, `_environment_items` or `_windows_environment`, or kept by `_SECRETS_MEMO` / `_ENVIRONMENT_BLOCK` (also through a name bound to
+  `masking_secrets`, `_environment_items` or `_windows_environment`, or kept by `_SECRETS_MEMO` / `_ENVIRONMENT_BLOCK` / `_SECRETS_SCOPE` (the list and
+  the memory of `secrets_scope`) (also through a name bound to
   them in the same function, a loop over them, a copy, a part, a method or `','.join(...)` of them; a comparison, `len(...)` and the like are fine):
   use `assertTrue(x in found, 'a message without the value')` or compare counts;
 - in such a module: `patch.dict(os.environ, ...)` without `clear=True`, or with `clear=True` but values that spread `os.environ`: the test would read the real
@@ -21,7 +22,7 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 READERS = frozenset({'_environment_secrets', 'masking_secrets', '_environment_items', '_windows_environment'})
-MEMORIES = frozenset({'_SECRETS_MEMO', '_ENVIRONMENT_BLOCK'})
+MEMORIES = frozenset({'_SECRETS_MEMO', '_ENVIRONMENT_BLOCK', '_SECRETS_SCOPE'})
 ASSERTING = frozenset({'fail', 'subTest'})   # plus every method whose name starts with `assert`
 MARK = re.compile(r'# secrets-guard: clean \([^)\s][^)]*\)')          # a patch of os.environ that runs inside an environment the caller cleaned
 NO_VALUES = re.compile(r'# secrets-guard: no values \([^)\s][^)]*\)')  # an assertion whose message holds names or counts only
@@ -181,6 +182,8 @@ def _reads(node, bound):
         if isinstance(node.func, ast.Attribute):
             receiver = node.func.value
             if _reads(receiver, bound):   # found.copy(), found.pop(), found[0].strip()
+                return True
+            if node.func.attr == 'run' and node.args and _reads(node.args[0], bound):   # context.run(common._SECRETS_SCOPE.get): what the callable returns
                 return True
             if isinstance(receiver, ast.Constant):   # ','.join(found), '{}'.format(found)
                 return any(_reads(argument, bound) for argument in node.args)
@@ -380,7 +383,10 @@ class TheGuardSeesTheMutants(unittest.TestCase):
                            "def t(self):\n    self.assertEqual(common._windows_environment(), [])\n",
                            "def t(self):\n    self.assertCountEqual(list(common._environment_items()), [])\n",
                            "def t(self):\n    self.assertEqual(common._SECRETS_MEMO, [])\n",
-                           "def t(self):\n    self.assertIsInstance(common._ENVIRONMENT_BLOCK[0], tuple)\n"])
+                           "def t(self):\n    self.assertIsInstance(common._ENVIRONMENT_BLOCK[0], tuple)\n",
+                           "def t(self):\n    self.assertIsNone(common._SECRETS_SCOPE.get())\n",
+                           "def t(self):\n    scope = common._SECRETS_SCOPE.get()\n    self.assertEqual(scope[1:], [None, None])\n",
+                           "def t(self):\n    scope = context.run(common._SECRETS_SCOPE.get)\n    self.assertIsNone(scope[1])\n"])
 
     def test_an_assertion_that_prints_the_list_in_another_way(self):
         self.assert_found(["def t(self):\n    self.assertFalse(common._environment_secrets())\n",
@@ -407,6 +413,8 @@ class TheGuardSeesTheMutants(unittest.TestCase):
                            "def t(self):\n    names = common._environment_items()\n    self.assertEqual(names, [])   # secrets-guard: no values (names)\n",
                            "def t(self):\n    self.assertTrue('x' in common._environment_secrets(), 'the secret is listed')\n",
                            "def t(self):\n    self.assertTrue(len(common._environment_secrets()) == 1)\n",
+                           "def t(self):\n    self.assertTrue(common._SECRETS_SCOPE.get() is None, 'no scope is open')\n",
+                           "def t(self):\n    scope = common._SECRETS_SCOPE.get()\n    self.assertTrue(scope[1] is None and scope[2] is None, 'dropped')\n",
                            "def t(self):\n    self.assertEqual(os.environ['A'], 'v')\n",
                            "def t(self):\n    self.assertFalse('A' in os.environ, 'A is not set')\n"])
 
