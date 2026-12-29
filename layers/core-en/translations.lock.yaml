@@ -1,10 +1,10 @@
 files:
   agents/explore.md: 7fb601bed3a78e609eb88754581ce21fa9741d6925d828fa71ba27bdcb28b5e2
-  agents/implementer.md: 9e230be14a4445abc6ba960264c2450c02c9df11813209a24c45e44c20631906
+  agents/implementer.md: d0d236ac0794819c2061e769538a2e3d795b6d1651f0ccbfa53c92c83b9dda81
   agents/mechanic.md: 5579b4ce9ad6e4b9fc814bce1847814554ef355d02e996f81afe03616e90cb52
   agents/reviewer.md: df998fb8d668bb0d21b4d066a2d11a84b6d72033e1ff6e4b2e8dcef780add6f1
   agents/scribe.md: d24ff7372c8344d69505ec01194c0c4741633ff4e739de7e30b505b4d39180fc
-  agents/test-runner.md: b498d3b45af640d673f626557b09319bc97c6f66046a30a904487c58a6568a01
+  agents/test-runner.md: ef599f56b9ddf11ab41a6f966e3ad94f47240b042b615a72a76fe2d91f69fcdf
   agents/test-writer.md: 9bdaea57576741fbc6149a736b00da66d31021f563bbb76f2a06e2599e8f742a
   agents/verifier.md: 3510b3a438f358bf810ac8cc9deec201a2d909e7f2ba28b152c2387aa4be4c54
   instructions/BATUSystems-Skillsync.md: 4149d6a44357543c3a690377eab8c2b298b198cf5d5f394a6303f387c6a91bba
@@ -82,7 +82,7 @@ files:
   skills/test-env/references/db-snapshot.md: 443ab27f04687426a1d468a0d6804a650f2f46710a89d2be8f39cc8aa8d1d571
   skills/workflow/SKILL.md: 9c6e76276740fd63908e2744d2afc33c3502ed5f4ec330eb32eaf63ca466d10f
   skills/workflow/references/benchmark.md: 2a098014d5b2a735f7bee4ba244a759a12e6195ae1537747d2c4cf87c35aacc3
-  skills/workflow/references/configuration.md: 2bff0b155fa139cd38542a255b64c09a6a6cf4cb6529fcae9f4bf155f534731b
+  skills/workflow/references/configuration.md: 12a27ec816a893bd4f1f7bfc644c0f3c1d815eeafc00a0cdb9b318f50d8c821b
   skills/workflow/references/contracts.md: d5d5e59718d7ef3f4deffdc334c8c45dd4ca3be74d8e1c78d976a3af7e6d2574
   skills/workflow/references/eight.md: b78cd65822c96b210cc6b07f005c30e01f270a082ad489dc3a9c0befe545e8ee
   skills/workflow/references/feedback.md: 3e0f05bd1807ceabd5f4e1160c40194233659d7cc12311b748c1ca275650975a
@@ -91,6 +91,6 @@ files:
   skills/workflow/references/planning.md: bb9fefc0e8c4f5d68b0be0230bb2f8242571835636fca268c003c5c1f2c75998
   skills/workflow/references/release.md: 8546442d04b3a48f068d441d95e5d20dbc1b4d62e6b3e246c9e747be0bdedbca
   skills/workflow/references/review.md: 83c9f5aa395bd87ca1de9a4c7f6ccb4e32f704ed924e5f148b72df44ed3e7e2c
-  skills/workflow/references/test-run.md: 9813e16797490ddeb4d075afdec2689ce7b8a2011b197b00b97f615efa57afed
+  skills/workflow/references/test-run.md: 16296ca1a33a92d95f68e0a72a98fb9853fe8ffe390edd9b30a151e5c357fa2a
   skills/workflow/references/tools.md: fe3a7fdd521a3dad87fcc2346308a36cdaed22c55e7f4c025eb2e52e93e03a09
 schema: 1

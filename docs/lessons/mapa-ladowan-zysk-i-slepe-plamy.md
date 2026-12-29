@@ -21,7 +21,7 @@ Reguła:
 - Krótszego biegu po zmianie rdzenia szukaj w podziale zależności; mapę odświeżaj po każdym wydaniu, bo nieaktualna przestaje zawężać.
 - Odświeżenie: `scripts/record_loads.py run` na trzech systemach (Linux, macOS, Windows), zapis do katalogu poza checkoutem; potem
   `scripts/record_loads.py merge` na checkoucie z commitem nagrania. `merge` odmawia, gdy checkout ma inny commit niż nagranie.
-- `merge_modules.py` wymaga checkoutu na `--head` (inaczej kod 2). Analiza czyta drzewo roboczego, nie historię.
+- `merge_modules.py` bez `--worktree` (tryb `merge` i zakres właściciela bez tej flagi) wymaga checkoutu na `--head` (inaczej kod 2). Z `--worktree` nie wymaga: `--head` jest wtedy opcjonalny, a analiza czyta drzewo robocze, nie historię.
 - Przy każdym nagraniu przejrzyj pominięcia i usuń wpisy modułów pominiętych z braku narzędzia (kod 0 nie dowodzi, że test się wykonał).
 - Moduł, który w nagraniu padł (rc≠0, np. SkipTest przy imporcie albo błąd), nie dostaje wpisu: wybrany regułą statyczną nie jest
   odrzucany przez zawężenie (`no-entry`), ale reguła `loads` go nie dokłada.

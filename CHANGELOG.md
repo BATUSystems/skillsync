@@ -20,12 +20,13 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - **Test selector of the owner of a change (CORE-2120-TESTSCOPE).** The project key `workflow.testing.selector` (`argv`, `narrows`, `run_argv`, `profiles`, `timeout`, `run_timeout`) names an external command that narrows one test check to the `tests.*` modules of the change. `smart-test --run` (profile `quick`) and the `[T]` step use it. A failure of the selector (exit code, timeout, invalid output, `FAIL`, an empty or uncertain list, an unknown module) runs the check in full and records the reason: the report field `selector` (`fallback_reason`); the narrowed check gets `narrowed` and `module_count`.
 - **`test-run --selected`** runs the one test check of the quick test selection (`--base REV`, `--layer ID=PATH`), narrowed by the selector when it applies. The `start` event gets the field `selection`; the module list with its reasons goes to `<attempt>.selection.json` beside the events. `--selected` cannot be combined with `-- <command>` or `--import` (BLOCKED, exit code 2).
-- **`scripts/merge_modules.py --scope owner`** (with `--worktree`, `--files-from`): the tests that own a change, with the reasons `direct` and `command`. An uncertain result tells the caller to run the whole suite.
+- **`scripts/merge_modules.py --scope owner`** (with `--worktree`, `--files-from`): the tests that own a change, with the reasons `direct`, `command` and `dynamic` (a test that loads a changed module by a name computed at run time; no `uncertain`). An uncertain result tells the caller to run the whole suite.
 
 ### Changed
 
 - **Core project settings:** the selector is configured, and the timeout of the `skillsync-unit` check is 19500 s (was 180 s). A full fallback of the `[T]` step needs `test-run --timeout 19500`.
 - **Local manifests:** `workflow.testing` and `workflow.validation` in a local manifest replace the core lists (`workflow.testing`: `rules`, `wide_paths`; `workflow.validation`: `checks`); the `selector` map stays. Remove both keys after the upgrade (see `docs/development.md`).
+- **Test map and CI runner (CORE-2120-TESTSCOPE):** `tests/runtime-map.json` is recorded again on Linux, macOS and Windows (`record_loads.py run` at `1b24b2d8`, merged to 509 entries), so the map narrows the merge selection again. `scripts/ci_run_modules.py` puts the repository root on `sys.path` right after `tests/` (as `unittest discover -s tests` run from the root does), so a test module without its own entry imports without `PYTHONPATH`.
 
 ## [2.11.0] - 2026-12-28
 

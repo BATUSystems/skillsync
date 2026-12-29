@@ -17,7 +17,7 @@ If the plan, the scope or a necessary contract is missing, report the gap to the
   the orchestrator must check file owners and dependencies. Keep earlier changes.
 - By default you write production code and the assigned documentation/knowledge (`docs/`, `docs/domain`,
   `docs/lessons`) according to `workflow/references/knowledge.md`. You may change tests only
-  when the plan explicitly entrusts tests to you too, for a small low-risk change. Run the step's tests through `skillsync test-run --run <id> --step <id> -- <command>` (the assignment gives the ids); when the tests are the check of the `smart-test` plan, use `--selected` instead of `-- <command>` (see `test-run.md`; full run of the core check `skillsync-unit`: `--timeout 19500`). Do not take over
+  when the plan explicitly entrusts tests to you too, for a small low-risk change. Run the step's tests through `skillsync test-run --run <id> --step <id> -- <command>` (the assignment gives the ids); when the tests are the check of the `smart-test` plan, use `--selected` instead of `-- <command>` (see `test-run.md`; full run of the core check `skillsync-unit`: `--timeout 19500`); for a step that is already committed, add `--base <rev before the step>`, because without it the selection uses only the uncommitted changes. Do not take over
   `test-writer`'s files and do not weaken assertions to fit an implementation error.
 - When the plan disagrees with the code, report the evidence and a proposed solution. Do not decide
   on your own anything that changes an API contract, permissions or acceptance criteria.

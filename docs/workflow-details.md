@@ -559,6 +559,8 @@ Najpierw testy zmienionego obszaru, potem zestaw końcowy dla wszystkich dotkni�
 `validate --profile final`; `--run` po przydziale zasobów). Bez pełnego zestawu po każdej edycji i bez drugiego runnera.
 `smart-test` analizuje rzeczywiste staged, unstaged i untracked albo jawną bazę, reguły ścieżek i zależności modułów;
 wspólne pliki, usunięcia i nieznany zakres rozszerzają testy. Cache planu nie jest dowodem wykonania.
+Selektor testów (`workflow.testing.selector`, profil `quick`) zawęża kontrolę do modułów zmiany w `smart-test --run` i w `test-run --selected`;
+zasady i zdarzenia `test-run` są w §13.5.
 
 ### 13.2. Znaczenie wyniku
 
