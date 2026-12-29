@@ -856,7 +856,10 @@ def plan_serve(args, language: "i18n.ServerLanguage | None" = None) -> ServePlan
             plan.race = not plan.legacy
     except Exception as error:  # noqa: BLE001 - see the docstring
         if not isinstance(error, (OSError, ValueError, yaml.YAMLError, layers.LayerError)):   # not a directory that cannot be read: say it
-            print(f"WARNING: dashboard serve: cannot determine the project server ({type(error).__name__}: {' '.join(str(error).split())[:300]}); "
+            from ..common import redact
+
+            # masked before the cut and the joining of lines: either could leave a part of a secret that no longer matches
+            print(f"WARNING: dashboard serve: cannot determine the project server ({type(error).__name__}: {' '.join(redact(str(error)).split())[:300]}); "
                   f"starting a separate server for this directory", file=sys.stderr)
         plan.mode, plan.kind = "start", "standalone"
         plan.live, plan.legacy, plan.race = [], [], False
