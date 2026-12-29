@@ -341,6 +341,110 @@ class Edges(FakeRepo):
         self.assertEqual(done.returncode, 0, done.stderr)
 
 
+class TargetMap(unittest.TestCase):
+    """CORE-2130 A2, K1: every package of the map is strict and the list of exceptions is empty."""
+    PACKAGES = ('kernel', 'security', 'generator', 'workflow', 'testing', 'prototypes', 'dashboard', 'cli')
+
+    def test_every_package_is_strict_and_there_is_no_exception(self):
+        package_map = import_graph.load_map(ROOT / 'scripts' / 'packages.yaml')
+        self.assertEqual(sorted(package['id'] for package in package_map['packages']), sorted(self.PACKAGES))
+        self.assertEqual(sorted(package_map['strict']), sorted(self.PACKAGES))
+        self.assertEqual(package_map['compat'], [])
+
+    def test_the_real_report_has_no_violating_edge_and_no_exception(self):
+        done = run_script('--json')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        report = json.loads(done.stdout)
+        self.assertEqual((report['violation_count'], report['violations']), (0, []))
+        self.assertEqual(sorted(report['strict']), sorted(self.PACKAGES))
+        self.assertEqual((report['compat'], report['unused_compat']), ([], []))
+
+
+class ExactNameBeforePattern(FakeRepo):
+    """CORE-2130 A2, D12: a module named exactly by one package belongs to it, whatever pattern of another package matches too."""
+
+    def test_an_exact_name_wins_over_a_pattern_of_another_package(self):
+        cases = {'the later package names it': (package_map(low=('__init__', 'low*'), high=('high', 'low_moved')), 'low_moved', 2, 2),
+                 'the earlier package names it': (package_map(low=('__init__', 'low', 'high_moved'), high=('high*',)), 'high_moved', 3, 1)}
+        for case, (data, moved, base, top) in cases.items():
+            with self.subTest(case=case):
+                for left in (self.repo / PACKAGE).glob('*_moved.py'):
+                    left.unlink()
+                self.write({'low.py': '', 'high.py': '', moved + '.py': ''})
+                done = self.cli(data, '--json')
+                self.assertEqual(done.returncode, 0, done.stderr)
+                report = json.loads(done.stdout)
+                self.assertEqual((report['duplicated'], report['unassigned']), ([], []))
+                sizes = {item['id']: item['modules'] for item in report['packages']}
+                self.assertEqual(sizes, {'base': base, 'top': top})   # the moved module is counted in the package that names it
+
+    def test_the_owner_given_by_the_exact_name_is_the_one_of_the_boundaries(self):
+        self.write({'low.py': 'from . import low_moved\n', 'high.py': '', 'low_moved.py': ''})
+        report = self.report(package_map(low=('__init__', 'low*'), high=('high', 'low_moved')))
+        self.assertEqual([(item['from'], item['to'], item['to_package']) for item in report['violations']], [('low', 'low_moved', 'top')])
+
+    def test_two_exact_names_or_two_patterns_are_still_a_duplicate(self):
+        cases = {'two exact names': package_map(low=('__init__', 'low'), high=('high', 'low')),
+                 'two patterns': package_map(low=('__init__', 'low*'), high=('high*', 'lo*'))}
+        for case, data in cases.items():
+            with self.subTest(case=case):
+                self.write({'low.py': '', 'high.py': ''})
+                done = self.cli(data, '--json')
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertEqual(json.loads(done.stdout)['duplicated'], [{'module': 'low', 'packages': ['base', 'top']}])
+
+
+class MissingRelativeImport(FakeRepo):
+    """CORE-2130 A2, K10: a relative import of a module that does not exist is a failure, in both forms."""
+
+    def refused(self, modules):
+        """The run fails and one line of the failures names both the importing module and the missing one."""
+        self.write(modules)
+        done = self.cli(None, '--json')
+        self.assertEqual(done.returncode, 1, 'the missing import was not reported\n' + done.stderr)
+        found = import_graph.problems(json.loads(done.stdout))
+        self.assertTrue(any('high' in line and 'no_such' in line for line in found), found)
+        self.assertEqual(done.stderr.splitlines(), [f'import_graph: {line}' for line in found])
+
+    def test_from_a_missing_module_import_a_name(self):
+        cases = {'top of the module': 'from .no_such import name\n',
+                 'in a function': 'def use():\n    from .no_such import name\n'}
+        for form, text in cases.items():
+            with self.subTest(form=form):
+                self.refused({'low.py': '', 'high.py': text})
+
+    def test_from_dot_import_a_name_that_is_nothing(self):
+        cases = {'top of the module': 'from . import no_such\n',
+                 'in a function': 'def use():\n    from . import no_such\n',
+                 'next to a module that exists': 'from . import low, no_such\n'}
+        for form, text in cases.items():
+            with self.subTest(form=form):
+                self.refused({'low.py': '', 'high.py': text})
+
+    def test_a_name_that_only_getattr_of_the_package_gives_does_not_count(self):
+        self.refused({'__init__.py': 'def __getattr__(name):\n    return name\n', 'low.py': '', 'high.py': 'from . import no_such\n'})
+
+    def test_a_name_defined_on_the_level_of_the_package_is_not_reported(self):
+        cases = {'__version__': ("__version__ = '1.0'\n", '__version__'),
+                 'annotated assignment': ('LIMIT: int = 1\n', 'LIMIT'),
+                 'def': ('def helper():\n    pass\n', 'helper'),
+                 'class': ('class Box:\n    pass\n', 'Box'),
+                 'import': ('import os\n', 'os'),
+                 'from import with another name': ('from json import loads as parse\n', 'parse')}
+        for case, (init, name) in cases.items():
+            with self.subTest(case=case):
+                self.write({'__init__.py': init, 'low.py': '', 'high.py': f'from . import {name}\nfrom . import low\n'})
+                done = self.cli(None, '--json')
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(import_graph.problems(json.loads(done.stdout)), [])
+
+    def test_an_existing_module_and_subpackage_are_not_reported(self):
+        self.write({'low.py': 'VALUE = 1\n', 'low_sub/__init__.py': 'VALUE = 1\n', 'high.py': 'from .low import VALUE\nfrom .low_sub import VALUE\n'
+                                                                                          'from . import low, low_sub\n'})
+        done = self.cli(None, '--json')
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+
 class RealRepository(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

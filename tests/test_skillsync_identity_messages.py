@@ -150,6 +150,23 @@ class Doctor(WorkflowFixture):
         self.assertIn('Safari', found[0][1])
 
 
+class DoctorPositiveControl(WorkflowFixture):
+    """CORE-2130 A2, K4: an empty list of identity lines must mean "nothing to say", not "nobody was asked"."""
+    identity_findings = Doctor.identity_findings
+    layerset = Doctor.layerset
+
+    def test_the_same_helper_sees_a_line_that_is_there(self):
+        identity.IdentityStore(self.base / 'identity').enable()
+        with mock.patch.object(identity, '_running_pages', return_value=[]):
+            found = self.identity_findings()
+        language = i18n.effective_language(self.manifest, config_path=self.machine_config)[0]
+        self.assertEqual(found, [('info', i18n.t(language, 'identity.mode.unpaired'))])
+
+    def test_without_the_identity_the_report_has_no_missing_provider_either(self):
+        report = quality.doctor(self.root, self.manifest, self.layerset())
+        self.assertEqual([item for item in report['findings'] if 'gate_provider_missing' in item['reason']], [])
+
+
 class StartLine(StoreCase):
     def lines(self, wanted=True, held=True, binds=('127.0.0.1',), **flags) -> list:
         app = SimpleNamespace(identity_ipv6=held)

@@ -6,6 +6,7 @@
 import argparse
 import ast
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -422,6 +423,144 @@ class StalePatches(unittest.TestCase):
                    'from skillsync_workflow import projectcfg\n'
                    "mock.patch.object(projectcfg, 'config_path')\n")
         self.assertEqual(stale_patches(allowed), [])
+
+
+# ── CORE-2130 A2: the package root imports no other module (K3), the command list keeps its order ──
+
+def imports_of_the_package(source):
+    """`[line]` of the imports of a module of `skillsync_workflow` in `source`, a computed name of `import_module` included. The body of
+    the finder `_OldNames` is left out: it imports a new module only when an old name is asked for."""
+    found = []
+
+    def visit(node):
+        if isinstance(node, ast.ClassDef) and node.name == '_OldNames':
+            return
+        if isinstance(node, ast.ImportFrom):
+            if node.level or (node.module or '').split('.')[0] == 'skillsync_workflow':
+                found.append(node.lineno)
+        elif isinstance(node, ast.Import):
+            if any(alias.name.split('.')[0] == 'skillsync_workflow' for alias in node.names):
+                found.append(node.lineno)
+        elif isinstance(node, ast.Call):
+            called = getattr(node.func, 'attr', None) or getattr(node.func, 'id', None)
+            if called in ('import_module', '__import__', 'lazy_module'):
+                name = node.args[0] if node.args else None
+                if not (isinstance(name, ast.Constant) and isinstance(name.value, str)
+                        and not name.value.startswith(('.', 'skillsync_workflow'))):
+                    found.append(node.lineno)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    visit(ast.parse(source))
+    return sorted(found)
+
+
+class PackageRootImports(unittest.TestCase):
+    INIT = ROOT / 'skillsync_workflow' / '__init__.py'
+
+    def test_the_scanner_sees_static_and_computed_imports_and_skips_the_finder(self):
+        source = ('import sys\n'
+                  'from . import cli\n'
+                  'from skillsync_workflow import layers\n'
+                  'import skillsync_workflow.quality\n'
+                  'def use(name):\n'
+                  '    import_module(f"{__name__}.{name}")\n'
+                  "    importlib.import_module('.cli', __package__)\n"
+                  "    importlib.import_module('json')\n"
+                  'class _OldNames:\n'
+                  '    def find_spec(self, new):\n'
+                  '        import_module(new)\n')
+        self.assertEqual(imports_of_the_package(source), [2, 3, 4, 6, 7])
+
+    def test_the_package_root_imports_no_module_of_the_package(self):
+        self.assertEqual(imports_of_the_package(self.INIT.read_text(encoding='utf-8')), [])
+
+    def test_the_command_table_stays_a_literal_of_the_package_root(self):
+        tree = ast.parse(self.INIT.read_text(encoding='utf-8'))
+        assigned = {target.id: node.value for node in tree.body if isinstance(node, ast.Assign) for target in node.targets
+                    if isinstance(target, ast.Name)}
+        self.assertIn('COMMAND_MODULES', assigned)
+        self.assertTrue(ast.literal_eval(assigned['COMMAND_MODULES']))
+
+    def test_register_subcommands_lives_in_cli_and_registers_the_table_in_order(self):
+        import skillsync_workflow
+        register = getattr(cli, 'register_subcommands', None)
+        self.assertIsNotNone(register, 'skillsync_workflow.cli has no register_subcommands')
+        self.assertEqual(register.__module__, 'skillsync_workflow.cli')
+        tree = ast.parse(self.INIT.read_text(encoding='utf-8'))
+        self.assertEqual([node.name for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'register_subcommands'], [])
+        for only, expected in ((None, [command for _module, commands in skillsync_workflow.COMMAND_MODULES for command in commands]),
+                               ('doctor', ['route', 'doctor', 'readiness', 'validate', 'review'])):
+            with self.subTest(only=only):
+                subparsers = argparse.ArgumentParser().add_subparsers(dest='command')
+                register(subparsers, only=only)
+                self.assertEqual(list(subparsers.choices), expected)
+
+
+class HelpCommandList(unittest.TestCase):
+    def test_help_lists_the_commands_of_the_table_in_its_order(self):
+        import skillsync_workflow
+        table = [command for _module, commands in skillsync_workflow.COMMAND_MODULES for command in commands]
+        with tempfile.TemporaryDirectory(prefix='skillsync-help-') as home:
+            environment = {**os.environ, 'HOME': home, 'USERPROFILE': home, 'SKILLSYNC_CONFIG': str(Path(home) / 'config.yaml'),
+                           'PYTHONIOENCODING': 'utf-8', 'COLUMNS': '100'}
+            done = subprocess.run([sys.executable, str(ROOT / 'skillsync'), '--help'], capture_output=True, text=True, encoding='utf-8',
+                                  timeout=60, env=environment, cwd=home)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        choices = re.search(r'\{([a-z0-9,-]+)\}', done.stdout).group(1).split(',')
+        self.assertEqual(choices[-len(table):], table)
+        self.assertEqual(len(choices), len(set(choices)))
+        listed = [name for name in re.findall(r'(?m)^    ([a-z][a-z0-9-]*)(?=\s|$)', done.stdout)]
+        self.assertEqual(listed, choices)   # the lines under the usage follow the same order
+
+
+# ── CORE-2130 A2, D13: the scanner of old patches sees the modules of subpackages and every way of writing an attribute ──
+
+class StalePatchesOfSubmodules(unittest.TestCase):
+    """Each form is shown with a name put on the list for the test only, and with the same source while the name is not on it."""
+    NAME = ('testing.test_run', '_is_windows')
+
+    def assert_found(self, source, line, key=NAME):
+        with mock.patch.dict(STALE_NAMES, {key: 'elsewhere'}):
+            self.assertEqual(stale_patches(source), [(line, '.'.join(key), 'patch')])
+        without = {name: new for name, new in STALE_NAMES.items() if name != key}
+        with mock.patch.dict(STALE_NAMES, without, clear=True):
+            self.assertEqual(stale_patches(source), [])
+
+    def test_a_form_already_seen_is_reported_only_while_the_name_is_on_the_list(self):
+        self.assert_found('from skillsync_workflow import layers\n'
+                          'layers.config_path = None\n', 2, ('layers', 'config_path'))
+
+    def test_patch_object_of_a_submodule_imported_from_its_package(self):
+        self.assert_found('from skillsync_workflow.testing import test_run\n'
+                          "mock.patch.object(test_run, '_is_windows', None)\n", 2)
+
+    def test_patch_object_of_a_submodule_imported_under_another_name(self):
+        self.assert_found('import skillsync_workflow.testing.test_run as runner\n'
+                          "mock.patch.object(runner, '_is_windows', None)\n", 2)
+
+    def test_an_assignment_to_an_attribute_of_a_submodule(self):
+        self.assert_found('from skillsync_workflow.testing import test_run\n'
+                          'test_run._is_windows = None\n', 2)
+
+    def test_an_attribute_in_a_tuple_target(self):
+        self.assert_found('from skillsync_workflow.testing import test_run\n'
+                          'test_run._is_windows, other = None, 1\n', 2)
+
+    def test_an_attribute_of_a_top_module_in_a_tuple_target(self):
+        self.assert_found('from skillsync_workflow import layers\n'
+                          'other, layers.config_path = 1, None\n', 2, ('layers', 'config_path'))
+
+    def test_add_cleanup_with_setattr_of_a_submodule(self):
+        self.assert_found('from skillsync_workflow.testing import test_run\n'
+                          "self.addCleanup(setattr, test_run, '_is_windows', original)\n", 2)
+
+    def test_add_cleanup_with_setattr_of_a_top_module(self):
+        self.assert_found('from skillsync_workflow import layers\n'
+                          "self.addCleanup(setattr, layers, 'config_path', original)\n", 2, ('layers', 'config_path'))
+
+    def test_patch_of_a_dotted_name_with_more_than_three_parts(self):
+        self.assert_found("mock.patch('skillsync_workflow.testing.test_run._is_windows')\n", 1)
 
 
 if __name__ == '__main__':
