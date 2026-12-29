@@ -652,14 +652,15 @@ def _windows_environment():
 _ENVIRONMENT_BLOCK = []   # `[(reader, snapshot of os.environ, block)]`: the last block read on Windows with the state of `os.environ` it was read in
 
 
-def _environment_items():
+def _environment_items(snapshot=None):
     """`[(name, value)]` of the environment for the masking. On Windows the names come from the block of the process (original case), and every
     variable that only `os.environ` has is added (it is never fewer variables than before); a block that cannot be read leaves `os.environ` alone.
     The block is read once per state of `os.environ` (the snapshot of its items is the key): a process changes its environment through `os.environ`, so a secret set
     or removed while it runs changes the key and the block is read again. A change made by native code behind `os.environ` is not seen (docs/security.md)."""
-    items = list(os.environ.items())
+    snapshot = tuple(os.environ.items()) if snapshot is None else snapshot   # the caller may hand over the snapshot its key was made from
+    items = list(snapshot)
     if sys.platform == 'win32':
-        reader, snapshot = _windows_environment, tuple(items)
+        reader = _windows_environment
         memo = _ENVIRONMENT_BLOCK[0] if _ENVIRONMENT_BLOCK else None
         if memo is not None and memo[0] is reader and memo[1] == snapshot:
             native = memo[2]
@@ -683,13 +684,13 @@ def _environment_secrets():
     computes it again), and only when the block of the process was read for that very state."""
     found = []
     configured = _configured_redact_env()
-    key = None
+    key, snapshot = None, tuple(os.environ.items())   # one snapshot: the key and the items of this result are of the same state
     if sys.platform == 'win32':
-        key = (_windows_environment, configured, tuple(os.environ.items()))
+        key = (_windows_environment, configured, snapshot)
         memo = _SECRETS_MEMO[0] if _SECRETS_MEMO else None
         if memo is not None and memo[0] == key:
             return list(memo[1])
-    for name, secret in _environment_items():
+    for name, secret in _environment_items(snapshot):
         if len(secret) < SECRET_MIN_LENGTH:
             continue
         if name.casefold() in configured or (environment_name(name) and name.upper() != 'PWD'   # the working directory

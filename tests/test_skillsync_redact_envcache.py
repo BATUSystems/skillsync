@@ -103,8 +103,6 @@ class OffWindowsThereIsNoMemory(unittest.TestCase):
         reader.assert_not_called()
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 
 class TheResultIsRememberedForTheSameState(unittest.TestCase):
@@ -125,6 +123,7 @@ class TheResultIsRememberedForTheSameState(unittest.TestCase):
         common._SECRETS_MEMO[:] = []
         common._ENVIRONMENT_BLOCK[:] = []
         self.addCleanup(common._SECRETS_MEMO.clear)
+        self.addCleanup(common._ENVIRONMENT_BLOCK.clear)
 
     def spy(self):
         return mock.patch.object(common, '_environment_items', wraps=common._environment_items)
@@ -153,7 +152,8 @@ class TheResultIsRememberedForTheSameState(unittest.TestCase):
 
     def test_the_caller_cannot_change_what_is_remembered(self):
         with mock.patch.dict(os.environ, {'GITHUBPAT': VALUE}):
-            common._environment_secrets().clear()
+            common._environment_secrets().clear()           # the result that was computed
+            common._environment_secrets().clear()           # the result taken from the memory
             self.assertIn(VALUE, common._environment_secrets())
 
     def test_an_unreadable_block_is_not_remembered(self):
@@ -164,9 +164,22 @@ class TheResultIsRememberedForTheSameState(unittest.TestCase):
                 self.assertIn(VALUE, common._environment_secrets())
         self.assertEqual(items.call_count, 3)
 
+    def test_the_items_come_from_the_snapshot_of_the_key(self):
+        with mock.patch.dict(os.environ, {'GITHUBPAT': VALUE}):
+            seen = []
+            real = common._environment_items
+            with mock.patch.object(common, '_environment_items', side_effect=lambda snapshot=None: seen.append(snapshot) or real(snapshot)):
+                common._environment_secrets()
+        self.assertEqual(len(seen), 1)
+        self.assertIsInstance(seen[0], tuple)
+
     def test_there_is_no_memory_outside_windows(self):
         with mock.patch.object(common, 'sys', types.SimpleNamespace(platform='linux')), mock.patch.dict(os.environ, {'DEPLOY_TOKEN': VALUE}), self.spy() as items:
             for _ in range(3):
                 common._environment_secrets()
         self.assertEqual(items.call_count, 3)
         self.assertEqual(common._SECRETS_MEMO, [])
+
+
+if __name__ == '__main__':
+    unittest.main()
