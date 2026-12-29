@@ -580,3 +580,7 @@ lessons:
     title: "Zmiana renderera chipów, pakietu dashboard albo okna zgody: selekcja kroku musi zawierać strażników hover, aliasów i okna zgody"
     tags: [skillsync, dashboard, testy, selekcja, renderer, strażniki]
     paths: ['library/skills/dashboard/assets/dashboard-render.js', 'skillsync_workflow/dashboard/*', 'tests/test_skillsync_dashboard_hover.py', 'tests/test_skillsync_testing_aliases.py', 'tests/test_skillsync_unified_consent_window.py']
+  - path: asercje-na-obiektach-zakresu-wypisuja-sekrety.md
+    title: "Asercje na obiektach zakresu sekretów wypisują sekrety: unittest drukuje repr listy przy porażce, a testy maskowania muszą czyścić środowisko"
+    tags: [testing, unittest, secrets, redaction, dashboard, mutation, agents]
+    paths: ['tests/test_skillsync_dashboard_request_scope.py', 'tests/test_skillsync_dashboard_request_scope_diff.py', 'skillsync_workflow/common.py', 'skillsync_workflow/dashboard/http.py']
