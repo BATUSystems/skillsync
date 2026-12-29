@@ -36,6 +36,7 @@ import socketserver
 import sys
 import threading
 import time
+import traceback
 import types
 import unicodedata
 from datetime import datetime, timezone
@@ -715,7 +716,28 @@ def add_inline_html(data: dict, lang: str = "pl") -> dict:
 
 
 def log(msg: str) -> None:
-    print(f"[dashboard {datetime.now():%H:%M:%S}] {msg}", file=sys.stderr, flush=True)
+    """Every line of the log of the process is masked here, at the outlet: callers do not mask on their own."""
+    print(f"[dashboard {datetime.now():%H:%M:%S}] {redact(msg)}", file=sys.stderr, flush=True)
+
+
+class _MaskedStderr:
+    """The log stream of the embedded prototype app: stderr as it is at the time of the write, with the text masked; nothing without a stderr
+    (`pythonw`, no standard handles), as the app does with no stream at all."""
+
+    def write(self, text: str) -> int:
+        stream = sys.stderr
+        return 0 if stream is None else stream.write(redact(text))
+
+    def flush(self) -> None:
+        stream = sys.stderr
+        if stream is not None:
+            stream.flush()
+
+
+def log_request_error(client_address) -> None:
+    """`handle_error` of the servers of the process: an exception that left the handling of a request goes to `log` (masked) with its traceback,
+    never through the `traceback.print_exc` of `socketserver`, which writes to stderr unmasked."""
+    log(f"exception while handling a request from {client_address}:\n{traceback.format_exc().rstrip()}")
 
 
 def session_url_ok(url: str | None) -> bool:
@@ -4505,6 +4527,9 @@ class Server(ThreadingHTTPServer):
         self.server_name = host
         self.server_port = port
 
+    def handle_error(self, request, client_address):
+        log_request_error(client_address)
+
 
 def port_problem(port: int) -> str | None:
     if port in FORBIDDEN_PORTS or not PORT_MIN <= port <= PORT_MAX:
@@ -4741,7 +4766,7 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
         allow_plain_login=getattr(args, "allow_plain_login", False), local_only=getattr(args, "local_only", False),
         trusted_proxies=proto_engine.split_roles(getattr(args, "proxy_address", None)), origin_kind="proto" if single else "page",
         page_url=None if single else getattr(args, "public_url", None), prototype_url=None if single else getattr(args, "prototype_url", None),
-        login_to_view=False, source_writes=False, recover=False, language=board.lang(), log=sys.stderr, runtime_dir=proto_engine.link_run_dir_of(repo),
+        login_to_view=False, source_writes=False, recover=False, language=board.lang(), log=_MaskedStderr(), runtime_dir=proto_engine.link_run_dir_of(repo),
         redact_anonymous=True,   # the reading is open to the network: a request without a session gets pseudonyms and a white list of fields
         chat_offers=repo / proto_cli.CHAT_OFFERS_DIR,   # the page of a prototype shows its chat acceptance offer to a session (never to an anonymous reader)
         server_id=None if session_files is None else dashboard_sessions.project_server_id(session_files.directory),
@@ -4877,6 +4902,9 @@ class PrototypeOriginServer(proto_engine.PrototypeHTTPServer):
         if option is not None:
             self.socket.setsockopt(socket.SOL_SOCKET, option, 1)
         super().server_bind()
+
+    def handle_error(self, request, client_address):
+        log_request_error(client_address)
 
     def server_close(self):
         """Only the socket: the app (and its login link, which belongs to the page) is shared and closed by the server command."""

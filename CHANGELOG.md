@@ -54,6 +54,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 ### Fixed
 
 - **Test selection:** a change of a skill, a role or the `layer.yaml` of a layer of this repository (`library/`, `layers/core-en/`) selects the size budget test `test_skillsync_library_budget` (rule `budget` of `scripts/merge_modules.py`, both scopes); before, no rule selected it, so a narrowed run passed a file grown above its ratchet (CORE-2120-TESTSCOPE).
+- The dashboard server process masked environment secrets in its log only partly: exception texts of routes, the embedded prototype app (including internal-error tracebacks), the tracebacks the HTTP servers of the process (page, team identity TLS and prototype origin sockets) print for an exception that left the handling of a request, and the start warning of `dashboard serve` reached stderr unmasked; these lines of the running server are now masked at their outlets (the residual risks are in docs/security.md).
 - A plan whose only phase is fully `[x]` is no longer folded to its header: the steps are visible instead of an apparently empty list (a plan with several phases still folds the closed ones).
 
 ## [2.11.1] - 2026-12-29

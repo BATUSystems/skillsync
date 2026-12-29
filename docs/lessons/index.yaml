@@ -8,6 +8,10 @@ lessons:
     title: "Maska sekretów: kształty tokenów w jednym miejscu, sita literałów zamiast regexów na całym tekście, a każda ścieżka błędu ma zostawić maskę włączoną"
     tags: [skillsync, redact, secrets, tokens, performance, windows, unicode, fail-open, review]
     paths: ['skillsync_workflow/secret_words.py', 'skillsync_workflow/common.py', 'skillsync_workflow/feedback.py', 'skillsync_workflow/retro.py', 'skillsync_workflow/prototype.py', 'tests/test_skillsync_redact_shapes.py', 'tests/test_skillsync_redact_invisible.py', 'tests/test_skillsync_redact_env.py', 'tests/test_skillsync_redact_windows.py', 'tests/test_skillsync_scan_shapes.py']
+  - path: maska-logu-w-ujsciu-nie-w-wywolaniach.md
+    title: "Log maskuj w ujściu, nie w wywołaniach: nowe wywołanie `log` bez maski przecieka, a maska po cięciu tekstu może nie złapać sekretu"
+    tags: [skillsync, dashboard, logs, redact, secrets, fail-open, stderr]
+    paths: ['skillsync_workflow/dashboard/http.py', 'skillsync_workflow/dashboard/token.py', 'skillsync_workflow/status.py', 'tests/test_skillsync_dashboard_log_mask.py']
   - path: biblioteka-testow-z-kopii-nie-z-zainstalowanej-warstwy.md
     title: "SKILLSYNC_TEST_LIBRARY wskazuje kopię biblioteki, nigdy zainstalowaną warstwę: Python zapisuje tam __pycache__ i strażnik stanu w cudzym biegu pada"
     tags: [skillsync, tests, isolation, hooks, pycache, guard, process]
