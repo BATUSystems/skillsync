@@ -39,12 +39,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **`spec approve` and `plan approve|archive|unarchive|abandon` take `--manifest FILE` (CORE-2120-SPEC-APPROVE-MANIFEST).** A plans repository without
   `.github/.skillsync.yaml` changes the Status line with the command instead of by hand: the manifest comes from the file, the document and the lock stay under the project path.
   A bad manifest file (missing, a directory, invalid YAML, not a mapping) is `BLOCKED` (exit 2) with `--manifest` in the reason and the document unchanged. Without the flag nothing changes.
+
 ### Changed
 
-- **On Windows the process environment block is read once per state of `os.environ`, not on every `redact` (CORE-2120-MASK5-WIN).** `common._environment_items()` remembers
-  the block of `GetEnvironmentStringsW` together with a snapshot of `os.environ`; any change of `os.environ` (set, delete, `mock.patch.dict`) makes the next call read the block again,
-  so the set of masked names does not change. This returns the cold `build_status` of the dashboard on Windows to the time before the MASK-5 masking. A variable changed by native
-  code without going through `os.environ` is seen only after the next change of `os.environ` (see [docs/security.md](docs/security.md)). Breaking: None.
+- **On Windows the environment secrets are computed once per state of `os.environ`, not on every `redact` (CORE-2120-MASK5-WIN).** The block of `GetEnvironmentStringsW` is read once per state of
+  `os.environ`, and the result of `common._environment_secrets()` is remembered for the state of `os.environ`, of `redact.env` and of the reader it was computed in; any change of `os.environ`
+  or of `redact.env` computes it again, so the set of masked names and values does not change. A variable changed behind `os.environ` (`os.putenv`, `os.unsetenv`, native code) is seen only after
+  the next change of `os.environ` (see [docs/security.md](docs/security.md)). Measured on Windows: the cold `build_status` of the dashboard is 27% faster than in 2.11.0 (median of 12 interleaved triples).
+  Breaking: None.
 - A server 2.11.x does not know the key `plans` of the `dashboard` section: with it in the manifest `dashboard serve` there is BLOCKED (like any unknown key). Add `dashboard.plans` only when every machine has 2.12.0
   ([docs/upgrading.md](docs/upgrading.md)). Without the key nothing changes.
 
