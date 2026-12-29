@@ -30,7 +30,9 @@ WORKFLOW = ROOT / '.github' / 'workflows' / 'rust-wheel.yml'
 RUST = ROOT / 'rust'
 PATHS = ['rust/**', '.github/workflows/rust-wheel.yml', 'skillsync_workflow/linesieve.py', 'skillsync_workflow/security/**',
          'skillsync_workflow/data/leakguard-patterns.yaml', 'skillsync_workflow/data/attribution-patterns.json', 'tests/test_skillsync_native_sieve.py',
-         'tests/test_skillsync_linesieve*.py', 'tests/test_skillsync_leakguard*.py', 'tests/test_skillsync_leakcheck_text.py']
+         'tests/test_skillsync_linesieve*.py', 'tests/test_skillsync_leakguard*.py', 'tests/test_skillsync_leakcheck_text.py',
+         'skillsync_workflow/common.py', 'skillsync_workflow/secret_words.py', 'skillsync_workflow/mask_sieve.py', 'tests/redact_reference.py',
+         'tests/test_skillsync_redact*.py']
 SYSTEMS = ['ubuntu-latest', 'windows-latest', 'macos-latest']
 ALLOWED_USES = {'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0',
                 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9', 'actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131'}
@@ -45,6 +47,9 @@ REQUIRED = {
     # the differential job: the wheel installed, the tests of the sieve run, and a skipped test fails the job
     'differential': ('pip install "${wheels[0]}"', 'unittest -v tests.test_skillsync_native_sieve tests.test_skillsync_linesieve ',
                      'tests.test_skillsync_linesieve_native', 'skipped|\\(skipped=', 'exit 1',
+                     # the masking against its frozen reference, in the same command: the wheel required, no skipped test (CORE-2120-RMASK)
+                     'tests.test_skillsync_linesieve_native tests.test_skillsync_redact_differential tests.test_skillsync_redact_linear'
+                     ' tests.test_skillsync_redact_sieve 2>&1 | tee "$RUNNER_TEMP/sieve.log"',
                      # the suites of the leak scanner with the wheel and without it, compared (R1 S6 review M1)
                      'suites="tests.test_skillsync_leakguard_differential tests.test_skillsync_leakguard tests.test_skillsync_leakguard_cli'
                      ' tests.test_skillsync_leakguard_reader tests.test_skillsync_leakguard_smoke tests.test_skillsync_leakcheck_text"',
@@ -301,6 +306,9 @@ class WorkflowTests(unittest.TestCase):
             'no pipefail': lambda w: w['jobs']['differential']['steps'][-1].update(run=w['jobs']['differential']['steps'][-1]['run'].replace('set -o pipefail', 'true')),
             'failure hidden after the check': lambda w: w['jobs']['differential']['steps'][-1].update(
                 run=w['jobs']['differential']['steps'][-1]['run'].replace('if grep -Eq ', 'if false; then :; fi # if grep -Eq ')),
+            'masking not compared': lambda w: w['jobs']['differential']['steps'][-1].update(
+                run=w['jobs']['differential']['steps'][-1]['run'].replace(' tests.test_skillsync_redact_differential', '')),
+            'masking outside the paths': lambda w: triggers(w)['pull_request']['paths'].remove('skillsync_workflow/mask_sieve.py'),
             'leak scanner suites dropped': lambda w: w['jobs']['differential']['steps'].pop(-2),
             'leak scanner skips not compared': lambda w: w['jobs']['differential']['steps'][-2].update(
                 run=w['jobs']['differential']['steps'][-2]['run'].replace('if ! diff -u ', 'if false && diff -u ')),
