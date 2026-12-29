@@ -55,7 +55,7 @@ więc profil `final` biegnie w pełni. Log stderr selektora ucięty ponad 256 Ki
   Pełny fallback kroku `[T]` wymaga `test-run --timeout 19500`, bo `--selected` ma własny limit `--timeout` (domyślnie 3600 s).
 - Mapy scalają się z warstwą rdzenia, listy zastępuje cała wartość (`common.py`, `deep_merge`). Lokalny `workflow.testing`
   zastępuje więc listy `rules` i `wide_paths`, a `workflow.validation` listę `checks`; mapa `selector` zostaje. Migracja:
-  usunąć oba klucze z lokalnych manifestów (szczegóły: [development.md](../development.md#migracja-lokalnych-manifestów-2120)).
+  w checkoutach rdzenia usunąć oba klucze (szczegóły: [development.md](../development.md#migracja-lokalnych-manifestów-2120)).
 
 ## Granice (uczciwie)
 
