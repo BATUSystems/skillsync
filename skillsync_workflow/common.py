@@ -666,25 +666,48 @@ def _windows_environment():
     return items
 
 
-def _environment_items():
+_ENVIRONMENT_BLOCK = []   # `[(reader, snapshot of os.environ, block)]`: the last block read on Windows with the state of `os.environ` it was read in
+
+
+def _environment_items(snapshot=None):
     """`[(name, value)]` of the environment for the masking. On Windows the names come from the block of the process (original case), and every
-    variable that only `os.environ` has is added (it is never fewer variables than before); a block that cannot be read leaves `os.environ` alone."""
-    items = list(os.environ.items())
+    variable that only `os.environ` has is added (it is never fewer variables than before); a block that cannot be read leaves `os.environ` alone.
+    The block is read once per state of `os.environ` (the snapshot of its items is the key): a process changes its environment through `os.environ`, so a secret set
+    or removed while it runs changes the key and the block is read again. A change made by native code behind `os.environ` is not seen (docs/security.md)."""
+    snapshot = tuple(os.environ.items()) if snapshot is None else snapshot   # the caller may hand over the snapshot its key was made from
+    items = list(snapshot)
     if sys.platform == 'win32':
-        try:
-            native = _windows_environment()
-        except Exception:   # not readable: the names of `os.environ` (upper case) are what there is
-            return items
+        reader = _windows_environment
+        memo = _ENVIRONMENT_BLOCK[0] if _ENVIRONMENT_BLOCK else None
+        if memo is not None and memo[0] is reader and memo[1] == snapshot:
+            native = memo[2]
+        else:
+            try:
+                native = reader()
+            except Exception:   # not readable: the names of `os.environ` (upper case) are what there is, and nothing is remembered
+                return items
+            _ENVIRONMENT_BLOCK[:] = [(reader, snapshot, native)]
         seen = {name.casefold() for name, _ in native}
         return native + [(name, value) for name, value in items if name.casefold() not in seen]
     return items
 
 
+_SECRETS_MEMO = []   # `[(key, secrets)]`, Windows only: the last result with the state it was computed in (the reader, `redact.env`, the snapshot of `os.environ`)
+
+
 def _environment_secrets():
-    """The secrets of the environment (8+ characters, a name that says so or a name of `redact.env` of the machine config), with the variants for Windows line ends; read from `os.environ` at every call of this function."""
+    """The secrets of the environment (8+ characters, a name that says so or a name of `redact.env` of the machine config), with the variants for Windows line ends.
+    `os.environ` is read at every call; on Windows the result is remembered for the state of `os.environ` and `redact.env` it was computed in (any change of either
+    computes it again), and only when the block of the process was read for that very state."""
     found = []
     configured = _configured_redact_env()
-    for name, secret in _environment_items():
+    key, snapshot = None, tuple(os.environ.items())   # one snapshot: the key and the items of this result are of the same state
+    if sys.platform == 'win32':
+        key = (_windows_environment, configured, snapshot)
+        memo = _SECRETS_MEMO[0] if _SECRETS_MEMO else None
+        if memo is not None and memo[0] == key:
+            return list(memo[1])
+    for name, secret in _environment_items(snapshot):
         if len(secret) < SECRET_MIN_LENGTH:
             continue
         if name.casefold() in configured or (environment_name(name) and name.upper() != 'PWD'   # the working directory
@@ -692,6 +715,9 @@ def _environment_secrets():
             found.append(secret)
             if '\n' in secret:   # a multi-line secret (a PEM key) in a file with Windows line ends
                 found.append(secret.replace('\n', '\r\n'))
+    block = _ENVIRONMENT_BLOCK[0] if _ENVIRONMENT_BLOCK else None
+    if key is not None and block is not None and block[0] is key[0] and block[1] == key[2]:   # the block was read for this very state
+        _SECRETS_MEMO[:] = [(key, tuple(found))]
     return found
 
 
