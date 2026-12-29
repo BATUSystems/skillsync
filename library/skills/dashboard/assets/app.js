@@ -593,6 +593,7 @@
     const row = histOf(item);
     const out = { id: item.id, path: item.path, title: item.title, status: item.status, steps: item.steps, card: item.card, release: item.release, milestone: item.milestone,
       readOnly: item.readOnly, tab: item.tab, waiting: planWaiting(item), abandoned: Boolean(row && row.abandoned), worktree: item.worktree };
+    if (item.awaits === "goImplement") out.awaits = item.awaits;
     if (inArchive() && row && row.action) out.actions = [{ action: row.abandoned && row.restoreTo ? "unarchive" : row.action, disabled: !archiveCanAct(row) }];
     return out;
   }
@@ -663,6 +664,7 @@
         worktree: { id: typeof wt.id === "string" && TAB_RE.test(wt.id) ? wt.id : null, name: text(wt.name, 200), branch: text(wt.branch, 200), state: LINK_STATES.includes(wt.state) ? wt.state : "none", reason: text(wt.reason, 40),
           candidates: Array.isArray(wt.candidates) ? wt.candidates.filter((n) => typeof n === "string").map((n) => text(n, 200)).slice(0, 16) : [] } };
       for (const key of ["card", "release", "milestone"]) if (typeof it[key] === "string" && it[key]) row[key] = text(it[key], 80);
+      if (it.awaits === "goImplement") row.awaits = it.awaits;
       if (it.steps && typeof it.steps === "object" && num(it.steps.total) > 0) row.steps = { done: Math.min(num(it.steps.done), num(it.steps.total)), total: num(it.steps.total) };
       return row;
     });

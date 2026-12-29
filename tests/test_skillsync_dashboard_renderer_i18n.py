@@ -375,6 +375,7 @@ def scenarios():
         data["docs"][0]["items"] += [{"path": "docs/x%d.md" % i, "title": "Plan: X", "status": status, "mtime": "2026-01-11T10:00:00+00:00"} for i, status in enumerate(("draft", "done", "weird", None))]
     add("statuses", "plan-in-progress", statuses)
     add("plan-manual", "plan-in-progress", lambda data: data.update(planAuto=False))
+    add("plan-awaits", "readiness-blocked", lambda data: data["plan"].update(awaits="goImplement"))   # draft plan after GO plan: "czeka na GO implement"
     add("ago-seconds", "plan-in-progress", lambda data: data.update(lastUpdate="2026-01-12T11:59:40+00:00"))
     add("ago-minutes", "plan-in-progress", lambda data: data.update(lastUpdate="2026-01-12T11:30:00+00:00"))
     add("approve-flow", "cp-ready", lambda data: data["approvals"].update(here=True), act=["approve"])

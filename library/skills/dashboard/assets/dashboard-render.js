@@ -27,6 +27,8 @@
   const STATE_KEY = { done: "ui.state.done", active: "ui.state.active", planned: "ui.state.planned" };
   const STEP_KEY = { done: "ui.step.done", active: "ui.step.active", planned: "ui.step.planned", reported: "ui.step.reported" };
   const STATUS_KEY = { draft: "ui.status.draft", approved: "ui.status.approved", in_progress: "ui.status.inProgress", done: "ui.status.done", implemented: "ui.status.implemented" };
+  // A draft plan whose next consent is GO implement (`awaits` of the plan row) is named by that consent, not "draft"; the chips of specs and documents pass no `awaits`.
+  const awaitsKey = (status, awaits) => (status === "draft" && awaits === "goImplement" ? "ui.status.awaitsGoImplement" : null);
   const GATE_KEY = { spec: "gate_go_plan", plan: "gate_go_implement", cp: "gate_cp", ready: "gate_ready" };
   // The sentence next to a consent that can be given: what happens after it (visible text next to the button).
   const CONSENT_EFFECT_KEY = { spec: "ui.consentEffect.spec", plan: "ui.consentEffect.plan", cp: "ui.consentEffect.cp", ready: "ui.consentEffect.ready" };
@@ -916,6 +918,7 @@
     "ui.state.done": "zrealizowany",
     "ui.state.planned": "zaplanowany",
     "ui.status.approved": "zatwierdzony",
+    "ui.status.awaitsGoImplement": "czeka na GO implement",
     "ui.status.done": "zakończony",
     "ui.status.draft": "szkic",
     "ui.status.implemented": "wdrożony",
@@ -1455,10 +1458,11 @@
     const mono = (text) => h("span", { class: "mono" }, text);
     // A plan title may carry `code` marks: shown as code, never as raw grave accents.
     const ticks = (text) => splitBy(String(text), /`([^`]*)`/g, (code) => mono(code));
-    const statusChip = (s) => {
+    const statusText = (s, awaits) => { const key = awaitsKey(s, awaits); return key ? tr(key) : word(STATUS_KEY, s) || s; };
+    const statusChip = (s, awaits) => {
       if (!s) return null;
       const cls = s === "done" || s === "approved" || s === "implemented" ? "s-done" : s === "in_progress" ? "s-active" : s === "draft" ? "s-warn" : "s-planned";
-      return h("span", { class: "chip " + cls }, word(STATUS_KEY, s) || s);
+      return h("span", { class: "chip " + cls }, statusText(s, awaits));
     };
     const fmtAgo = (iso) => {
       if (!iso) return "—";
@@ -1746,7 +1750,7 @@
       ui.elapsed = null; ui.ago = null;
       if (run.id) meta.push(aside(icon("i-flag"), mono(run.id)));
       if (plan) {
-        meta.push(h("span", { class: "m" }, statusChip(plan.status)));
+        meta.push(h("span", { class: "m" }, statusChip(plan.status, plan.awaits)));
         const msLink = planMilestoneLink(d, plan);   // CORE-2100: the package of the plan, next to its status
         if (msLink) meta.push(h("span", { class: "m" }, msLink));
       }
@@ -2566,7 +2570,7 @@
     function renderSidePlans(d) {
       const cur = d.plan && d.plan.path;
       const rows = (Array.isArray(d.plans) ? d.plans : []).filter((p) => p && typeof p.path === "string" && OPEN_PLAN.includes(p.status)).reverse();
-      const sig = JSON.stringify([L.lang, L.texts ? 1 : 0, cur || null, st.sideAll, rows.map((p) => [p.path, p.title, p.status])]);
+      const sig = JSON.stringify([L.lang, L.texts ? 1 : 0, cur || null, st.sideAll, rows.map((p) => [p.path, p.title, p.status, p.awaits])]);
       if (sig === st.sideSig) return;
       st.sideSig = sig;
       const focused = st.sideFocus;   // read before the rebuild: removing the focused button reports a lost focus
@@ -2575,7 +2579,7 @@
       fill(ui.sidePlans, rows.map((p, i) => {
         const button = h("button", { type: "button", class: "side-plan", "data-side-plan": p.path, "aria-current": p.path === cur ? "true" : null, on: { click: () => pickPlan(p.path) } },
           h("span", { class: "side-plan-name" }, ticks(String(p.title || p.path).replace(/^Plan:\s*/i, ""))),
-          h("span", { class: "side-plan-state" }, word(STATUS_KEY, p.status) || p.status));
+          h("span", { class: "side-plan-state" }, statusText(p.status, p.awaits)));
         if (p.path === focused) again = button;
         return h("li", { class: i === first ? "is-first" : null, hidden: !st.sideAll && i >= SIDE_LIMIT && p.path !== cur }, button);
       }));
@@ -2597,7 +2601,7 @@
           h("span", null, tr("ui.plan.autoRow")), h("span", { class: "sub" }, "in_progress → approved → draft")),
         (d.plans || []).slice().reverse().map((p) => h("li", { role: "option", tabindex: "-1", "data-plan": p.path, "aria-selected": String(!d.planAuto && p.path === cur), on: { click: pick(p.path || null) } },
           h("span", null, h("span", null, ticks(String(p.title || "").replace(/^Plan:\s*/i, ""))), h("br"), h("span", { class: "sub" }, p.path)),
-          statusChip(p.status))));
+          statusChip(p.status, p.awaits))));
       if (held !== null) focusOption(menuOptions().find((el) => el.getAttribute("data-plan") === held), { preventScroll: true });   // an update must not scroll
     }
     // Panel niewypchniętych commitów (170-A): stan w `st`, żeby przeżył odświeżenie danych; Esc i klik poza panelem zamykają.
@@ -5265,6 +5269,8 @@
   function plStatusText(t, item) {
     if (item.abandoned) return t("ui.plans.status.abandoned");
     const word = plStatusWord(item);
+    const awaits = awaitsKey(word, item.awaits);   // only a draft, so never a finished plan
+    if (awaits) return t(awaits);
     if (!plIsFinished(item) && item.waiting) return t("ui.plans.status.waiting");
     if (Object.prototype.hasOwnProperty.call(PL_STATUS_KEY, word)) return t(PL_STATUS_KEY[word]);
     return word ? String(item.status) : t("ui.plans.status.unknown");
