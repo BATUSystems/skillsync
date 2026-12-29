@@ -461,9 +461,9 @@ Maska sekretów (`common.redact`) obejmuje raporty JSON CLI, Kokpit, `dashboard 
 **Sito okien przyspiesza maskę i nie decyduje, co jest sekretem.** W tekście dłuższym niż 4096 znaków (`mask_sieve.THRESHOLD`) etapy maski po zamianie sekretów środowiska biegną tylko na oknach: liniach ze słowem wyzwalającym etapu i ich otoczeniu (moduł `skillsync_workflow/mask_sieve.py`). Niezmiennik: wynik jest bajt w bajt taki jak pełnego przebiegu na całym tekście; sprawdzają to testy różnicowe wobec zamrożonego wzorca ([development](development.md#sito-okien-maskowania)). Gdy tej równości nie da się z góry zapewnić, cały tekst idzie pełnym przebiegiem:
 
 - tekst ma znak spoza ASCII, który `re` bez rozróżniania wielkości liter utożsamia z literą ASCII (U+0130, U+0131, U+017F, znak Kelvina U+212A);
-- tekst ma początek sekwencji sterującej terminala (znak ESC albo jego dosłowny zapis, np. `\x1b`, `\033`, `\e`), także bez nawiasu `[`;
-- etap nie ma reguły w katalogu sita albo jego wzorce różnią się od tych, dla których regułę napisano (skrót wzorców w `RULES`), więc nowy albo zmieniony wzorzec sam wyłącza sito;
-- tekst ma `Authorization` ze schematem `Digest`: lista parametrów może iść przez dowolnie wiele linii, więc ten etap nie ma okien. Koszt: taki tekst (np. długi dziennik HTTP) jest maskowany z szybkością sprzed sita, jedno wystąpienie wystarcza;
+- tekst ma początek sekwencji sterującej terminala (znak ESC albo jego dosłowny zapis, np. `\x1b`, `\033`, `\e`), także bez nawiasu `[`; trafia to też zwykły tekst z `\e`, np. ścieżkę Windows `C:\etc`;
+- etap nie ma reguły w katalogu sita albo jego wzorce różnią się od tych, dla których regułę napisano (skrót wzorców w `RULES`), więc nowy albo zmieniony wzorzec sam wyłącza sito (skrót nie obejmuje kodu funkcji ani list nazw; ich zmianę łapią testy różnicowe);
+- tekst ma `Authorization` ze schematem `Digest`: lista parametrów może iść przez dowolnie wiele linii, więc ten etap nie ma okien. Koszt: jedno wystąpienie wystarcza, żeby cały tekst (np. długi dziennik HTTP) poszedł pełnym przebiegiem, po części pracy sita;
 - bezpiecznik: dopasowanie dotyka brzegu okna, za którym tekst biegnie dalej;
 - dowolny błąd w sicie: tekst nie zostaje zamaskowany częściowo, a wyjątek nie wychodzi z `redact`.
 

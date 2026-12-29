@@ -92,30 +92,14 @@ linii. Sito niczego więc nie rozstrzyga, tylko pomija linie bez żadnego litera
 - Moduł instaluje się do tego samego środowiska co `skillsync` (`pip install` koła z `rust/dist/`, patrz wyżej); `skillsync` go nie
   instaluje ani nie aktualizuje.
 
-### Sito okien maskowania
-
-`skillsync_workflow/mask_sieve.py` ogranicza etapy maski (`common._run_stages`) do okien wokół słów wyzwalających; co wyłącza sito i dlaczego,
-opisuje [security](security.md). Pełny przebieg i okna używają tych samych etapów, drugiej kopii potoku nie ma.
-
-- **Okno**: linia (podział `str.splitlines()`) spełniająca warunek etapu i po jednej linii z obu stron; okna, które się stykają, są łączone. Okno
-  rośnie w dół, dopóki jedna z dwóch ostatnich linii jest pusta albo kończy się słowem etapu (`Rule.words`), cudzysłowem, `=` lub `:`.
-- **Zmiana wzorca etapu** zmienia jego skrót (`pin`), więc sito wyłącza się dla wszystkich tekstów, a test katalogu jest czerwony. Najpierw sprawdź,
-  czy wyzwalacze, warunek linii i słowa rozszerzenia nadal pasują do wzorca, i dopiero potem wpisz nowy skrót do `RULES`.
-- **Wzorzec testów** `tests/redact_reference.py` to kopia maski z ustalonego commita, wycięta przez `tests/make_redact_reference.py`; nie edytuj jej
-  ręcznie. Celowa zmiana reguł maski wymaga nowego zamrożenia: decyzja w planie i wygenerowanie kopii z nowego commita.
-- **Testy**: `test_skillsync_redact_differential` (korpus `docs/` i przypadki losowe z ziarnem w logu), `test_skillsync_redact_sieve` (katalog,
-  okna, bezpiecznik), `test_skillsync_redact_linear` (wrogie wejścia, koszt liniowy). Krótkie teksty idą przez sito tylko po ustawieniu w teście
-  `mask_sieve.THRESHOLD = -1`.
-- **Liczniki** `mask_sieve.COUNTS` (ustawia je test) mówią, ile tekstów przeszło sitem, ile pełnym przebiegiem i z jakiego powodu oraz ile było
-  błędów. Bez nich test różnicowy byłby zielony także wtedy, gdy sito nigdy nie działa.
-
 ### CI modułu (workflow `rust-wheel`)
 
 Workflow buduje, nic nie publikuje i nie jest wymaganą kontrolą. Działa w pull requestach i po pushu do `main` przy zmianie
 `paths`: `rust/**`, samego workflow, `skillsync_workflow/linesieve.py`, `skillsync_workflow/security/**`, obu plików wzorców i testów
 sita (`tests/test_skillsync_native_sieve.py`, `tests/test_skillsync_linesieve*.py`) i strażnika (`tests/test_skillsync_leakguard*.py`,
 `tests/test_skillsync_leakcheck_text.py`) oraz maskowania (`common.py`, `secret_words.py` i `mask_sieve.py` w `skillsync_workflow/`,
-`tests/redact_reference.py`, `tests/test_skillsync_redact*.py`); tagi `v*` uruchamiają go zawsze, bo GitHub nie
+`tests/redact_reference.py`, `tests/perfpy_reference.py`, `tests/test_skillsync_redact*.py`; bez `machine_config.py` i `oserrors.py`, które `common.py`
+importuje, bo nie wpływają na wzorce maski); tagi `v*` uruchamiają go zawsze, bo GitHub nie
 liczy filtrów ścieżek dla tagów. Joby:
 
 - `wheel (<system>)`: sprawdzenie przypiętego toolchaina, format i lint (`cargo fmt --check`, `cargo clippy -D warnings`), koło
@@ -124,7 +108,7 @@ liczy filtrów ścieżek dla tagów. Joby:
   (`cargo test`) w CI nie biegną: uruchamia się je lokalnie (blok wyżej), zachowanie sita sprawdzają testy Pythona z kołem;
 - `differential (<system>, Python <wersja>)`: to samo koło obok produktu, testy sita z `SKILLSYNC_NATIVE=1` (`test_skillsync_native_sieve`,
   `test_skillsync_linesieve`, `test_skillsync_linesieve_native`) i maskowania (`test_skillsync_redact_differential`, `test_skillsync_redact_linear`,
-  `test_skillsync_redact_sieve`), trzy systemy i Python 3.11 oraz 3.13; **zero pominiętych testów**
+  `test_skillsync_redact_sieve`; maska nie używa koła, więc jej zielone testy nic o nim nie mówią), trzy systemy i Python 3.11 oraz 3.13; **zero pominiętych testów**
   jest warunkiem zaliczenia (kontrola w osobnej linii kroku, a `tests/test_skillsync_native_scaffold.py` pilnuje, żeby nie zniknęła);
   najpierw, w osobnym kroku tego jobu, zestawy strażnika (`test_skillsync_leakguard_differential`, `test_skillsync_leakguard`, `_cli`, `_reader`, `_smoke`,
   `test_skillsync_leakcheck_text`) biegną z kołem (`1`) i bez niego (`0`): oba przebiegi zielone i te same pominięte testy (pominięcia są
@@ -136,6 +120,26 @@ Koło nie trafia do wydania samo; załączenie go i sum to osobny krok właścic
 
 Po zmianie wzorców wbudowanych kopia skryptu hooka w projekcie jest nieaktualna: `doctor` ostrzega „differ from the generator data
 (outdated copy)” i podaje `skillsync link`; ostrzeżenie znika po `link`, a kopia z dawnej wersji nie osłabia wtedy zakazu.
+
+## Sito okien maskowania
+
+`skillsync_workflow/mask_sieve.py` ogranicza etapy maski (`common._run_stages`) do okien wokół słów wyzwalających; co wyłącza sito i dlaczego,
+opisuje [security](security.md). Pełny przebieg i okna używają tych samych etapów, drugiej kopii potoku nie ma. Sito jest w całości w Pythonie i nie korzysta z `skillsync_native`.
+
+- **Okno**: linia (podział `str.splitlines()`) spełniająca warunek etapu i po jednej linii z obu stron; okna, które się stykają, są łączone. Okno
+  rośnie w dół, dopóki jedna z dwóch ostatnich linii jest pusta albo kończy się słowem etapu (`Rule.words`), cudzysłowem, `=` lub `:`.
+- **Zmiana wzorca etapu** zmienia jego skrót (`pin`), więc sito wyłącza się dla wszystkich tekstów, a test katalogu jest czerwony. Najpierw sprawdź,
+  czy wyzwalacze, warunek linii i słowa rozszerzenia nadal pasują do wzorca, i dopiero potem wpisz nowy skrót do `RULES`. Skrót obejmuje wzorce i literały, a nie kod funkcji ani listy nazw (np.
+  `_mask_value`, `WORKDIR_NAMES`): ich zmiana sita nie wyłącza i łapią ją tylko testy różnicowe.
+- **Wzorzec testów** `tests/redact_reference.py` to kopia maski z ustalonego commita, wycięta przez `tests/make_redact_reference.py`; nie edytuj jej
+  ręcznie. Celowa zmiana reguł maski wymaga nowego zamrożenia, z decyzją w planie. Generator nie przyjmie commita, który zawiera sito: `_redact`
+  i `_mask_text` wołają tam funkcje spoza listy `NAMES` (`_scope_memory`, `_redact_string`, `_run_stages`), więc kończy się błędem. Najpierw trzeba go
+  zmienić tak, żeby składał potok bez sita i bez pamięci zakresu; samo dopisanie tych nazw wciągnęłoby sito do wzorca.
+- **Testy**: `test_skillsync_redact_differential` (korpus `docs/` i przypadki losowe z ziarnem w logu), `test_skillsync_redact_sieve` (katalog,
+  okna, bezpiecznik), `test_skillsync_redact_linear` (wrogie wejścia, koszt liniowy). Krótkie teksty idą przez sito tylko po ustawieniu w teście
+  `mask_sieve.THRESHOLD = -1`.
+- **Liczniki** `mask_sieve.COUNTS` (ustawia je test) mówią, ile tekstów przeszło sitem, ile pełnym przebiegiem i z jakiego powodu oraz ile było
+  błędów. Bez nich test różnicowy byłby zielony także wtedy, gdy sito nigdy nie działa.
 
 ## Testy
 
