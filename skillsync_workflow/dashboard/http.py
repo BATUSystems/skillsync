@@ -36,6 +36,7 @@ import socketserver
 import sys
 import threading
 import time
+import traceback
 import types
 import unicodedata
 from datetime import datetime, timezone
@@ -727,6 +728,12 @@ class _MaskedStderr:
 
     def flush(self) -> None:
         sys.stderr.flush()
+
+
+def log_request_error(client_address) -> None:
+    """`handle_error` of the servers of the process: an exception that left the handling of a request goes to `log` (masked) with its traceback,
+    never through the `traceback.print_exc` of `socketserver`, which writes to stderr unmasked."""
+    log(f"exception while handling a request from {client_address}:\n{traceback.format_exc().rstrip()}")
 
 
 def session_url_ok(url: str | None) -> bool:
@@ -4516,6 +4523,9 @@ class Server(ThreadingHTTPServer):
         self.server_name = host
         self.server_port = port
 
+    def handle_error(self, request, client_address):
+        log_request_error(client_address)
+
 
 def port_problem(port: int) -> str | None:
     if port in FORBIDDEN_PORTS or not PORT_MIN <= port <= PORT_MAX:
@@ -4888,6 +4898,9 @@ class PrototypeOriginServer(proto_engine.PrototypeHTTPServer):
         if option is not None:
             self.socket.setsockopt(socket.SOL_SOCKET, option, 1)
         super().server_bind()
+
+    def handle_error(self, request, client_address):
+        log_request_error(client_address)
 
     def server_close(self):
         """Only the socket: the app (and its login link, which belongs to the page) is shared and closed by the server command."""

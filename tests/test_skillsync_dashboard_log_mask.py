@@ -3,13 +3,17 @@ log of the embedded prototype app and the warning of the start of `dashboard ser
 python3 -m unittest tests.test_skillsync_dashboard_log_mask
 
 The routes are asked of a test server (port from SKILLSYNC_TEST_DASHBOARD_PORTS). Stderr is redirected before anything that could keep the stream is
-built, so a stream taken at the build and a stream taken at each write are both captured.
+built, so a stream taken at the build and a stream taken at each write are both captured. An exception that leaves the handling of a request reaches
+`handle_error` of the server: each class of HTTP server of the process is asked over a real socket (the TLS one without `enable_tls`, so that the
+tests need neither `ssl` nor certificates: `handle_error` belongs to the server, not to the handshake).
 """
 from __future__ import annotations
 
 import contextlib
 import io
 import os
+import socket
+import socketserver
 import sys
 import threading
 import unittest
@@ -22,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tests import test_skillsync_dashboard_server as base  # noqa: E402
 from skillsync_workflow import common  # noqa: E402
 from skillsync_workflow.dashboard import http as srv  # noqa: E402
+from skillsync_workflow.dashboard import tls as dashboard_tls  # noqa: E402
 from skillsync_workflow.dashboard import token as dashboard_token  # noqa: E402
 
 SECRET_NAME = "SKILLSYNC_TEST_LOGMASK_TOKEN"   # a name that says it holds a secret
@@ -132,6 +137,59 @@ class ServeStartWarningTests(SecretInTheEnvironment, base.ProjectCase):
             plan = dashboard_token.plan_serve(SimpleNamespace(path=str(self.root), language="en"))
         self.assertEqual((plan.mode, plan.kind), ("start", "standalone"))
         self.assert_logged_masked(stderr.getvalue(), "WARNING: dashboard serve: cannot determine the project server (RuntimeError: ")
+
+
+class ServerErrorLogTests(SecretInTheEnvironment, base.HttpCase):
+    """An exception that leaves the handling of a request (past the `try` of the routes) is written by `handle_error` of the server, masked."""
+
+    def setUp(self) -> None:
+        self.put_a_secret_in_the_environment()
+        super().setUp()
+
+    def serve(self, make):
+        """A server of `make(port)` on a port of the test pool, serving in a thread until the end of the test."""
+        server, _port = base.bind_free(make, base.free_port)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 10)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def assert_escaped_exception_is_logged_masked(self, server) -> None:
+        """One request whose handler raises outside every route; stderr is read after `handle_error` of the server has returned."""
+        handled = threading.Event()
+        handle_error = server.handle_error
+
+        def handle_error_and_tell(request, client_address):
+            try:
+                handle_error(request, client_address)
+            finally:
+                handled.set()
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), mock.patch.object(server, "handle_error", handle_error_and_tell), \
+                mock.patch.object(server.RequestHandlerClass, "handle_one_request", self.failure):
+            # no byte is sent: the handler raises before it reads, and unread bytes would turn the close of the server into a reset
+            with socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=10):
+                self.assertTrue(handled.wait(10), "control: the exception reached `handle_error` of the server")
+        output = stderr.getvalue()
+        self.assertIn("Traceback (most recent call last):", output, "control: the traceback of the escaped exception was written")
+        self.assert_logged_masked(output, "RuntimeError: upstream refused ")
+
+    def test_an_exception_past_the_routes_of_the_page_server_is_logged_masked(self) -> None:
+        self.assert_escaped_exception_is_logged_masked(self.server)
+
+    def test_an_exception_past_the_routes_of_the_tls_server_is_logged_masked(self) -> None:
+        server = self.serve(lambda number: srv.make_server(self.board, "127.0.0.1", number, server_class=dashboard_tls.TlsServer))
+        self.assertIsInstance(server, dashboard_tls.TlsServer, "control: the server under test is the TLS one")
+        self.assert_escaped_exception_is_logged_masked(server)
+        self.assertIsNot(dashboard_tls.TlsServer.handle_error, socketserver.BaseServer.handle_error,
+                         "the TLS server writes the traceback the way of the stdlib, without the mask")
+
+    def test_an_exception_past_the_routes_of_the_prototype_origin_is_logged_masked(self) -> None:
+        server = self.serve(lambda number: srv.PrototypeOriginServer(("127.0.0.1", number), srv.ProtoOriginHandler, self.kit.app, origin_kind="proto"))
+        self.assert_escaped_exception_is_logged_masked(server)
 
 
 class PlainLogLineTests(unittest.TestCase):
