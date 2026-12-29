@@ -4,7 +4,8 @@
 the full report (differential cases), it starts no process outside `linkage`, reads no specs, FRD files or claims and one run record.
 The hook falls back to the full `status` with an older CLI. Both forms read the environment secrets once per call
 (`common.secrets_scope`) and close the scope also after an error. `dashboard show`, `dashboard tests` and `backlog show` do the same; a parser
-never opens it (its caller is the command) and the server never opens the scope."""
+never opens it (its caller is the command). The server opens the scope only to build the answer to one `/api/status` request
+(`Handler._status_answer`), never around the server, a stream or a write to the socket."""
 import argparse
 import ast
 import contextlib
@@ -460,7 +461,9 @@ class StatusReadsTheEnvironmentSecretsOnce(WorkflowFixture):
 
 
 class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
-    """`dashboard show` is one command and opens the scope; the server never does, so a secret set while it runs is masked."""
+    """`dashboard show` is one command and opens the scope. The server opens it only to build the answer to one `/api/status` request
+    (`Handler._status_answer`), never around the server, a stream or a write to the socket: a secret set while it runs is masked from the
+    next request on."""
 
     def setUp(self):
         super().setUp()
@@ -547,22 +550,35 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
         self.assertNotIn(later, after['title'])
         self.assertIn('[REDACTED]', after['title'])
 
-    def test_only_the_one_shot_commands_open_the_scope(self):
-        """The whole package: a server that reached the scope through any name (`engine.secrets_scope`, an import alias) is seen too."""
+    def test_only_the_one_shot_commands_and_one_server_request_open_the_scope(self):
+        """The one-shot commands and the one function that builds the answer to one server request: never the server, a handler method
+        around it or a `Board`. The whole package: a scope reached through any name (`engine.secrets_scope`, an import alias) is seen too.
+        Each mention counts, so a second one is seen also inside the allowed function or in a function nested in it. No mention outside a
+        function (a module, a class body): an assignment there would give the scope a name that the list does not see."""
+        def mentions(node):
+            return (isinstance(node, ast.Name) and node.id == 'secrets_scope') or (isinstance(node, ast.Attribute) and node.attr == 'secrets_scope')
+
         package = CLI.parent / 'skillsync_workflow'
-        opened, aliases = [], []
+        opened, aliases, outside = [], [], []
         for path in sorted(package.rglob('*.py')):
             tree = ast.parse(path.read_text(encoding='utf-8'))
             aliases.extend(path.name for node in ast.walk(tree)
                            if isinstance(node, ast.alias) and node.name == 'secrets_scope' and node.asname)
-            for function in ast.walk(tree):
-                if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and function.name != 'secrets_scope':
-                    opened.extend((path.relative_to(package).as_posix(), function.name) for node in ast.walk(function)
-                                  if (isinstance(node, ast.Name) and node.id == 'secrets_scope')
-                                  or (isinstance(node, ast.Attribute) and node.attr == 'secrets_scope'))
+            functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            for function in functions:
+                if function.name != 'secrets_scope':
+                    opened.extend((path.relative_to(package).as_posix(), function.name) for node in ast.walk(function) if mentions(node))
+            inside = {id(node) for function in functions for node in ast.walk(function)}
+            outside.extend(f'{path.relative_to(package).as_posix()}:{node.lineno}' for node in ast.walk(tree)
+                           if mentions(node) and id(node) not in inside)
         self.assertEqual(aliases, [])
+        self.assertEqual(outside, [], '`secrets_scope` is named outside a function: an alias by assignment (`_scope = secrets_scope`) '
+                                      'would open the scope past the list of functions below')
+        self.assertEqual([item for item in opened if item[0] == 'dashboard/http.py'], [('dashboard/http.py', '_status_answer')],
+                         'in `dashboard/http.py` only `_status_answer` opens the scope, once: it covers the build of one answer, never a '
+                         'write to the socket, a stream or the server')
         self.assertEqual(sorted(opened), [('backlog_cli.py', 'cmd_show'), ('dashboard/core.py', '_cmd_show'), ('dashboard/core.py', '_cmd_tests'),
-                                          ('status.py', '_cmd_status')])
+                                          ('dashboard/http.py', '_status_answer'), ('status.py', '_cmd_status')])
 
 class OnlyTheKernelReadsTheEnvironmentSecrets(unittest.TestCase):
     def test_every_other_module_takes_them_from_masking_secrets(self):
