@@ -7,7 +7,7 @@ verified: 2026-12-29
 ---
 **Objaw:** w procesie `skillsync dashboard serve` tekst wyjątku trasy (`error /api/…: {exc!r}`), traceback błędu wewnętrznego wbudowanej aplikacji prototypów i ostrzeżenie startu (`WARNING: dashboard serve: …`) trafiały na stderr z wartością sekretu ze środowiska. Odpowiedź HTTP 500 była czysta, więc test samej odpowiedzi tego nie widział.
 
-**Przyczyna:** maska `redact` była wołana w pojedynczych miejscach (tam, gdzie autor o niej pomyślał). Funkcja `log` drukowała `msg` wprost, a trzy dalsze ujścia (strumień `sys.stderr` przekazany do wbudowanej aplikacji, `print(..., file=sys.stderr)` w `token.py`, `handle_error` serwerów z biblioteki standardowej) w ogóle nie przechodziły przez maskę. Ostrzeżenie startu dodatkowo składało tekst błędu i cięło go, zanim go zamaskowano; obcięty fragment sekretu nie pasuje już do listy sekretów.
+**Przyczyna:** maska `redact` była wołana w pojedynczych miejscach (tam, gdzie autor o niej pomyślał). Funkcja `log` drukowała `msg` wprost, a trzy dalsze ujścia (strumień `sys.stderr` przekazany do wbudowanej aplikacji, `print(..., file=sys.stderr)` w `token.py`, `handle_error` serwerów z biblioteki standardowej) w ogóle nie przechodziły przez maskę. Powód nieczytelnego manifestu głównego checkoutu był dodatkowo sklejany w jedną linię i cięty, zanim maska `log` go zobaczyła; sklejony albo obcięty fragment sekretu nie pasuje już do listy sekretów.
 
 **Reguła:**
 1. Maskuj w miejscu, przez które przechodzi każda linia logu (funkcja `log`, strumień zapisu, jedyny `print` do stderr), a nie w każdym wywołaniu. Nowe wywołanie `log(f"… {exc!r}")` ma być bezpieczne bez pamiętania o masce.

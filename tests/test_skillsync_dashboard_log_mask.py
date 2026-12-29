@@ -156,6 +156,32 @@ class ServeStartWarningTests(SecretInTheEnvironment, base.ProjectCase):
         self.assertIn(lead, output, "control: the text of the error was written up to the secret")
         self.assertNotIn(self.secret[:4], output.split(lead, 1)[1], "a cut part of the secret is in stderr")
 
+    def test_the_warning_is_masked_before_its_lines_are_joined(self) -> None:
+        # a secret that spans two lines: joined into one line first, it would no longer match the secret of the environment
+        secret = "".join(("rl", "mask", "\n", "x7Q2", "nV9k"))
+        with mock.patch.dict(os.environ, {SECRET_NAME: secret}):
+            self.assertNotIn("x7Q2", common.redact(f"a {secret} b"), "control: a secret with a line break counts as a secret")
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr), mock.patch.object(common, "read_project", side_effect=RuntimeError(f"refused {secret} here")):
+                dashboard_token.plan_serve(SimpleNamespace(path=str(self.root), language="en"))
+        output = stderr.getvalue()
+        self.assertIn("refused ", output, "control: the warning was written")
+        self.assertNotIn("x7Q2", output, "a part of the secret is in stderr")
+
+    def test_the_reason_of_a_refused_tab_is_masked_before_its_cut(self) -> None:
+        # `check_tab` refuses the manifest of the main checkout: the start is standalone and the reason, cut to 200 characters, goes to the log
+        lead = "p" * (200 - 4)
+        refusal = ValueError(lead + self.secret)
+        with mock.patch.object(common, "read_project", return_value=(self.root, {})), \
+                mock.patch.object(dashboard_token.dashboard_worktrees, "project_identity", return_value=SimpleNamespace(common_dir=str(self.root))), \
+                mock.patch.object(dashboard_token, "servers_for_project", return_value=[]), \
+                mock.patch.object(dashboard_token, "check_tab", side_effect=refusal):
+            plan = dashboard_token.plan_serve(SimpleNamespace(path=str(self.root), language="en"))
+        reasons = [values["reason"] for key, values in plan.notes if key == "srv.serve.mainManifest"]
+        self.assertEqual(len(reasons), 1, f"control: the refusal reached the note of the plan: {plan.notes}")
+        self.assertIn(lead, reasons[0], "control: the reason carries the text of the refusal up to the secret")
+        self.assertNotIn(self.secret[:4], reasons[0].split(lead, 1)[1], "a cut part of the secret is in the reason")
+
     def test_the_reason_of_an_unreadable_main_manifest_is_masked_before_its_cut(self) -> None:
         main = self.root / "main"
         main.mkdir()
