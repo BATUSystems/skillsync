@@ -271,14 +271,25 @@ def _self_attribute(node):
     return None
 
 
+def _is_submodule(dotted):
+    """Whether `dotted` (as in `testing.test_run`) is a module or a package of `skillsync_workflow`."""
+    path = ROOT.joinpath('skillsync_workflow', *dotted.split('.'))
+    return path.with_suffix('.py').is_file() or (path / '__init__.py').is_file()
+
+
 def _module_aliases(tree):
-    """`{local name: module of skillsync_workflow}` bound by the imports of a test file; a copy of `cli` kept in `self.<attribute>` is named so
-    (for the whole file, not per class)."""
+    """`{local name: module of skillsync_workflow}` bound by the imports of a test file, a module of a subpackage with its dots
+    (`testing.test_run`); a copy of `cli` kept in `self.<attribute>` is named so (for the whole file, not per class)."""
     aliases = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == 'skillsync_workflow':
             for alias in node.names:
                 aliases[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.ImportFrom) and (node.module or '').startswith('skillsync_workflow.'):
+            package = node.module.partition('.')[2]
+            for alias in node.names:
+                if _is_submodule(f'{package}.{alias.name}'):   # not a function or a class that shares its name with an alias
+                    aliases[alias.asname or alias.name] = f'{package}.{alias.name}'
         elif isinstance(node, ast.ImportFrom) and node.module in CLI_REEXPORTS:
             for alias in node.names:
                 if alias.name == 'skillsync':
@@ -290,8 +301,8 @@ def _module_aliases(tree):
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 parts = alias.name.split('.')
-                if len(parts) == 2 and parts[0] == 'skillsync_workflow' and alias.asname:
-                    aliases[alias.asname] = parts[1]
+                if len(parts) >= 2 and parts[0] == 'skillsync_workflow' and alias.asname:
+                    aliases[alias.asname] = '.'.join(parts[1:])
     return aliases
 
 
@@ -300,12 +311,28 @@ def _module_of(node, aliases):
         return aliases.get(node.id)
     if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == 'skillsync_workflow':
         return node.attr
+    if isinstance(node, ast.Attribute):   # `testing.test_run` or `skillsync_workflow.testing.test_run` written out
+        parent = _module_of(node.value, aliases)
+        if parent and _is_submodule(f'{parent}.{node.attr}'):
+            return f'{parent}.{node.attr}'
     return aliases.get(_self_attribute(node))
 
 
+def _attribute_targets(target):
+    """The attributes written by an assignment or `del` target, those inside tuples, lists and `*rest` included."""
+    if isinstance(target, ast.Attribute):
+        yield target
+    elif isinstance(target, (ast.Tuple, ast.List)):
+        for item in target.elts:
+            yield from _attribute_targets(item)
+    elif isinstance(target, ast.Starred):
+        yield from _attribute_targets(target.value)
+
+
 def stale_patches(source):
-    """`[(line, 'module.name', what)]`: patches (`mock.patch.object`, `mock.patch('…')`, `setattr`, `delattr`, an assignment or
-    `del`) of a name of `STALE_NAMES`, and plain reads of the names of `STALE_READS`. Names built at run time are not seen."""
+    """`[(line, 'module.name', what)]`: patches (`mock.patch.object`, `mock.patch('…')`, `setattr`, `delattr`, also handed to
+    `addCleanup`, an assignment or `del`) of a name of `STALE_NAMES`, and plain reads of the names of `STALE_READS`. Names built at
+    run time are not seen."""
     tree = ast.parse(source)
     aliases = _module_aliases(tree)
     found = []
@@ -319,21 +346,23 @@ def stale_patches(source):
         if isinstance(node, ast.Call):
             func, args = node.func, node.args
             called = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else None
+            if called == 'addCleanup' and args and isinstance(args[0], ast.Name) and args[0].id in ('setattr', 'delattr'):
+                called, args = args[0].id, args[1:]
             if called in PATCH_CALLS and len(args) >= 2 and isinstance(args[1], ast.Constant) and isinstance(args[1].value, str):
                 module = _module_of(args[0], aliases)
                 if module:
                     report(node, module, args[1].value, 'patch')
             elif called == 'patch' and args and isinstance(args[0], ast.Constant) and isinstance(args[0].value, str):
                 parts = args[0].value.split('.')
-                if len(parts) == 3 and parts[0] == 'skillsync_workflow':
-                    report(node, parts[1], parts[2], 'patch')
+                if len(parts) >= 3 and parts[0] == 'skillsync_workflow':
+                    report(node, '.'.join(parts[1:-1]), parts[-1], 'patch')
         elif isinstance(node, (ast.Assign, ast.AugAssign, ast.Delete)):
             for target in (node.targets if isinstance(node, (ast.Assign, ast.Delete)) else [node.target]):
-                if isinstance(target, ast.Attribute):
-                    module = _module_of(target.value, aliases)
+                for attribute in _attribute_targets(target):
+                    module = _module_of(attribute.value, aliases)
                     if module:
-                        written.add(id(target))
-                        report(target, module, target.attr, 'patch')
+                        written.add(id(attribute))
+                        report(attribute, module, attribute.attr, 'patch')
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and id(node) not in written:
             module = _module_of(node.value, aliases)
@@ -558,6 +587,12 @@ class StalePatchesOfSubmodules(unittest.TestCase):
     def test_add_cleanup_with_setattr_of_a_top_module(self):
         self.assert_found('from skillsync_workflow import layers\n'
                           "self.addCleanup(setattr, layers, 'config_path', original)\n", 2, ('layers', 'config_path'))
+
+    def test_an_attribute_of_a_submodule_written_out_through_its_packages(self):
+        self.assert_found('import skillsync_workflow.testing.test_run\n'
+                          'skillsync_workflow.testing.test_run._is_windows = None\n', 2)
+        self.assert_found('from skillsync_workflow import testing\n'
+                          "mock.patch.object(testing.test_run, '_is_windows', None)\n", 2)
 
     def test_patch_of_a_dotted_name_with_more_than_three_parts(self):
         self.assert_found("mock.patch('skillsync_workflow.testing.test_run._is_windows')\n", 1)
