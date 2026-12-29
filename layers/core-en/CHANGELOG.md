@@ -10,7 +10,7 @@
   `target_bytes`) and `skills/skillsync/SKILL.md` (size limits, `budgets` in `layer.yaml`). Layer authors: `skillsync layers check --json`,
   field `budgets`.
 - Skills and roles: `smart-test`, `workflow/references/test-run.md`, `workflow/references/configuration.md`, `skillsync`; agents `test-runner` and `implementer` run the `[T]` step through `test-run --selected` (CORE-2120-TESTSCOPE).
-- Local manifests: `workflow.testing` and `workflow.validation` in a local manifest replace the core lists (`workflow.testing`: `rules`, `wide_paths`; `workflow.validation`: `checks`); the `selector` map stays; remove both keys after the upgrade.
+- Local manifests: `workflow.testing` and `workflow.validation` in a local manifest replace the core lists (`workflow.testing`: `rules`, `wide_paths`; `workflow.validation`: `checks`); the `selector` map stays; only in checkouts of the skillsync repository, whose core settings configure the selector, remove both keys after the upgrade; other projects keep them, because there they are the project's own lists.
 - Core project settings: the test selector is configured, and the `skillsync-unit` check has a timeout of 19500 s (was 180 s).
 - Translation of `skills/skillsync/SKILL.md`: `--manifest FILE` in the `plan approve|archive|unarchive|abandon` row (CORE-2120-SPEC-APPROVE-MANIFEST).
 
