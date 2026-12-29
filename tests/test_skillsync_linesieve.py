@@ -153,6 +153,34 @@ class CandidatesTests(unittest.TestCase):
         sieve = self.sieve(FakeNative())
         self.assertEqual(self.candidates(sieve, 'plain\nżółć\nabc'), [1, 2])
 
+    def test_non_ascii_lines_are_added_unless_the_caller_turns_that_off(self):
+        sieve = self.sieve(FakeNative())
+        text = 'plain\nżółć\nabc\nżółć abc'
+        lines = text.splitlines()
+        self.assertEqual(sieve.candidates(text, lines), [1, 2, 3])
+        self.assertEqual(sieve.candidates(text, lines, non_ascii=True), [1, 2, 3])
+        self.assertEqual(sieve.candidates(text, lines, non_ascii=False), [2, 3])
+        for other in (None, 0, ''):
+            self.assertEqual(sieve.candidates(text, lines, non_ascii=other), [1, 2, 3])
+
+    def test_without_the_non_ascii_lines_an_invalid_answer_is_still_refused(self):
+        text = 'a\nż'
+        for bad in ([1, 1], [2], [True], 'x'):
+            with self.subTest(answer=bad):
+                sieve = self.sieve(FakeNative(answer=bad))
+                self.assertIsNone(sieve.candidates(text, text.splitlines(), non_ascii=False))
+                self.assertIsNone(sieve.candidates('abc', ['abc'], non_ascii=False), 'once off, the sieve stays off')
+                sieve = self.sieve(FakeNative(answer=bad), {linesieve.ENV: '1'})
+                with self.assertRaises(linesieve.SieveError):
+                    sieve.candidates(text, text.splitlines(), non_ascii=False)
+
+    def test_without_the_non_ascii_lines_a_lone_surrogate_is_still_a_full_scan(self):
+        native = FakeNative()
+        sieve = self.sieve(native, {linesieve.ENV: '1'})
+        text = 'abc\n\ud800\n'
+        self.assertIsNone(sieve.candidates(text, text.splitlines(), non_ascii=False))
+        self.assertEqual(native.calls, 0)
+
     def test_a_lone_surrogate_is_a_full_scan_not_an_error(self):
         native = FakeNative()
         sieve = self.sieve(native, {linesieve.ENV: '1'})
@@ -450,6 +478,16 @@ class ScanEquivalenceTests(unittest.TestCase):
             scanner.matcher.terms = list(scanner.matcher.terms) + leakguard.parse_identity(
                 {'schema': 1, 'layer': 'x', 'terms': [{'term': 'Qwertyuiop', 'kind': 'org'}]}).terms
             self.assertIn('qwertyuiop', scanner._sieve()._spec.literals)
+
+    def test_the_leak_guard_asks_for_the_non_ascii_lines(self):
+        """The option of `candidates` that drops the lines outside ASCII belongs to the masking: the guard must call it without."""
+        text = f'x\nżółć {HOME}/alice/x\n'
+        with mock.patch.dict('os.environ', {linesieve.ENV: ''}), patched(FakeNative()), \
+                mock.patch.object(linesieve.LineSieve, 'candidates', autospec=True, side_effect=linesieve.LineSieve.candidates) as asked:
+            leakguard.scan_texts([('docs/a.md', text)], leakguard.prepare(target=None))
+        self.assertGreater(asked.call_count, 0)
+        for call in asked.call_args_list:
+            self.assertEqual((len(call.args), call.kwargs), (3, {}))   # the sieve, the text, its lines
 
     def test_a_sieve_that_loses_a_line_is_caught_by_this_test(self):
         """Mutation: a native answer with no candidates hides the finding; the equivalence test above would fail on it. (A module that
