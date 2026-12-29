@@ -1,7 +1,7 @@
 ---
 title: Rozwijanie listy skilli (alias, towarzysze, tagi, profile)
 tags: [skillsync, skills, feature, expansion]
-paths: ['skillsync_workflow/projectcfg.py', 'skillsync_workflow/common.py', 'skillsync_workflow/maintenance.py', 'skillsync_workflow/catalog.py']
+paths: ['skillsync_workflow/projectcfg.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/common.py', 'skillsync_workflow/maintenance.py', 'skillsync_workflow/catalog.py']
 source: odczyt skillsync_workflow/projectcfg.py:expand_skills i skillsync_workflow/common.py:expand_project_skills (common.py:1175, conditional_skill_alias common.py:1134); tests/test_skillsync_dispatch.py, skill-profiles.yaml 2026-10-21; skillsync_workflow/common.py:1131-1150 (alias warunkowy) 2026-11-11
 verified: 2026-12-29
 ---
