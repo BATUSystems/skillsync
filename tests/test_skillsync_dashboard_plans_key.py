@@ -50,7 +50,7 @@ class Base(readb.Case):
 
     def plan(self, name='alpha.md', body=BODY):
         path = child(self.plans, name)
-        path.write_text(body, encoding='utf-8')
+        path.write_bytes(body.encode('utf-8'))   # not write_text: on Windows it writes CRLF, the reader returns the bytes as they are
         return path
 
     def read(self, entries=None, roots=None):
