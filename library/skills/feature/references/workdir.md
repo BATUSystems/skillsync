@@ -66,6 +66,8 @@ Gałąź robocza to bieżąca gałąź głównego checkoutu, jakakolwiek, także
 
 ## Sprzątanie worktree
 
+- `git worktree remove` kasuje pliki ignorowane, więc także `.skillsync/runs/` cudzych przebiegów (inna paczka, planista). Przed usunięciem wypisz wszystkie wpisy tego katalogu i skopiuj do głównego checkoutu każdy, którego tam nie ma,
+  nie tylko przebieg sprzątanej pracy. Kopia o innej treści albo żywy przebieg innej sesji = STOP i pytanie.
 - Worktree, w którym działał `skillsync link`, ma nieśledzone pliki wygenerowane, więc `git worktree remove` bez `--force` odmawia,
   a hak guard blokuje `--force` bez wyjątku zatwierdzonego przez właściciela. Sprzątanie zaplanuj jako krok wymagający zgody
   (przed zamknięciem przebiegu): przed pytaniem sprawdź, że `git status --short` w worktree pokazuje wyłącznie pliki wygenerowane,
