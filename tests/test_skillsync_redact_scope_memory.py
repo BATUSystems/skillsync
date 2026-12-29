@@ -94,17 +94,18 @@ class TheMemoryEndsWithItsScope(ScopeCase):
             self.assertEqual(common.redact(self.TEXT), outer)
         self.assertEqual(outer, f'a {MASK} b {SECOND} c')
 
-    def assert_dropped(self, scope):
+    def check_dropped(self, scope):
+        # the list holds the secrets of the environment: a failure names the part, never prints it
         self.assertEqual(len(scope), 3)
-        self.assertIsNone(scope[1])
-        self.assertIsNone(scope[2])
+        self.assertTrue(scope[1] is None, "the list of the scope is kept after the exit")
+        self.assertTrue(scope[2] is None, "the memory of the scope is kept after the exit")
 
     def test_the_list_and_the_memory_are_dropped_at_the_exit(self):
         # the shape `[thread, secrets, memory]` is the contract: a copy of the context kept from inside must not keep the masked texts alive
         with common.secrets_scope():
             scope = common._SECRETS_SCOPE.get()
             common.redact(self.TEXT)
-        self.assert_dropped(scope)
+        self.check_dropped(scope)
 
     def test_the_list_and_the_memory_are_dropped_after_an_exception_too(self):
         with self.assertRaises(KeyError):
@@ -112,7 +113,7 @@ class TheMemoryEndsWithItsScope(ScopeCase):
                 scope = common._SECRETS_SCOPE.get()
                 common.redact(self.TEXT)
                 raise KeyError('boom')
-        self.assert_dropped(scope)
+        self.check_dropped(scope)
 
 
 class OutsideAScopeThereIsNoMemory(ScopeCase):

@@ -69,7 +69,7 @@ from ..testing import test_events
 from .. import stopsignal
 from .. import status as status_core
 from ..common import (WriteRefused, address_spans, decode_text, emit, file_lines, is_html_field, read_project, redact,
-                      visible_html_text)
+                      secrets_scope, visible_html_text)
 from ..project_context import load_layer_project
 from ..layers import LAYER_FILE, LayerError, load_machine_config
 from ..layers import config_path as layer_config_path
@@ -3855,6 +3855,48 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             board.catch_up()
         return board
 
+    def _status_answer(self, query: dict) -> tuple[int, dict]:
+        """`(code, answer)` of `/api/status`, built in one `secrets_scope`: the environment secrets are read once per request. The one place of
+        the server that opens it; nothing here writes to the socket."""
+        with secrets_scope():
+            if "p" in query and "tab" not in query and "plan" not in query:
+                query = self._plan_page_query(query)   # `?p=<id>` (the address of the page): the tab and the path of that plan
+            tab_board = self._tab_board(query)
+            if tab_board is None:
+                return 404, {"error": i18n.t(self.board.lang(), "srv.http.unknownTab"), "code": "unknownTab"}
+            data = tab_board.status((query.get("plan") or [None])[0])
+            here, viewer = self._approvals_role()
+            approver = self._approver_view()
+            if not (approver and here) and isinstance(data.get("feedback"), dict):   # the drafts' content only for a session with `approver` that may consent now: the rest gets `{draft, state}` (the answer is built per request, no cache)
+                data["feedback"] = feedback.read_form(data["feedback"])
+            data["approvals"] = dict(data["approvals"]) if approver else public_approvals(data["approvals"])
+            data["approvals"]["here"] = here
+            data["approvals"]["viewer"] = viewer
+            if len(self.tabs.ids()) > 1:   # a project server with several tabs: the list for the tab bar (a server of one tab answers as before)
+                data["worktrees"] = self.tabs.worktrees()
+                self._link_plans(data, (query.get("tab") or [None])[0] or self.tabs.default_id)
+            if self.role != ports.ROLE_BOTH:   # the role is the socket, never the header
+                data["approvals"]["role"] = self.role
+            data["approvals"]["tokenRequired"] = False   # there is no token any more (the field stays for the renderers of earlier versions)
+            session = self._session_summary()
+            if getattr(self.app, "single_origin", False):
+                data["singleOrigin"] = True   # no consents from the page; the page shows its banner
+            if session is not None:   # only for a signed-in request: the account of THIS session, never another one (added to the `session.url` object of the contract)
+                data["session"] = {**(data.get("session") if isinstance(data.get("session"), dict) else {}), **session}
+            masked = test_events.mask_setting(tab_board.manifest())
+            data = engine.finalize_show(data, masked)   # secrets masked except the raw `tests` (decision 6); the milestone fields by `milestone_cli.mask`
+            if not self._signed_in():   # a signed-in account sees what `dashboard show` shows its operator
+                own = {**data["session"], "url": None} if session is not None else None   # not the link to the session of the agent
+                data = public_status(data, self._pseudonyms(), self._public_roots())
+                if not masked and isinstance(data.get("tests"), dict):   # the page warns this reader: the results are as the tests printed them
+                    data["tests"] = {**data["tests"], "publicRaw": True}
+                self._public_titles(tab_board, data)
+                if own is not None:   # the account of THIS request (one that must change its password): its own data
+                    data["session"] = own
+            if isinstance(data.get("prototype"), dict):   # after the redaction: the origin is a fact of THIS request, not a text of the project
+                data["prototype"] = {**data["prototype"], **self._prototype_facts(tab_board)}
+            return 200, data
+
     def do_GET(self) -> None:  # noqa: N802
         if self._local_only_refused() or self._host_refused() or self._worker_refused():
             return None
@@ -3868,9 +3910,10 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             viewed = PROTOTYPE_VIEW_ROUTE.fullmatch(route)
             if viewed is not None:
                 return self._prototype_view(viewed.group(1), query)
+            if route == "/api/status":
+                code, data = self._status_answer(query)
+                return self._json(code, data)   # written after the scope of the answer is closed: a slow client does not keep the secrets
             tab_board = None
-            if route == "/api/status" and "p" in query and "tab" not in query and "plan" not in query:
-                query = self._plan_page_query(query)   # `?p=<id>` (the address of the page): the tab and the path of that plan
             if route in TAB_ROUTES:
                 tab_board = self._tab_board(query)
                 if tab_board is None:
@@ -3879,39 +3922,6 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
                 return self._asset("index.html")
             if route.startswith("/assets/"):
                 return self._asset(route[len("/assets/"):])
-            if route == "/api/status":
-                data = tab_board.status((query.get("plan") or [None])[0])
-                here, viewer = self._approvals_role()
-                approver = self._approver_view()
-                if not (approver and here) and isinstance(data.get("feedback"), dict):   # the drafts' content only for a session with `approver` that may consent now: the rest gets `{draft, state}` (the answer is built per request, no cache)
-                    data["feedback"] = feedback.read_form(data["feedback"])
-                data["approvals"] = dict(data["approvals"]) if approver else public_approvals(data["approvals"])
-                data["approvals"]["here"] = here
-                data["approvals"]["viewer"] = viewer
-                if len(self.tabs.ids()) > 1:   # a project server with several tabs: the list for the tab bar (a server of one tab answers as before)
-                    data["worktrees"] = self.tabs.worktrees()
-                    self._link_plans(data, (query.get("tab") or [None])[0] or self.tabs.default_id)
-                if self.role != ports.ROLE_BOTH:   # the role is the socket, never the header
-                    data["approvals"]["role"] = self.role
-                data["approvals"]["tokenRequired"] = False   # there is no token any more (the field stays for the renderers of earlier versions)
-                session = self._session_summary()
-                if getattr(self.app, "single_origin", False):
-                    data["singleOrigin"] = True   # no consents from the page; the page shows its banner
-                if session is not None:   # only for a signed-in request: the account of THIS session, never another one (added to the `session.url` object of the contract)
-                    data["session"] = {**(data.get("session") if isinstance(data.get("session"), dict) else {}), **session}
-                masked = test_events.mask_setting(tab_board.manifest())
-                data = engine.finalize_show(data, masked)   # secrets masked except the raw `tests` (decision 6); the milestone fields by `milestone_cli.mask`
-                if not self._signed_in():   # a signed-in account sees what `dashboard show` shows its operator
-                    own = {**data["session"], "url": None} if session is not None else None   # not the link to the session of the agent
-                    data = public_status(data, self._pseudonyms(), self._public_roots())
-                    if not masked and isinstance(data.get("tests"), dict):   # the page warns this reader: the results are as the tests printed them
-                        data["tests"] = {**data["tests"], "publicRaw": True}
-                    self._public_titles(tab_board, data)
-                    if own is not None:   # the account of THIS request (one that must change its password): its own data
-                        data["session"] = own
-                if isinstance(data.get("prototype"), dict):   # after the redaction: the origin is a fact of THIS request, not a text of the project
-                    data["prototype"] = {**data["prototype"], **self._prototype_facts(tab_board)}
-                return self._json(200, data)
             if route == "/api/tests":   # read-only on BOTH sockets, like /api/status (the same rule: no write route anywhere near it)
                 one = lambda name: (query.get(name) or [None])[0]
                 try:
@@ -4008,12 +4018,13 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
 
     def _public_titles(self, board: "Board", data: dict) -> None:
         """The titles of `prototypes[]` for an anonymous reader, again from the whole title: the filter first, the cut after it (a title cut
-        first could keep a piece of a path or of an address)."""
+        first could keep a piece of a path or of an address). The whole title is masked again before that: it comes from the memory of the server,
+        which may be older than a secret, and after the second layer of `finalize_show`."""
         clean = public_text_filter(self._public_roots())
         rows = []
         for row in data.get("prototypes") or []:
             whole = (board.prototype_overview(row.get("slug")) or {}).get("title") if row.get("title") else None
-            rows.append({**row, "title": engine.shown_title(whole, clean)} if whole else row)
+            rows.append({**row, "title": engine.shown_title(redact(whole), clean)} if whole else row)
         if "prototypes" in data:
             data["prototypes"] = rows
 

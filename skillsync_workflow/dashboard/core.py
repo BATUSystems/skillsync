@@ -1895,7 +1895,7 @@ def build_metrics(root, run_id, plan=None):
 # --------------------------------------------------------------------------- CLI
 
 def _cmd_show(args):
-    with secrets_scope():   # one command that ends; the server calls `build_status` and `finalize_show` itself and reads the environment fresh
+    with secrets_scope():   # one command that ends; the server opens its own scope for one `/api/status` request (`Handler._status_answer`)
         manifest_for_mask = {}
         html = False
         try:

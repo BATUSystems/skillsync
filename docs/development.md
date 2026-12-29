@@ -164,7 +164,7 @@ Po każdej zmianie Pythona uruchom `py_compile`, po zmianie `skillsync-ctl` uruc
 nie osłabiaj asercji, żeby dopasować je do błędu.
 
 **Testy maski a sekrety maszyny.** Test, który czyta listę sekretów środowiska (`_environment_secrets`, `masking_secrets`, `_environment_items`, `_windows_environment`)
-albo pamięć za nią (`_SECRETS_MEMO`, `_ENVIRONMENT_BLOCK`), biegnie w czystym środowisku: `setUpModule` albo `with` z `secret_env.clean_environ()` (`tests/secret_env.py`),
+albo pamięć za nią (`_SECRETS_MEMO`, `_ENVIRONMENT_BLOCK`, lista i pamięć zakresu `_SECRETS_SCOPE`), biegnie w czystym środowisku: `setUpModule` albo `with` z `secret_env.clean_environ()` (`tests/secret_env.py`),
 a własne `patch.dict(os.environ, …)` tylko wewnątrz niego. Asercja (każde `assert*`, `fail`, `subTest`, `print`, instrukcja `assert`) nie może wypisać tej listy przy porażce:
 `assertTrue(x in found, 'opis bez wartości')` albo liczby, nigdy `assertIn`/`assertEqual` na samej liście ani na wartościach z niej (także po pętli, `join` czy kopii).
 W każdym module testów asercja nie bierze całego `os.environ` (`assertNotIn('X', os.environ)` wypisuje środowisko): `assertFalse('X' in os.environ, '…')`.

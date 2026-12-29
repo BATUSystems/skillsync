@@ -812,9 +812,9 @@ _SECRETS_SCOPE = ContextVar('skillsync_secrets_scope', default=None)
 @contextmanager
 def secrets_scope():
     """`masking_secrets` (so `redact`) inside uses the environment secrets read once here (also when there are none), in this thread only. For a command that runs
-    once and ends; never around a long running process (a server), which must mask a secret set while it runs, and never around a `yield` or
-    an `await`. The list of the scope is a tuple (it cannot change in place: the memory below trusts it) and is dropped at the exit,
-    so a copy of the context kept from inside reads the environment again.
+    once and ends, or for one request of a server (opened in the thread of the request around the building of the answer and closed before the
+    answer is written to the socket); never around a server, a stream, a `yield` or an `await`. The list of the scope is a tuple (it cannot
+    change in place: the memory below trusts it) and is dropped at the exit, so a copy of the context kept from inside reads the environment again.
     With the list the scope keeps a memory of masked strings, so one string is masked once: the key is the whole input string, the value the
     result of `_redact` for it. Only a plain `str` masked in this thread with that very list uses it (`_scope_memory`); only
     `_redact` writes into it, under the string it was given. It is dropped at the exit together with the list."""
