@@ -56,7 +56,10 @@ def load_config(optional: bool = False) -> dict:
 
 
 def _layers_module():
-    """`skillsync_workflow.layers`, imported on demand (the entry script must load without the package)."""
+    """`skillsync_workflow.layers`, imported on demand, so that importing this module stays cheap.
+
+    The `ModuleNotFoundError` branch is practically unreachable in a module of the package: it needs `skillsync_workflow` to be
+    unimportable under its absolute name."""
     try:
         from skillsync_workflow import layers
     except ModuleNotFoundError as error:

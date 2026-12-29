@@ -16,7 +16,7 @@ import yaml
 
 from . import boundary, claude_manifest, filestate, guardhook, hooksync
 from .fsutil import ensure_utf8_streams, isabs, rmtree_force
-from .common import (CONDITIONAL_SKILL_ALIASES, checked_out_link, conditional_skill_alias, detect_eol, discover_excludes,
+from .common import (checked_out_link, detect_eol, discover_excludes,
                      file_lines, is_excluded, redact_env_names)
 from .common import load_yaml as parse_yaml
 # Moved to `projectcfg` and `hooksync` in 2.12.0 (CORE-2120-M4): the same objects, so `cli.<name>` keeps working. Deprecated here, until 2.14.0.
@@ -61,8 +61,6 @@ FORMER_DEFAULT_MCP_SERVERS = {
 }
 # Keys shared by VS Code's mcp.json and Claude Code's .mcp.json server entries.
 MCP_SERVER_KEYS = ("type", "command", "args", "env", "url", "headers")
-# Conditional renames (`status-board` -> `dashboard`): CONDITIONAL_SKILL_ALIASES and conditional_skill_alias
-# are imported from skillsync_workflow/common.py (one source, no mirror to keep in sync).
 # Renamed roles kept as manifest aliases for one release: `Explore` -> `explore` (lower case like the other roles).
 RENAMED_ROLE_ALIASES = {"Explore": "explore"}
 

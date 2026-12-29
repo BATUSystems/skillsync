@@ -48,8 +48,9 @@ class SharedConstantsTests(unittest.TestCase):
         self.assertEqual(skillsync.RENAMED_ROLE_ALIASES, workflow_common.RENAMED_ROLE_ALIASES)
 
     def test_conditional_skill_aliases_have_one_source_shared_by_both_expanders(self):
-        self.assertIs(skillsync.CONDITIONAL_SKILL_ALIASES, workflow_common.CONDITIONAL_SKILL_ALIASES)
-        self.assertIs(skillsync.conditional_skill_alias, workflow_common.conditional_skill_alias)
+        # `projectcfg.expand_skills` reads the rule of `common` and holds no table of its own
+        self.assertIs(projectcfg.conditional_skill_alias, workflow_common.conditional_skill_alias)
+        self.assertFalse(hasattr(projectcfg, 'CONDITIONAL_SKILL_ALIASES'))
         self.assertEqual(workflow_common.CONDITIONAL_SKILL_ALIASES, {"status-board": "dashboard"})
         self.assertFalse(set(workflow_common.CONDITIONAL_SKILL_ALIASES) & set(workflow_common.REMOVED_SKILL_ALIASES))
 

@@ -251,6 +251,9 @@ STALE_NAMES = {
     ('cli', 'REMOVED_SKILL_ALIASES'): 'projectcfg',
     ('cli', 'PROGRESS_FLAG'): 'hooksync',
     ('cli', '_closure_script_hook'): 'hooksync',
+    # not even aliases: `cli` no longer imports them.
+    ('cli', 'conditional_skill_alias'): 'projectcfg',
+    ('cli', 'CONDITIONAL_SKILL_ALIASES'): 'common',
 }
 # A plain read is stale too where the name is gone from the module; the names of `maintenance` and the delegate stay readable.
 STALE_READS = {key for key in STALE_NAMES if key[0] in ('common', 'prototype_server')}
@@ -260,8 +263,16 @@ CLI_REEXPORTS = ('cli_module', 'tests.cli_module', 'test_skillsync', 'tests.test
 CLI_LOADERS = ('fresh_cli', 'load_generator')
 
 
+def _self_attribute(node):
+    """`'self.<attribute>'` for that expression, else None."""
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == 'self':
+        return f'self.{node.attr}'
+    return None
+
+
 def _module_aliases(tree):
-    """`{local name: module of skillsync_workflow}` bound by the imports of a test file."""
+    """`{local name: module of skillsync_workflow}` bound by the imports of a test file; a copy of `cli` kept in `self.<attribute>` is named so
+    (for the whole file, not per class)."""
     aliases = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == 'skillsync_workflow':
@@ -273,7 +284,8 @@ def _module_aliases(tree):
                     aliases[alias.asname or alias.name] = 'cli'
         elif (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
               and node.value.func.id in CLI_LOADERS):
-            aliases.update({target.id: 'cli' for target in node.targets if isinstance(target, ast.Name)})
+            names = [target.id if isinstance(target, ast.Name) else _self_attribute(target) for target in node.targets]
+            aliases.update({name: 'cli' for name in names if name})
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 parts = alias.name.split('.')
@@ -287,7 +299,7 @@ def _module_of(node, aliases):
         return aliases.get(node.id)
     if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == 'skillsync_workflow':
         return node.attr
-    return None
+    return aliases.get(_self_attribute(node))
 
 
 def stale_patches(source):
@@ -390,11 +402,17 @@ class StalePatches(unittest.TestCase):
                  "mock.patch.object(generator, 'LEGACY_WORKFLOW_SKILL', 'x')\n"
                  "setattr(copy, 'REMOVED_SKILL_ALIASES', {})\n"
                  "mock.patch('skillsync_workflow.cli.PROGRESS_FLAG', '')\n"
-                 "mock.patch.object(cli, '_closure_script_hook')\n")
+                 "mock.patch.object(cli, '_closure_script_hook')\n"
+                 'self.gen = fresh_cli()\n'
+                 'self.generator = load_generator()\n'
+                 "mock.patch.object(self.gen, 'config_path')\n"
+                 "mock.patch.object(self.generator, 'conditional_skill_alias')\n"
+                 'self.generator.CONDITIONAL_SKILL_ALIASES = {}\n')
         self.assertEqual([(line, name) for line, name, _what in stale_patches(stale)],
                          [(8, 'cli.config_path'), (9, 'cli.expand_skills'), (10, 'cli.WORKFLOW_SKILL'), (11, 'cli.WORKFLOW_COMPANIONS'),
                           (12, 'cli.SAFE_SKILL_NAME'), (13, 'cli.LEGACY_WORKFLOW_SKILL'), (14, 'cli.REMOVED_SKILL_ALIASES'),
-                          (15, 'cli.PROGRESS_FLAG'), (16, 'cli._closure_script_hook')])
+                          (15, 'cli.PROGRESS_FLAG'), (16, 'cli._closure_script_hook'),
+                          (19, 'cli.config_path'), (20, 'cli.conditional_skill_alias'), (21, 'cli.CONDITIONAL_SKILL_ALIASES')])
         # an alias stays readable, and a name `cli` still reads is patched there
         allowed = ('from tests.test_skillsync import skillsync\n'
                    'value = skillsync.expand_skills([], None, {})\n'
