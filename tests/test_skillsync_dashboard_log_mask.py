@@ -124,6 +124,12 @@ class EmbeddedAppLogTests(SecretInTheEnvironment, base.ProjectCase):
         self.embedded_app().log("logout failed: disk is full")
         self.assertIn("logout failed: disk is full\n", self.stderr.getvalue())
 
+    def test_without_a_stderr_the_app_logs_nothing_and_goes_on(self) -> None:
+        # `pythonw` or no standard handles: the app given no stream at all writes nothing; the masked stream must not raise either
+        app = self.embedded_app()
+        with mock.patch.object(sys, "stderr", None):
+            app.log(f"logout failed: {self.secret}")
+
 
 class ServeStartWarningTests(SecretInTheEnvironment, base.ProjectCase):
     def setUp(self) -> None:
@@ -137,6 +143,29 @@ class ServeStartWarningTests(SecretInTheEnvironment, base.ProjectCase):
             plan = dashboard_token.plan_serve(SimpleNamespace(path=str(self.root), language="en"))
         self.assertEqual((plan.mode, plan.kind), ("start", "standalone"))
         self.assert_logged_masked(stderr.getvalue(), "WARNING: dashboard serve: cannot determine the project server (RuntimeError: ")
+
+    def test_the_warning_is_masked_before_its_cut(self) -> None:
+        # the warning keeps 300 characters of the text of the error: a secret across that border must be masked whole first, not cut into a part
+        # that no longer matches
+        lead = "p" * (300 - 4)
+        failure = RuntimeError(lead + self.secret)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), mock.patch.object(common, "read_project", side_effect=failure):
+            dashboard_token.plan_serve(SimpleNamespace(path=str(self.root), language="en"))
+        output = stderr.getvalue()
+        self.assertIn(lead, output, "control: the text of the error was written up to the secret")
+        self.assertNotIn(self.secret[:4], output.split(lead, 1)[1], "a cut part of the secret is in stderr")
+
+    def test_the_reason_of_an_unreadable_main_manifest_is_masked_before_its_cut(self) -> None:
+        main = self.root / "main"
+        main.mkdir()
+        lead = "p" * (200 - 4)
+        failure = RuntimeError(lead + self.secret)
+        with mock.patch.object(common, "read_project", side_effect=failure), self.assertRaises(ValueError) as raised:
+            dashboard_token._main_manifest(SimpleNamespace(main_path=str(main)), self.root, {})
+        reason = str(raised.exception)
+        self.assertIn(lead, reason, "control: the reason carries the text of the error up to the secret")
+        self.assertNotIn(self.secret[:4], reason.split(lead, 1)[1], "a cut part of the secret is in the reason")
 
 
 class ServerErrorLogTests(SecretInTheEnvironment, base.HttpCase):

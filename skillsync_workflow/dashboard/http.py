@@ -721,13 +721,17 @@ def log(msg: str) -> None:
 
 
 class _MaskedStderr:
-    """The log stream of the embedded prototype app: stderr as it is at the time of the write, with the text masked."""
+    """The log stream of the embedded prototype app: stderr as it is at the time of the write, with the text masked; nothing without a stderr
+    (`pythonw`, no standard handles), as the app does with no stream at all."""
 
     def write(self, text: str) -> int:
-        return sys.stderr.write(redact(text))
+        stream = sys.stderr
+        return 0 if stream is None else stream.write(redact(text))
 
     def flush(self) -> None:
-        sys.stderr.flush()
+        stream = sys.stderr
+        if stream is not None:
+            stream.flush()
 
 
 def log_request_error(client_address) -> None:

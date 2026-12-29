@@ -737,14 +737,14 @@ def _main_manifest(project, root, manifest):
     """The manifest the `dashboard.worktrees.*` keys are read from: the main checkout's, never a worktree's. Without a main checkout there is none (`{}`: only
     the marker `.skillsync/no-dashboard` excludes). An unreadable manifest of the main checkout is an error (ValueError): the exclusion list must not be
     dropped silently."""
-    from ..common import read_project
+    from ..common import read_project, redact
     main = project.main_path
     if not main or not os.path.isdir(main):
         return {}
     try:   # always read now: a running server must see a manifest that broke after its start
         return read_project(main)[1]
     except Exception as error:  # noqa: BLE001 - fail closed, one rule for the server and the command
-        raise ValueError(f"manifest of the main checkout: {' '.join(oserrors.describe(error, paths=True).split())[:200]}") from error
+        raise ValueError(f"manifest of the main checkout: {' '.join(redact(oserrors.describe(error, paths=True)).split())[:200]}") from error   # masked before the cut
 
 
 def worktree_settings(project, root, manifest) -> dict:
@@ -845,7 +845,9 @@ def plan_serve(args, language: "i18n.ServerLanguage | None" = None) -> ServePlan
         try:
             entry, code = check_tab(project, root, manifest)
         except ValueError as error:   # the manifest of the main checkout (`dashboard:`) cannot be read: the start is standalone, and the user is told why
-            plan.notes.append(("srv.serve.mainManifest", {"reason": " ".join(str(error).split())[:200]}))
+            from ..common import redact
+
+            plan.notes.append(("srv.serve.mainManifest", {"reason": " ".join(redact(str(error)).split())[:200]}))   # masked before the cut
             return plan
         if code is not None:
             plan.notes.append(("srv.serve.standaloneRejected", {}))
