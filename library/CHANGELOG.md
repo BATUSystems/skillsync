@@ -16,6 +16,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - `skills/skillsync/SKILL.md` (PL and EN): the `plan approve|archive|unarchive|abandon` row shows `--manifest FILE` (a plans repository without a manifest; the same flag
   in `spec approve`, details in the generator's `docs/cli.md`; CORE-2120-SPEC-APPROVE-MANIFEST).
 
+## [2.11.1] - 2026-12-29
+
+### Breaking
+
+- None.
+
+### Changed
+
+- No changes in the layer; its version follows the generator 2.11.1 (`skillsync doctor` compares the two).
+
 ## [2.11.0] - 2026-12-28
 
 ### Breaking

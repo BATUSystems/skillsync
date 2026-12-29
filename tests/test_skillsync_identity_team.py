@@ -592,6 +592,35 @@ class Export(TeamCase):
         self.assertNotEqual(openssl('pkcs12', '-in', bundle, '-passin', 'env:' + SECRET_VARIABLE, '-nodes', secret='wrong-' + P12_PASSWORD,
                                     check=False).returncode, 0)   # control: the password protects it
 
+    def test_the_p12_uses_algorithms_that_keychain_accepts(self):
+        """CORE-2111-P12-LEGACY (K1, K2): the key bag and the certificate bag are in pbeWithSHA1And3-KeyTripleDES-CBC and the MAC is SHA-1,
+        not the OpenSSL 3+ default (PBES2 with AES-256, MAC SHA-256) that the macOS Keychain refuses, nor `-legacy` (RC2-40). The object
+        identifiers are read from the bytes of the file (their algorithm identifiers are not encrypted), so the check does not depend on the
+        text output of one openssl; the file is still read by this openssl without a legacy option (the test above)."""
+        self.prepare()
+        data = Path(self.export()['file']).read_bytes()
+        triple_des = bytes.fromhex('060a2a864886f70d010c0103')   # 1.2.840.113549.1.12.1.3 pbeWithSHA1And3-KeyTripleDES-CBC
+        sha1 = bytes.fromhex('06052b0e03021a')                    # 1.3.14.3.2.26 SHA-1 (the MAC digest)
+        refused = {'PBES2': bytes.fromhex('06092a864886f70d01050d'),             # 1.2.840.113549.1.5.13
+                   'SHA-256': bytes.fromhex('0609608648016503040201'),          # 2.16.840.1.101.3.4.2.1
+                   'RC2-40': bytes.fromhex('060a2a864886f70d010c0106')}         # 1.2.840.113549.1.12.1.6
+        self.assertEqual(data.count(triple_des), 2, 'the key bag and the certificate bag in 3DES')
+        self.assertEqual(data.count(sha1), 1, 'the MAC digest is SHA-1')
+        for name, oid in refused.items():
+            with self.subTest(name):
+                self.assertNotIn(oid, data)
+        version = openssl('version').stdout.decode('ascii', 'replace')
+        if version.startswith('OpenSSL ') and version.split()[1][:1].isdigit() and int(version.split()[1].split('.')[0]) >= 3:
+            # control: the same check finds PBES2 and SHA-256 in a file of the OpenSSL 3+ default format (LibreSSL has another default)
+            default = self.tmp / 'default.p12'
+            cert = next(path for path in self.member_dir.glob('*.pem') if path.name != team.CA_CERT)
+            openssl('pkcs12', '-export', '-inkey', self.member_dir / team.MEMBER_KEY, '-in', cert, '-out', default,
+                    '-passout', 'env:' + SECRET_VARIABLE, secret=P12_PASSWORD)
+            other = default.read_bytes()
+            self.assertIn(refused['PBES2'], other)
+            self.assertIn(refused['SHA-256'], other)
+            self.assertNotIn(triple_des, other)
+
     @unittest.skipUnless(POSIX, 'POSIX permission bits')
     def test_the_file_is_private(self):
         self.prepare()

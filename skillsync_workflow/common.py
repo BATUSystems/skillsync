@@ -784,6 +784,54 @@ def redact(value, _key=False):
     return _redact(value, masking_secrets())
 
 
+# What the renderer of the status page may drop or move between the parts of one shown text: the marks of inline Markdown (`` ` * _ ~ ``), the
+# angle brackets (the prefix of a quoted line, an autolink) and, below, any white space (the edges of a code span, the prefix of a quote, the
+# lines of a paragraph that it joins). A secret of the environment is also looked for without them, so a form of a secret is searched for only
+# when it keeps `SECRET_MIN_LENGTH` characters (D6): a secret made mostly of them would otherwise hide every occurrence of an ordinary word.
+_RENDER_DROPPED = '`*_~<>'
+
+
+def _search_form(text):
+    """`text` without the hidden characters, the characters of `_RENDER_DROPPED` and any white space (Unicode white space included: what
+    `str.split`, `str.strip` and the `\\s` of the renderer take). It is the text of the positions `_kept_positions` gives. The marks go with
+    `str.replace`, one per mark: `str.translate` with a table works character by character on a text outside ASCII, and on long plans that step
+    took ten times longer (the whole form about twice as long)."""
+    text = _without_format_characters(text)
+    for mark in _RENDER_DROPPED:
+        text = text.replace(mark, '')
+    return ''.join(text.split())
+
+
+def _kept_positions(text):
+    """The positions of `text` whose characters `_search_form` keeps, in order: a place found in the search form is mapped back to the source
+    through them, so the two must keep the same characters (a test compares them)."""
+    return [position for position, char in enumerate(text)
+            if char not in _RENDER_DROPPED and not char.isspace() and (char.isascii() or not _hidden_char(char))]
+
+
+def redact_markdown_source(text):
+    """`redact` for the Markdown SOURCE of a document that is rendered afterwards. The renderer drops marks, white space and the prefixes of
+    quoted lines and joins what lies around them, so a secret from the environment that they split in the source is in one piece in the shown
+    text (and in the id of a heading), and a shorter secret that stands whole in one element would hide only its own part of a longer one. The
+    environment secrets are therefore looked for also in the search form of the source (`_search_form`: without the characters the renderer
+    may drop, without any white space and without the hidden characters), read the same way. The search does not follow the syntax of the
+    renderer, so a new way to split a secret with those characters is covered as well; at worst it masks more than the renderer would join.
+    Each place found is mapped back to the source, joined with the places found in the source as it is, and replaced there by one
+    `[REDACTED]` (what lies inside it goes with it). Then the text is masked like in `redact`."""
+    secrets = masking_secrets()
+    forms = [form for form in (_search_form(secret) for secret in secrets) if len(form) >= SECRET_MIN_LENGTH]
+    if not forms:
+        return _redact(text, secrets)
+    # the cheap look: no map of positions for a text whose search form holds no form of a secret (the form of the text is made once)
+    plain = _search_form(text)
+    if not any(form in plain for form in forms):
+        return _redact(text, secrets)
+    kept = _kept_positions(text)
+    found = _secret_spans(''.join(text[position] for position in kept), forms)
+    spans = [(kept[start], kept[end - 1] + 1) for start, end in found]
+    return _redact(_masked_spans(text, _joined_spans(spans + _secret_spans(text, secrets))), secrets)
+
+
 def write_all(fd, data):
     """Every byte of `data` to the descriptor: `os.write` may take a part of it (OSError when the rest cannot be written)."""
     view = memoryview(data)
@@ -864,18 +912,73 @@ def visible_html_text(rendered):
     return html.unescape(_HTML_PART.sub('', _HTML_BLOCK.sub('\n', rendered)))
 
 
+def _hidden_char(char):
+    """Whether a display hides `char` (the characters `_without_format_characters` drops)."""
+    return bool(_INVISIBLE.fullmatch(char)) or unicodedata.category(char) == 'Cf'
+
+
+def _crossing_cut(fragment, secrets):
+    """`(fragment, cut)` for the HTML between two block tags: every occurrence of an environment secret that runs over more than one of its text
+    parts (`a<b>b</b>c`: they join in the visible text) is masked, `[REDACTED]` in the part where it starts and nothing of it in the following
+    parts; `cut` says whether there was one. The occurrences are looked for as `_redact` reads a text: when the joined text holds a hidden
+    character, without the hidden characters (and with the secrets read without them too), so a hidden character inside a secret neither hides
+    it nor stays inside the mask. An occurrence inside one part is left to the masking of that part."""
+    parts = _HTML_PART.split(fragment)
+    texts = [html.unescape(part) for part in parts[0::2]]
+    joined = ''.join(texts)
+    if not joined.isascii() and _HIDDEN_HINT.search(joined):
+        kept = [position for position, char in enumerate(joined) if not _hidden_char(char)]
+        plain = ''.join(joined[position] for position in kept)
+        found = _secret_spans(plain, [*secrets, *map(_without_format_characters, secrets)])
+        spans = [(kept[start], kept[end - 1] + 1) for start, end in found]
+    else:
+        spans = _secret_spans(joined, secrets)
+    bounds, at = [], 0
+    for text in texts:
+        bounds.append((at, at + len(text)))
+        at += len(text)
+    cuts = [[] for _ in texts]   # per text part: (local start, local end, mask here) of disjoint spans, in order
+    for start, end in spans:
+        touched = [number for number, (low, high) in enumerate(bounds) if low < end and start < high]
+        if len(touched) < 2:
+            continue
+        for number in touched:
+            low, high = bounds[number]
+            cuts[number].append((max(start, low) - low, min(end, high) - low, number == touched[0]))
+    if not any(cuts):
+        return fragment, False
+    for number, (text, cut) in enumerate(zip(texts, cuts)):
+        if cut:
+            pieces, done = [], 0
+            for low, high, mask in cut:
+                pieces += [text[done:low], '[REDACTED]' if mask else '']
+                done = high
+            parts[2 * number] = html.escape(''.join(pieces) + text[done:], quote=False)
+    return ''.join(parts), True
+
+
 def _redact_html(rendered, secrets):
     """The HTML with its secrets masked part by part. A secret that formatting splits between parts (`to**ken**=x`) shows only in the visible
     text between two block tags: that block alone becomes its text, masked, without any inline markup of the source, and the tag before it
-    loses its id (the id of a heading repeats its words)."""
-    blocks = _HTML_BLOCKS.split(map_html(rendered, lambda text: _redact(text, secrets)))
-    for index in range(0, len(blocks), 2):   # the odd parts are the block tags
-        visible = html.unescape(_HTML_PART.sub('', blocks[index]))
+    loses its id (the id of a heading repeats its words). A block with an environment secret that runs from one part into the next becomes its
+    masked text the same way, with that secret masked first (`_crossing_cut`): masking the parts one by one would let a shorter secret in one part
+    hide it, and an id or a link of the block could still spell it."""
+    change = lambda text: _redact(text, secrets)   # noqa: E731
+    blocks = _HTML_BLOCKS.split(rendered)
+    for index, block in enumerate(blocks):
+        if index % 2:   # a block tag: only its attribute values
+            blocks[index] = map_html(block, change)
+            continue
+        fragment, cut = _crossing_cut(block, secrets)
+        masked = map_html(fragment, change)
+        visible = html.unescape(_HTML_PART.sub('', masked))
         shown = _redact(visible, secrets)
-        if shown != visible:
+        if cut or shown != visible:
             blocks[index] = html.escape(shown, quote=False)
             if index:
                 blocks[index - 1] = _HTML_ID.sub('', blocks[index - 1])
+        else:
+            blocks[index] = masked
     return ''.join(blocks)
 
 
@@ -911,8 +1014,7 @@ def _mask_text(text, secrets):
     No word may hold the letter `i`: the dotless and the dotted I match it, and `casefold` keeps the first and adds a combining dot to the second. The sieves read the
     text that the patterns read (after the secrets and the format characters are gone), whole, never line by line (a match may span lines).
     The folded text is taken once: a replacement only puts `[REDACTED]` in place of a part, which makes no new word of a sieve."""
-    for secret in secrets:
-        text = text.replace(secret, '[REDACTED]')
+    text = _mask_secrets(text, secrets)
     if '://' in text and '@' in text:
         text = _URL_CREDENTIALS.sub(r'\1[REDACTED]@', text)
     text = mask_token_shapes(text)
@@ -926,6 +1028,50 @@ def _mask_text(text, secrets):
     if delimited and ('passw' in folded or 'token' in folded or 'secret' in folded or 'key' in folded):
         text = _SECRET_KEY_VALUE.sub(_mask_value, text)
     return _mask_short_pairs(text)
+
+
+def _secret_spans(text, secrets):
+    """The sorted `(start, end)` spans of `text` that hold a secret: every occurrence of every secret (each secret without overlapping itself,
+    like `str.replace`), occurrences that overlap joined into one span; occurrences that only touch stay separate spans. An empty secret is skipped."""
+    found = []
+    for secret in secrets:
+        if not secret:
+            continue
+        at = text.find(secret)
+        while at >= 0:
+            found.append((at, at + len(secret)))
+            at = text.find(secret, at + len(secret))
+    return _joined_spans(found)
+
+
+def _joined_spans(found):
+    """The sorted `(start, end)` spans of `found`, spans that overlap joined into one; spans that only touch stay separate."""
+    spans = []
+    for begin, finish in sorted(found):
+        if spans and begin < spans[-1][1]:   # overlaps the open span
+            spans[-1] = (spans[-1][0], max(spans[-1][1], finish))
+        else:
+            spans.append((begin, finish))
+    return spans
+
+
+def _mask_secrets(text, secrets):
+    """`text` with every occurrence of every secret as `[REDACTED]`, whatever the order of `secrets`. The occurrences are all found in the
+    text as given (each secret without overlapping itself, like `str.replace`), and occurrences that overlap become one mask: replacing one
+    secret after another would let a shorter secret that is a part of a longer one (or that overlaps it in the text) uncover the rest of it.
+    Occurrences that only touch stay separate masks, so a text without overlaps reads as before."""
+    spans = _secret_spans(text, secrets)
+    return _masked_spans(text, spans) if spans else text
+
+
+def _masked_spans(text, spans):
+    """`text` with each of the sorted disjoint `spans` as `[REDACTED]`."""
+    pieces, done = [], 0
+    for start, end in spans:
+        pieces += [text[done:start], '[REDACTED]']
+        done = end
+    pieces.append(text[done:])
+    return ''.join(pieces)
 
 
 def _mask_short_pairs(text):
