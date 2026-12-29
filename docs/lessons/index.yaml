@@ -147,7 +147,7 @@ lessons:
   - path: duplicated-skill-expansion.md
     title: Rozwijanie skilli ma dwie implementacje
     tags: [skillsync, skills, expansion, tests]
-    paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/common.py', 'tests/test_skillsync_dispatch.py']
+    paths: ['skillsync_workflow/projectcfg.py', 'skillsync_workflow/common.py', 'tests/test_skillsync_dispatch.py']
   - path: folder-open-task-absolute-path.md
     title: Task folder-open miał twardą rozwiązaną ścieżkę skryptu i nie był odświeżany
     tags: [skillsync, vscode, tasks, relocation]
@@ -299,7 +299,7 @@ lessons:
   - path: zapis-przez-dowiazanie-wychodzi-poza-projekt.md
     title: "Zapis i usuwanie przez dowiązanie wychodzą poza projekt: except OSError połyka odmowę, copy2/chmod piszą przez link, Path / '/abs', punkty reparse"
     tags: [skillsync, link, symlink, junction, windows, boundary, security]
-    paths: ['skillsync_workflow/boundary.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync_link_boundary.py']
+    paths: ['skillsync_workflow/boundary.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/hooksync.py', 'skillsync_workflow/projectcfg.py', 'tests/test_skillsync_link_boundary.py']
   - path: parser-powloki-heredoc-w-podstawieniu.md
     title: "Parser powłoki w haku: heredoc wewnątrz $(…) i filtr wstępny na surowym tekście przepuszczają push"
     tags: [skillsync, hooks, guard, shell, parser, heredoc, publish]
@@ -307,7 +307,7 @@ lessons:
   - path: link-dopisuje-do-gitignore-bez-przepisywania.md
     title: "link przepisywał cały .gitignore projektu: dopisuj do plików użytkownika bez zmiany istniejących bajtów"
     tags: [skillsync, windows, gitignore, crlf, link]
-    paths: ['skillsync_workflow/cli.py', 'tests/test_skillsync_gitignore_eol.py']
+    paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/projectcfg.py', 'tests/test_skillsync_gitignore_eol.py']
   - path: macierz-przed-pushem-wersje-pythona-systemy-i-baseline-skipow.md
     title: "Trzy czerwone obroty CI 1.4.1: macierz przed pushem (Python 3.11, Windows 3.13, macOS, check_skips na logach wszystkich systemów)"
     tags: [skillsync, ci, windows, macos, python, tests, skips, process]

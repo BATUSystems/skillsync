@@ -225,15 +225,17 @@ class AgentsMode(Base):
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         skillsync.save_yaml(manifest_path, self.agents())
         args = mock.Mock(path=str(self.project_dir), dry_run=False)
-        with mock.patch.object(skillsync, "load_config", return_value=self.config), contextlib.redirect_stdout(io.StringIO()):
+        with mock.patch.object(skillsync, "load_config", return_value=self.config) as load, contextlib.redirect_stdout(io.StringIO()):
             skillsync.cmd_instructions(args)
+        load.assert_called_once()   # the patch isolates the machine config: it has to sit where the command reads the name
         self.assertEqual((self.project_dir / "CLAUDE.md").read_text(), skillsync.CLAUDE_MD_HEADER + "@AGENTS.md\n")
         (self.project_dir / "CLAUDE.md").unlink()
         (self.project_dir / "AGENTS.md").unlink()
         args.path = None
-        with mock.patch.object(skillsync, "load_config", return_value=self.config), \
+        with mock.patch.object(skillsync, "load_config", return_value=self.config) as load, \
                 mock.patch.object(skillsync, "discover_manifests", return_value=[manifest_path]), contextlib.redirect_stdout(io.StringIO()):
             skillsync.cmd_instructions(args)
+        load.assert_called_once()
         self.assertEqual((self.project_dir / "CLAUDE.md").read_text(), skillsync.CLAUDE_MD_HEADER + "@AGENTS.md\n")
         self.assertIn("Template rules", self.block())
 
@@ -249,9 +251,10 @@ class AgentsMode(Base):
         manifest_path = self.project_dir / ".github" / ".skillsync.yaml"
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         skillsync.save_yaml(manifest_path, manifest)
-        with mock.patch.object(skillsync, "load_config", return_value=self.config), \
+        with mock.patch.object(skillsync, "load_config", return_value=self.config) as load, \
                 mock.patch.object(skillsync, "discover_manifests", return_value=[manifest_path]), contextlib.redirect_stdout(io.StringIO()):
             skillsync.cmd_instructions(mock.Mock(path=None, dry_run=False))
+        load.assert_called_once()
         self.assertEqual(self.snapshot(), self.snapshot(old))
 
 

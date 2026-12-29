@@ -7,7 +7,7 @@ files:
   agents/test-runner.md: ef599f56b9ddf11ab41a6f966e3ad94f47240b042b615a72a76fe2d91f69fcdf
   agents/test-writer.md: 9bdaea57576741fbc6149a736b00da66d31021f563bbb76f2a06e2599e8f742a
   agents/verifier.md: 3510b3a438f358bf810ac8cc9deec201a2d909e7f2ba28b152c2387aa4be4c54
-  instructions/BATUSystems-Skillsync.md: 4149d6a44357543c3a690377eab8c2b298b198cf5d5f394a6303f387c6a91bba
+  instructions/BATUSystems-Skillsync.md: bc6f01b7abc4cb2182cbd6e7de35fb824e085aa0dbaddef83c826e25cad7fc56
   instructions/BATUSystems-Skippster.md: 369ba104c153693438fe92cf648ff46f74f5190ed00d77e6142a28f5ba339c01
   instructions/_base.md: cfe696be59d1254df1a36b767991e55c9d7b1b00354e297ecd2ab9a6633ebfdf
   skills/agent-runtime-pitfalls/SKILL.md: 724cf1d94312f707a28f8acdd292790ef00eed72933b7851cca4ecc103c74a9f
