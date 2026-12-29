@@ -130,6 +130,10 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 
 Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca, wyjątek zgodności (`compat`): [pakiety](pakiety-i-mapa-wiedzy.md); [budżet rozmiaru pliku warstwy](library-budgets.md).
 
+## Testy
+
+Zakres właściciela, selektor testów, bramka przed scaleniem: [poziomy testów](poziomy-testow-i-zakres-wlasciciela.md).
+
 ## Instalacja
 
 ### instalator (install.sh)
@@ -192,10 +196,9 @@ Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca, wyjątek zgodno�
 
 ## Milestone'y
 
-### milestone, paczka milestone'a, checkout źródłowy
+### milestone, paczka milestone'a
 - **Znaczenie:** plik `docs/milestones/M<n>-*.md` prowadzony przez sesję koordynującą; paczka `P<k>` to wiersz tabeli `Paczki` (kolumna `Odbiór`).
 - **Nie oznacza:** paczki dyspozycji (`packages[]` stanu `dispatch`) ani kroku „Odbiór” planu; `Zamknięcie: D<k> <data>` milestone'a to nie `Zamknięcie:` planu.
-- **Checkout źródłowy:** katalog z milestone'ami i planem wydań (główny checkout albo `--source`); kopie w worktree są ignorowane.
 - **Źródło:** spec CORE-2100-MILESTONE, 2026-11-30. [milestones](milestones.md).
 
 ## Dashboard i zgody

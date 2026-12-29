@@ -18,6 +18,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Added
 
+- **Test selector of the owner of a change (CORE-2120-TESTSCOPE).** The project key `workflow.testing.selector` (`argv`, `narrows`, `run_argv`, `profiles`, `timeout`, `run_timeout`) names an external command that narrows one test check to the `tests.*` modules of the change. `smart-test --run` (profile `quick`) and the `[T]` step use it. A failure of the selector (exit code, timeout, invalid output, `FAIL`, an empty or uncertain list, an unknown module) runs the check in full and records the reason: the report field `selector` (`fallback_reason`); the narrowed check gets `narrowed` and `module_count`.
+- **`test-run --selected`** runs the one test check of the quick test selection (`--base REV`, `--layer ID=PATH`), narrowed by the selector when it applies. The `start` event gets the field `selection`; the module list with its reasons goes to `<attempt>.selection.json` beside the events. `--selected` cannot be combined with `-- <command>` or `--import` (BLOCKED, exit code 2).
+- **`scripts/merge_modules.py --scope owner`** (with `--worktree`, `--files-from`): the tests that own a change, with the reasons `direct`, `command` and `dynamic` (a test that loads a changed module by a name computed at run time; no `uncertain`). An uncertain result tells the caller to run the whole suite.
 - **`doctor` and `checkpoint --final` warn about a spec left behind (CORE-2120-SPEC-DRAFT-DOCTOR).** A `done` plan whose spec (the `Spec:` line of its header) is neither
   `implemented` nor `superseded` gets the `doctor` warning `spec-not-implemented`; at `checkpoint --final` a spec still `draft` is said in `warnings`. A `Spec:` value that is
   not one `docs/specs/<file>.md` path, or a spec that cannot be read or has no known status, gives `spec-unreadable`. Plans of `docs/plans` and plans registered outside the
@@ -39,13 +42,18 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **`spec approve` and `plan approve|archive|unarchive|abandon` take `--manifest FILE` (CORE-2120-SPEC-APPROVE-MANIFEST).** A plans repository without
   `.github/.skillsync.yaml` changes the Status line with the command instead of by hand: the manifest comes from the file, the document and the lock stay under the project path.
   A bad manifest file (missing, a directory, invalid YAML, not a mapping) is `BLOCKED` (exit 2) with `--manifest` in the reason and the document unchanged. Without the flag nothing changes.
+
 ### Changed
 
+- **Core project settings:** the selector is configured, and the timeout of the `skillsync-unit` check is 19500 s (was 180 s). A full fallback of the `[T]` step needs `test-run --timeout 19500`.
+- **Local manifests:** `workflow.testing` and `workflow.validation` in a local manifest replace the core lists (`workflow.testing`: `rules`, `wide_paths`; `workflow.validation`: `checks`); the `selector` map stays. Remove both keys after the upgrade (see `docs/development.md`).
+- **Test map and CI runner (CORE-2120-TESTSCOPE):** `tests/runtime-map.json` is recorded again on Linux, macOS and Windows (`record_loads.py run` at `1b24b2d8`, merged to 509 entries), so the map narrows the merge selection again. `scripts/ci_run_modules.py` puts the repository root on `sys.path` right after `tests/` (as `unittest discover -s tests` run from the root does), so a test module without its own entry imports without `PYTHONPATH`.
 - A server 2.11.x does not know the key `plans` of the `dashboard` section: with it in the manifest `dashboard serve` there is BLOCKED (like any unknown key). Add `dashboard.plans` only when every machine has 2.12.0
   ([docs/upgrading.md](docs/upgrading.md)). Without the key nothing changes.
 
 ### Fixed
 
+- **Test selection:** a change of a skill, a role or the `layer.yaml` of a layer of this repository (`library/`, `layers/core-en/`) selects the size budget test `test_skillsync_library_budget` (rule `budget` of `scripts/merge_modules.py`, both scopes); before, no rule selected it, so a narrowed run passed a file grown above its ratchet (CORE-2120-TESTSCOPE).
 - A plan whose only phase is fully `[x]` is no longer folded to its header: the steps are visible instead of an apparently empty list (a plan with several phases still folds the closed ones).
 
 ## [2.11.1] - 2026-12-29

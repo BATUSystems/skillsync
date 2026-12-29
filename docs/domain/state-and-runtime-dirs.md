@@ -3,7 +3,7 @@ title: Stan lokalny (.github/.skillsync-state.json, .skillsync/)
 tags: [skillsync, state, runs, dispatch, dashboard, locks, audit, pins]
 paths: ['skillsync_workflow/storage.py', 'skillsync_workflow/runs.py', 'skillsync_workflow/milestone_tracker.py', 'skillsync_workflow/dashboard/token.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/selection.py']
 source: odczyt skillsync:load_state/save_state/place, skillsync_workflow/storage.py, runs.py (_store_path, _slug, _write, _scan_dirs, retrospective), retro.py:_store, retro.py:_decide_proposal, retro_scan.py:retro_scan, selection.py, quality.py:log_directory 2026-11-06; dashboard/token.py (`state_dir`, `write_state`, `pins_dir`, `read_pins`, `sweep_pins`), dashboard_history.py (`_state_dir`, `_audit_append`, `change_status`), status.py (`state_subdir`, `plan_status_lock`, `set_doc_status`) 2026-11-26, milestone_tracker.py (`read_cache`, `_store`) 2026-11-30
-verified: 2026-11-30
+verified: 2026-12-28
 ---
 Reguła:
 - `.github/.skillsync-state.json` — stan generatora w trybie copy: klucze `github-skill:<n>`, `claude-skill:<n>`, `claude-agent:<n>.md`, `codex-skill:<n>`, `codex-agent:<plik>.toml`,
@@ -18,6 +18,8 @@ Reguła:
 - Pozostały stan przechodzi przez `storage.py:state_path`: zakaz symlinków i ścieżek poza projektem; zapis atomowy (plik tymczasowy + `os.replace`), JSON ≤ 2 MB. Przebiegi mają własną kontrolę ścieżki (`runs.py:_store_path`) i ten sam limit 2 MB (`runs.py:_write`, `_read`).
 
 Dlaczego: stan i dowody są per maszyna i per stan kodu; dowód związany jest z fingerprintem (HEAD + diffy + pliki nieśledzone, z wyłączeniem `.skillsync/`).
+
+Selektor testów (`workflow.testing.selector`, `skillsync_workflow/selection.py`, `skillsync_workflow/testing/test_run.py`, 2026-12-28): plik listy `<n>.selection.json` leży w `.skillsync/runs/<run>/tests/<krok>/` obok zdarzeń próby i powstaje z `O_EXCL` (bez śledzenia dowiązania); log stderr selektora `selector-<UTC>-<8 hex>.log` idzie do katalogu kroku przebiegu (`test-run`) albo do `.skillsync/logs/<uuid>/` (`smart-test --run`), plik 0600 w katalogu 0700; plik `{files_from}` (`selector-files-*.txt`) leży w `.skillsync/cache/smart-test/` i usuwa go `finally` po biegu selektora.
 
 Wyjątki i przykłady: cache `smart-test` zapisuje plan, nigdy wynik wykonania — wyniki wymagają świeżego uruchomienia. `checkpoint` blokuje zapis katalogiem `<run-id>.lock`; po awarii procesu zostaje i trzeba go usunąć ręcznie.
 

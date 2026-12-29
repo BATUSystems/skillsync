@@ -28,6 +28,7 @@ Brak pliku configu jest błędem (exit 2).
 
 Warstw nie przekazuje się zmiennymi środowiskowymi. Procesy potomne `skillsync` dostają je jawnie w argumentach
 (`--layer ID=PATH`), a komendy projektu uruchamiane przez `validate`, `guard` i `smart-test --run` nie dostają żadnych informacji o warstwach.
+Selektor testów (`workflow.testing.selector`, uruchamiany przez `smart-test --run` i `test-run --selected`) też nie: jego argv dostaje tylko podstawienia `{base}` i `{files_from}` (`selection.py`, `execute_selector`).
 
 ## Warstwy (`layers`)
 
@@ -209,6 +210,10 @@ Tokeny dopasowywane przez programy, np. prefiksy `WARNING:` i `ERROR:`, nie są 
 **Skille, role i instrukcje:** przy `language: en` `link` dołącza warstwę tłumaczenia `core-en` z checkoutu rdzenia zaraz po `core`
 ([layers-authoring](layers-authoring.md#warstwa-dołączona-przez-klucz-języka)). **Pliki śledzone w repozytorium projektu** idą za kluczem manifestu, nie
 maszyny ([manifest](manifest.md)). Po zmianie klucza: `skillsync link`, potem `skillsync-ctl restart` i restart serwerów.
+
+## Selektor testów projektu (nie klucz maszyny)
+
+Klucz `workflow.testing.selector` może stać na każdym poziomie scalania ustawień (manifest projektu `.github/.skillsync.yaml`, warstwa), a nie w configu maszyny; w rdzeniu leży w `library/workflow/projects/BATUSystems-Skillsync.yaml`. Opis pól, stanów i zachowania: `library/skills/workflow/references/configuration.md` oraz skill `smart-test`. Lokalne `workflow.testing` i `workflow.validation` przesłaniają listy rdzenia: [development.md](development.md), sekcja „Migracja lokalnych manifestów”.
 
 ## Pozostałe klucze
 

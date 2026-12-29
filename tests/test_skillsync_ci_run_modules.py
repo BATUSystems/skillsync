@@ -33,8 +33,10 @@ def result_lines(output):
 
 class RunnerTests(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.mkdtemp(prefix='skillsync-runmods-')
-        self.addCleanup(__import__('shutil').rmtree, self.directory, ignore_errors=True)
+        self.root = tempfile.mkdtemp(prefix='skillsync-runmods-')   # the runner puts the parent of --tests-dir on sys.path: never the shared temp directory
+        self.addCleanup(__import__('shutil').rmtree, self.root, ignore_errors=True)
+        self.directory = os.path.join(self.root, 'tests')
+        os.mkdir(self.directory)
         for name, text in MODULES.items():
             with open(os.path.join(self.directory, name), 'w', encoding='utf-8') as handle:
                 handle.write(text)
@@ -70,7 +72,7 @@ class RunnerTests(unittest.TestCase):
         self.assertGreaterEqual(len(result_lines(runner)), 8)       # the ok and skipped tests, the three substitutes and the summary
 
     def test_check_skips_reads_the_log_like_the_one_of_discover(self):
-        # the id of a module-level skip is the one of the baseline (`unittest.loader.ModuleSkipped.<module>`) in both logs
+        # the id of a module-level skip is the same in both logs (`unittest.loader.ModuleSkipped.<module>`)
         _, runner = self.run_command(str(RUNNER), '--tests-dir', self.directory, 'test_skillsync_modskip')
         sys.path.insert(0, str(ROOT / 'scripts'))
         try:
@@ -80,6 +82,35 @@ class RunnerTests(unittest.TestCase):
         skips, ran, summary = check_skips.parse_skips(runner)
         self.assertEqual(skips, [('unittest.loader.ModuleSkipped.test_skillsync_modskip', 'module-level reason')])
         self.assertEqual((ran, summary), (1, 1))
+
+    def test_the_parent_of_the_tests_directory_is_importable_after_it_without_pythonpath(self):
+        # as in `python -m unittest discover -s tests` from the root: packages of the root import, a module of tests/ wins over its namesake in the root
+        package = os.path.join(self.root, 'pkgx_runner_root')
+        elsewhere = os.path.join(self.root, 'elsewhere')
+        os.mkdir(package)
+        os.mkdir(elsewhere)
+        files = {
+            os.path.join(package, '__init__.py'): 'VALUE = 1\n',
+            os.path.join(self.root, 'helper_runner_twice.py'): "WHERE = 'root'\n",
+            os.path.join(self.directory, 'helper_runner_twice.py'): "WHERE = 'tests'\n",
+            os.path.join(self.directory, 'test_skillsync_rootimport.py'): (
+                'import os\nimport sys\nimport unittest\n\nimport helper_runner_twice\nimport pkgx_runner_root\n\n\n'
+                'class T(unittest.TestCase):\n    def test_paths(self):\n'
+                "        self.assertEqual((pkgx_runner_root.VALUE, helper_runner_twice.WHERE), (1, 'tests'))\n"
+                '        tests = os.path.dirname(os.path.abspath(__file__))\n'
+                '        self.assertEqual(sys.path.count(os.path.dirname(tests)), 1)\n'
+                '        self.assertLess(sys.path.index(tests), sys.path.index(os.path.dirname(tests)))\n'),
+        }
+        for path, text in files.items():
+            with open(path, 'w', encoding='utf-8') as handle:
+                handle.write(text)
+        clean = {key: value for key, value in os.environ.items() if key != 'PYTHONPATH'}
+        for label, env in (('no PYTHONPATH', clean), ('root already in PYTHONPATH', dict(clean, PYTHONPATH=os.path.realpath(self.root)))):
+            with self.subTest(label):
+                directory = os.path.join(os.path.realpath(self.root), 'tests')
+                done = subprocess.run([sys.executable, str(RUNNER), '--tests-dir', directory, 'test_skillsync_rootimport'],
+                                      capture_output=True, text=True, timeout=120, env=env, cwd=elsewhere)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
     def test_durations_are_printed_on_new_pythons_and_accepted_on_old_ones(self):
         # no skip on an old Python: a new skip would be outside tests/skip-baseline.json and fail the skips check of the CI job

@@ -559,6 +559,8 @@ Najpierw testy zmienionego obszaru, potem zestaw końcowy dla wszystkich dotkni�
 `validate --profile final`; `--run` po przydziale zasobów). Bez pełnego zestawu po każdej edycji i bez drugiego runnera.
 `smart-test` analizuje rzeczywiste staged, unstaged i untracked albo jawną bazę, reguły ścieżek i zależności modułów;
 wspólne pliki, usunięcia i nieznany zakres rozszerzają testy. Cache planu nie jest dowodem wykonania.
+Selektor testów (`workflow.testing.selector`, profil `quick`) zawęża kontrolę do modułów zmiany w `smart-test --run` i w `test-run --selected`;
+zasady i zdarzenia `test-run` są w §13.5.
 
 ### 13.2. Znaczenie wyniku
 
@@ -597,6 +599,7 @@ czyta Kokpit (zakładka „Testy”).
   `vitest`, `playwright`); lista, zachowanie przy niezgodnym wyjściu i ograniczenia: [test-adapters.md](test-adapters.md).
   Raport `--junit` (JUnit XML lub TRX) daje listę testów dla dotnet, Maven i Gradle; dla `vstest.console` TRX jest szukany w miejscach z polecenia (`/ResultsDirectory`, `/Logger:trx;LogFileName=`, domyślnie `TestResults`). `--import PLIK --source-sha SHA` wczytuje plik
   zdarzeń zapisany na innej maszynie.
+- `test-run --selected [--base REV] [--layer ID=PATH ...]` bierze polecenie z jedynej kontroli testowej planu `smart-test --profile quick` (zmiany od `--base` albo lokalne). Gdy selektor `workflow.testing.selector` działa, biegnie tylko zawężona lista modułów (stderr: `narrowed to N test modules`); w pozostałych przypadkach pełna kontrola z `fallback_reason` (`inactive` przy braku selektora, selektorze zawężającym inną kontrolę albo stanie `INACTIVE` z powodem `fallback-plan`, `profile` lub `not-planned` na stderr; kody porażki selektora). Zdarzenie `start` ma pole `selection`, a lista modułów z powodami trafia do `<n>.selection.json`. `--selected` nie łączy się z `-- <polecenie>` ani `--import` (`BLOCKED`, kod 2). Zawężony bieg obejmuje tylko moduły z listy. Zestaw bramki przed scaleniem to `scripts/ci_plan.py` (poziomy `selected`, `docs`, `release`, `full`; `selected` jest podzbiorem), a pełny zestaw na wszystkich systemach daje bieg wydania.
 - Krok planu oznaczony `[T]` nie zamyka się bez dowodu: `checkpoint --status PASS` przyjmuje tylko zapis przechodzącego Bramka czyta plany przebiegu z `docs/plans` projektu i plan zarejestrowany `checkpoint --plan` poza projektem (suma kroków `[T]`, przy więcej niż jednym planie ostrzeżenie `tests-gate-ambiguous`); bez czytelnego planu przebiegu `checkpoint` tylko ostrzega `tests-gate-not-applied`.
   `test-run` tego kroku, wykonanego na bieżącej treści (drzewo robocze nie zmieniło się w trakcie biegu). Zwolnienie to
   `--no-tests <powód>` (zapis, ostrzeżenie `doctor` `tests-waived`, decyzja człowieka przy zamknięciu). `doctor` ostrzega

@@ -1,0 +1,321 @@
+{
+  "base-rev": {
+    "affected_modules": [
+      "core"
+    ],
+    "base": "HEAD~1",
+    "checks": [
+      {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('1 passed')"
+        ],
+        "cwd": "<root>",
+        "id": "core",
+        "kind": "test",
+        "required": true,
+        "timeout": 300.0
+      }
+    ],
+    "direct_files": [],
+    "fallback": false,
+    "files": [
+      "core/base.py"
+    ],
+    "profile": "quick",
+    "reasons": [],
+    "status": "NOT_RUN",
+    "test_only": null,
+    "uncovered": [],
+    "warnings": []
+  },
+  "fallback-plan": {
+    "affected_modules": [
+      "core"
+    ],
+    "base": null,
+    "checks": [
+      {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('1 passed')"
+        ],
+        "cwd": "<root>",
+        "id": "core",
+        "kind": "test",
+        "required": true,
+        "timeout": 300.0
+      }
+    ],
+    "direct_files": [],
+    "fallback": true,
+    "files": [
+      "core/base.py",
+      "zz.py"
+    ],
+    "profile": "quick",
+    "reasons": [
+      {
+        "path": "zz.py",
+        "reason": "unmapped-or-deleted-unknown"
+      }
+    ],
+    "status": "NOT_RUN",
+    "test_only": null,
+    "uncovered": [
+      "zz.py"
+    ],
+    "warnings": []
+  },
+  "fallback-run": {
+    "affected_modules": [
+      "core"
+    ],
+    "base": null,
+    "checks": [
+      {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('1 passed')"
+        ],
+        "cwd": "<root>",
+        "id": "core",
+        "kind": "test",
+        "required": true,
+        "timeout": 300.0
+      }
+    ],
+    "direct_files": [],
+    "execution": {
+      "interrupted": false,
+      "results": [
+        {
+          "exit_code": 0,
+          "id": "core",
+          "reason": "Check completed with required evidence",
+          "required": true,
+          "status": "PASS",
+          "tests_run": 1,
+          "tests_skipped": 0
+        }
+      ],
+      "status": "PASS"
+    },
+    "fallback": true,
+    "files": [
+      "core/base.py",
+      "zz.py"
+    ],
+    "profile": "quick",
+    "reasons": [
+      {
+        "path": "zz.py",
+        "reason": "unmapped-or-deleted-unknown"
+      }
+    ],
+    "status": "PASS",
+    "summary": {
+      "blocked": 0,
+      "failed": 0,
+      "not_run": 0,
+      "passed": 1,
+      "planned": 1,
+      "ran": 1,
+      "tests_counted": 1
+    },
+    "test_only": null,
+    "uncovered": [
+      "zz.py"
+    ],
+    "warnings": []
+  },
+  "plan": {
+    "affected_modules": [
+      "core"
+    ],
+    "base": null,
+    "checks": [
+      {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('1 passed')"
+        ],
+        "cwd": "<root>",
+        "id": "core",
+        "kind": "test",
+        "required": true,
+        "timeout": 300.0
+      }
+    ],
+    "direct_files": [],
+    "fallback": false,
+    "files": [
+      "core/base.py"
+    ],
+    "profile": "quick",
+    "reasons": [],
+    "status": "NOT_RUN",
+    "test_only": null,
+    "uncovered": [],
+    "warnings": []
+  },
+  "profile-final": {
+    "affected_modules": [
+      "core"
+    ],
+    "base": null,
+    "checks": [
+      {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('1 passed')"
+        ],
+        "cwd": "<root>",
+        "id": "fast",
+        "kind": "test",
+        "profiles": [
+          "quick"
+        ],
+        "required": true,
+        "timeout": 300.0
+      },
+      {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('1 passed')"
+        ],
+        "cwd": "<root>",
+        "id": "deep",
+        "kind": "test",
+        "profiles": [
+          "final"
+        ],
+        "required": true,
+        "timeout": 300.0
+      }
+    ],
+    "direct_files": [],
+    "fallback": false,
+    "files": [
+      "core/base.py"
+    ],
+    "profile": "final",
+    "reasons": [],
+    "status": "NOT_RUN",
+    "test_only": false,
+    "uncovered": [],
+    "warnings": []
+  },
+  "run": {
+    "affected_modules": [
+      "core"
+    ],
+    "base": null,
+    "checks": [
+      {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('1 passed')"
+        ],
+        "cwd": "<root>",
+        "id": "core",
+        "kind": "test",
+        "required": true,
+        "timeout": 300.0
+      }
+    ],
+    "direct_files": [],
+    "execution": {
+      "interrupted": false,
+      "results": [
+        {
+          "exit_code": 0,
+          "id": "core",
+          "reason": "Check completed with required evidence",
+          "required": true,
+          "status": "PASS",
+          "tests_run": 1,
+          "tests_skipped": 0
+        }
+      ],
+      "status": "PASS"
+    },
+    "fallback": false,
+    "files": [
+      "core/base.py"
+    ],
+    "profile": "quick",
+    "reasons": [],
+    "status": "PASS",
+    "summary": {
+      "blocked": 0,
+      "failed": 0,
+      "not_run": 0,
+      "passed": 1,
+      "planned": 1,
+      "ran": 1,
+      "tests_counted": 1
+    },
+    "test_only": null,
+    "uncovered": [],
+    "warnings": []
+  },
+  "test-only": {
+    "affected_modules": [],
+    "base": null,
+    "checks": [
+      {
+        "argv": [
+          "<python>",
+          "-c",
+          "print('1 passed')"
+        ],
+        "cwd": "<root>",
+        "id": "fast",
+        "kind": "test",
+        "profiles": [
+          "quick"
+        ],
+        "required": true,
+        "timeout": 300.0
+      }
+    ],
+    "direct_files": [
+      "tests/test_a.py",
+      "tests/test_b.py"
+    ],
+    "fallback": false,
+    "files": [
+      "tests/test_a.py",
+      "tests/test_b.py"
+    ],
+    "profile": "quick",
+    "reasons": [
+      {
+        "checks": [
+          "fast"
+        ],
+        "path": "tests/test_a.py",
+        "reason": "rule"
+      },
+      {
+        "checks": [
+          "fast"
+        ],
+        "path": "tests/test_b.py",
+        "reason": "rule"
+      }
+    ],
+    "status": "NOT_RUN",
+    "test_only": true,
+    "uncovered": [],
+    "warnings": []
+  }
+}
