@@ -674,10 +674,21 @@ def _environment_items():
     return items
 
 
+_SECRETS_MEMO = []   # `[(key, secrets)]`, Windows only: the last result with the state it was computed in (the reader, `redact.env`, the snapshot of `os.environ`)
+
+
 def _environment_secrets():
-    """The secrets of the environment (8+ characters, a name that says so or a name of `redact.env` of the machine config), with the variants for Windows line ends; read from `os.environ` at every call of this function."""
+    """The secrets of the environment (8+ characters, a name that says so or a name of `redact.env` of the machine config), with the variants for Windows line ends.
+    `os.environ` is read at every call; on Windows the result is remembered for the state of `os.environ` and `redact.env` it was computed in (any change of either
+    computes it again), and only when the block of the process was read for that very state."""
     found = []
     configured = _configured_redact_env()
+    key = None
+    if sys.platform == 'win32':
+        key = (_windows_environment, configured, tuple(os.environ.items()))
+        memo = _SECRETS_MEMO[0] if _SECRETS_MEMO else None
+        if memo is not None and memo[0] == key:
+            return list(memo[1])
     for name, secret in _environment_items():
         if len(secret) < SECRET_MIN_LENGTH:
             continue
@@ -686,6 +697,9 @@ def _environment_secrets():
             found.append(secret)
             if '\n' in secret:   # a multi-line secret (a PEM key) in a file with Windows line ends
                 found.append(secret.replace('\n', '\r\n'))
+    block = _ENVIRONMENT_BLOCK[0] if _ENVIRONMENT_BLOCK else None
+    if key is not None and block is not None and block[0] is key[0] and block[1] == key[2]:   # the block was read for this very state
+        _SECRETS_MEMO[:] = [(key, tuple(found))]
     return found
 
 

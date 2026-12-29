@@ -105,3 +105,68 @@ class OffWindowsThereIsNoMemory(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TheResultIsRememberedForTheSameState(unittest.TestCase):
+    """The secrets are computed from the environment once per state (`os.environ`, `redact.env`, the reader), not at every `redact`."""
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {'SKILLSYNC_CONFIG': os.devnull + '.absent'})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for target, value in (('sys', WINDOWS),):
+            patch = mock.patch.object(common, target, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.reader = Reader([('githubPat', VALUE)])
+        patch = mock.patch.object(common, '_windows_environment', self.reader)
+        patch.start()
+        self.addCleanup(patch.stop)
+        common._SECRETS_MEMO[:] = []
+        common._ENVIRONMENT_BLOCK[:] = []
+        self.addCleanup(common._SECRETS_MEMO.clear)
+
+    def spy(self):
+        return mock.patch.object(common, '_environment_items', wraps=common._environment_items)
+
+    def test_the_items_are_walked_once_for_a_series_of_calls(self):
+        with mock.patch.dict(os.environ, {'GITHUBPAT': VALUE}), self.spy() as items:
+            for _ in range(5):
+                self.assertIn(VALUE, common._environment_secrets())
+        self.assertEqual(items.call_count, 1)
+
+    def test_a_change_of_os_environ_computes_the_result_again(self):
+        with mock.patch.dict(os.environ, {'GITHUBPAT': VALUE}):
+            self.assertNotIn(OTHER, common._environment_secrets())
+            self.reader.items.append(('deployToken', OTHER))
+            with mock.patch.dict(os.environ, {'DEPLOYTOKEN': OTHER}):
+                self.assertIn(OTHER, common._environment_secrets())
+            self.reader.items.pop()
+            self.assertNotIn(OTHER, common._environment_secrets())
+
+    def test_a_change_of_the_configured_names_computes_the_result_again(self):
+        with mock.patch.dict(os.environ, {'GITHUBPAT': VALUE, 'PLAIN_NAME': OTHER}):
+            with mock.patch.object(common, '_configured_redact_env', return_value=frozenset()):
+                self.assertNotIn(OTHER, common._environment_secrets())
+            with mock.patch.object(common, '_configured_redact_env', return_value=frozenset({'plain_name'})):
+                self.assertIn(OTHER, common._environment_secrets())
+
+    def test_the_caller_cannot_change_what_is_remembered(self):
+        with mock.patch.dict(os.environ, {'GITHUBPAT': VALUE}):
+            common._environment_secrets().clear()
+            self.assertIn(VALUE, common._environment_secrets())
+
+    def test_an_unreadable_block_is_not_remembered(self):
+        def broken():
+            raise OSError('no block')
+        with mock.patch.dict(os.environ, {'DEPLOY_TOKEN': VALUE}), mock.patch.object(common, '_windows_environment', broken), self.spy() as items:
+            for _ in range(3):
+                self.assertIn(VALUE, common._environment_secrets())
+        self.assertEqual(items.call_count, 3)
+
+    def test_there_is_no_memory_outside_windows(self):
+        with mock.patch.object(common, 'sys', types.SimpleNamespace(platform='linux')), mock.patch.dict(os.environ, {'DEPLOY_TOKEN': VALUE}), self.spy() as items:
+            for _ in range(3):
+                common._environment_secrets()
+        self.assertEqual(items.call_count, 3)
+        self.assertEqual(common._SECRETS_MEMO, [])
