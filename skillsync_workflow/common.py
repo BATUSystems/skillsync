@@ -839,6 +839,13 @@ def redact(value, _key=False):
     return _redact(value, masking_secrets())
 
 
+def redact_in_full(text):
+    """`redact` for one string by the full pass alone: the same secrets (`masking_secrets`) and the same two readings (`_redact_string`), but
+    without the window sieve (`mask_sieve`) and without the memory of the scope (`_scope_memory`), which may hold what the sieve gave. For the
+    check of an outgoing text (`feedback.secret_findings`): there a wrong "nothing to hide" means a secret that is sent."""
+    return _redact_string(text, masking_secrets(), sieve=False)
+
+
 # What the renderer of the status page may drop or move between the parts of one shown text: the marks of inline Markdown (`` ` * _ ~ ``), the
 # angle brackets (the prefix of a quoted line, an autolink) and, below, any white space (the edges of a code span, the prefix of a quote, the
 # lines of a paragraph that it joins). A secret of the environment is also looked for without them, so a form of a secret is searched for only
@@ -939,14 +946,14 @@ def _redact(value, secrets):
     return masked
 
 
-def _redact_string(value, secrets):
+def _redact_string(value, secrets, sieve=True):
     if not value.isascii() and _HIDDEN_HINT.search(value):   # a secret behind hidden characters (zero-width space, bidi controls, variation selectors...): the key or the value is read without them
         plain = _without_format_characters(value)
         if plain != value:
-            masked = _mask_text(plain, [*secrets, *(clean for clean in map(_without_format_characters, secrets))])   # a secret that holds such a character itself is read without it too
+            masked = _mask_text(plain, [*secrets, *(clean for clean in map(_without_format_characters, secrets))], sieve=sieve)   # a secret that holds such a character itself is read without it too
             if masked != plain:
                 return masked   # something was found behind the format characters: the result has none of them
-    return _mask_text(value, secrets)
+    return _mask_text(value, secrets, sieve=sieve)
 
 
 # A field of an answer that holds HTML of the renderers of the status page (`html`, `moreHtml`, `titleHtml`...): a text substitution over
@@ -1081,9 +1088,9 @@ def _without_format_characters(text):
     return text
 
 
-def _mask_text(text, secrets):
-    """`text` with everything secret in it masked: the stages of `_run_stages`, nothing recorded."""
-    return _run_stages(text, secrets, None)
+def _mask_text(text, secrets, sieve=True):
+    """`text` with everything secret in it masked: the stages of `_run_stages`, nothing recorded. `sieve=False`: never on windows."""
+    return _run_stages(text, secrets, None, sieve)
 
 
 def _mask_stages(text, secrets):
@@ -1095,10 +1102,11 @@ def _mask_stages(text, secrets):
     return _run_stages(text, secrets, trace), trace
 
 
-def _run_stages(text, secrets, trace):
+def _run_stages(text, secrets, trace, sieve=True):
     """The one pipeline of the masking: `secrets`, `_STAGES_BEFORE_SHAPES`, the token shapes and private key blocks (`mask_token_shapes`),
     `_STAGES_AFTER_SHAPES`. A long text goes through the same stages on windows of lines (`mask_sieve`, the same result), unless a `trace` is
-    recorded or the sieve gives up; then everything behind the secrets runs over the whole text.
+    recorded or the sieve gives up; then everything behind the secrets runs over the whole text. With `sieve=False` it always does, and nothing of
+    `mask_sieve` is read or called (`redact_in_full`).
 
     Each pattern runs only when the text holds what every match of it must hold (a sieve, much cheaper than the search).
     The words of the sieves here are looked for in `text.casefold()`, never `lower()`: with `(?i)` the long s matches `s` and the Kelvin sign `k`
@@ -1106,13 +1114,13 @@ def _run_stages(text, secrets, trace):
     No word may hold the letter `i`: the dotless and the dotted I match it, and `casefold` keeps the first and adds a combining dot to the second. The sieves read the
     text that the patterns read (after the secrets and the format characters are gone), whole, never line by line (a match may span lines).
     The folded text is taken once: a replacement only puts `[REDACTED]` in place of a part, which makes no new word of a sieve."""
-    long_text = trace is None and len(text) > mask_sieve.THRESHOLD
+    long_text = sieve and trace is None and len(text) > mask_sieve.THRESHOLD
     text = _mask_secrets(text, secrets, None if trace is None else traced(trace, 'secrets', text))
     if long_text:
         masked = mask_sieve.sieved(text, _sieve_stages)
         if masked is not None:
             return masked
-    elif trace is None:
+    elif sieve and trace is None:
         mask_sieve.count(('path', 'short'))
     for name, runs, mask in _STAGES_BEFORE_SHAPES:
         spans = None if trace is None else traced(trace, name, text)

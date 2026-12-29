@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import delivery, doc_open, layers
 from .security import winacl
-from .common import WriteRefused, add_project_arguments, emit, redact
+from .common import WriteRefused, add_project_arguments, emit, redact_in_full
 from .project_context import load_layer_project
 from .secret_words import KEY_WORDS, SECRET_WORDS, harmless_assignment, has_jwt, has_short_pair, has_token_shape, named_values
 
@@ -390,10 +390,11 @@ def secret_findings(texts):
     The identity scan of the leak guard does not look for credentials, so this is the second part of the scan (conservative: a false positive stops the
     send). It is a list of known shapes, not a proof: the human preview remains the main control)."""
     # `redact` is what the status output masks (secrets of the environment of this machine, authorization headers): a text it would change is shown masked in
-    # the preview but SENT as written, so the preview would not be the sent text: such a text is a finding too.
+    # the preview but SENT as written, so the preview would not be the sent text: such a text is a finding too. The check takes the full pass of the mask
+    # (`redact_in_full`: no window sieve, no memory of a scope): a wrong "nothing to hide" here means a secret that is sent.
     return [{'label': label, 'category': 'secret'} for label, text in texts
             if any(pattern.search(text) for pattern in _SECRET_PATTERNS) or has_token_shape(text, loose=True) or has_jwt(text) or _has_secret_name(text) or _has_pat_name(text)
-            or has_short_pair(text, 8) or redact(text) != text]
+            or has_short_pair(text, 8) or redact_in_full(text) != text]
 
 
 def leak_scan(config, layer_id, payload, *, directory):
