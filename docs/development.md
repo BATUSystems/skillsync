@@ -17,7 +17,7 @@ Zasady udziału zewnętrznego (zgłoszenia, `leakcheck` przed PR): [CONTRIBUTING
 | `tools/claude-eval/` | opakowanie `plugin eval` Claude Code dla skilli biblioteki i przypadki eval (`evals/`), patrz „Eval zachowania skilli” |
 | `tools/d28/` | narzędzie pomocnicze do porównywania plików (podobieństwo rezydualne po odjęciu źródeł kontraktu), uruchamiane ręcznie |
 | `scripts/` | skrypty kontrolne i pomocnicze CI oraz wydań (`check_skips.py`, `check_release.py`, `check_wheel.py`, `check_core_en.py`, `merge_modules.py`, `ci_plan.py`, `ci_shards.py`, `platform_sensitive.py`, `smoke.sh`/`smoke.ps1`, `windows_shim_check.py`, generatory `sync_renderer_defaults.py`, `sync_proto_i18n.py` i `sync_proto_locks.py`, `record_loads.py`); `import_graph.py` i jego mapa pakietów `packages.yaml` (patrz „Granice pakietów”) |
-| `rust/` | opcjonalny moduł natywny `skillsync_native` (PyO3, maturin): osobny pakiet z sitem linii skanera wycieków; produkt importuje go leniwie i działa bez niego; patrz „Moduł natywny (`rust/`)” |
+| `rust/` | opcjonalny moduł natywny `skillsync_native` (PyO3, maturin): osobny pakiet z sitem linii skanera wycieków i maski sekretów; produkt importuje go leniwie i działa bez niego; patrz „Moduł natywny (`rust/`)” |
 | `library/` | warstwa `core`: skille, role, instrukcje i workflow rdzenia |
 | `layers/core-en/` | warstwa tłumaczenia `core-en` (angielskie przekłady biblioteki), patrz „Tłumaczenie biblioteki” |
 | `docs/` | dokumentacja użytkownika (ta strona i pozostałe) |
@@ -37,9 +37,9 @@ Instalacja deweloperska: `uv tool install -e .`. Jeśli `~/.local/bin/skillsync`
 ## Moduł natywny (`rust/`)
 
 `rust/` to osobny pakiet `skillsync-native` z modułem `skillsync_native` (PyO3, abi3 od Pythona 3.11). Moduł ma klasę `Sieve` (zestaw literałów),
-funkcję `sieve(text, spec)` (sito linii skanera wycieków, opis niżej) i stałą `ABI_VERSION`. Pakiet `skillsync` nie zależy od modułu,
+funkcję `sieve(text, spec)` (sito linii skanera wycieków i maski sekretów, opisy niżej) i stałą `ABI_VERSION`. Pakiet `skillsync` nie zależy od modułu,
 nie zabiera go do sdist ani koła i nie instaluje go; do pracy nad generatorem i do testów Rust nie jest potrzebny, a bez modułu
-skaner daje ten sam wynik, tylko wolniej.
+skaner i maska dają ten sam wynik, tylko wolniej.
 
 Narzędzia (instalacje w katalogu użytkownika):
 
@@ -80,13 +80,16 @@ linii. Sito niczego więc nie rozstrzyga, tylko pomija linie bez żadnego litera
 - Literały: wbudowane reguły (`leakguard-patterns.yaml`, `attribution-patterns.json`) mają pole `prefilter`: literał, który jest podciągiem
   każdego trafienia reguły. Literały tożsamości (`TermMatcher.sieve_literals`) wyprowadza kod. Sito działa na sumie literałów wszystkich
   reguł; reguła bez `prefilter` (wzorzec projektu albo celu, pole jest czytane tylko z plików generatora) wyłącza sito dla całego skanu.
-- Linia z jakimkolwiek znakiem spoza ASCII zawsze przechodzi dalej (sito nie składa wielkości liter Unicode). Odpowiedź modułu jest
+- Linia z jakimkolwiek znakiem spoza ASCII zawsze przechodzi dalej (sito nie składa wielkości liter Unicode). Skaner zawsze tak działa.
+  `LineSieve.candidates(…, non_ascii=False)` tych linii nie dokłada; wolno jej użyć tylko temu, kto wcześniej odrzucił każdy tekst ze znakami
+  U+0130, U+0131, U+017F i U+212A (`re` z `(?i)` utożsamia je z literami ASCII). Wyłącza tylko dosłowne `False`. Odpowiedź modułu jest
   sprawdzana przed użyciem (wersja `ABI_VERSION`, zakres i porządek numerów), a przy budowie sita moduł odpowiada na znane pytanie (tekst
   ze wszystkimi rodzajami końca linii, pustą linią i wielką literą; zła odpowiedź = moduł nie pasuje); skan samych commitów sita nie buduje.
 - `SKILLSYNC_NATIVE`: puste albo brak (auto) = sito, gdy moduł jest zainstalowany i pasuje, a każda awaria cicho wraca do pełnego
   skanu; `0` = bez sita; `1` = moduł wymagany: brak, zła wersja, wyjątek albo odpowiedź niepoprawna to `BLOCKED` (nie ciche
   wycofanie); inna wartość to też `BLOCKED`. `1` obowiązuje tylko tam, gdzie sito da się zbudować, więc samo `1` nie dowodzi użycia modułu
-  (dowodzą tego testy z kołem, np. `test_the_required_mode_builds_a_sieve`).
+  (dowodzą tego testy z kołem, np. `test_the_required_mode_builds_a_sieve`). Tryb wymagany i `BLOCKED` dotyczą tylko skanera; maska przy każdej
+  z tych wartości i awarii działa dalej ([sito okien](#sito-okien-maskowania)).
 - Moduł instaluje się do tego samego środowiska co `skillsync` (`pip install` koła z `rust/dist/`, patrz wyżej); `skillsync` go nie
   instaluje ani nie aktualizuje.
 
@@ -95,7 +98,9 @@ linii. Sito niczego więc nie rozstrzyga, tylko pomija linie bez żadnego litera
 Workflow buduje, nic nie publikuje i nie jest wymaganą kontrolą. Działa w pull requestach i po pushu do `main` przy zmianie
 `paths`: `rust/**`, samego workflow, `skillsync_workflow/linesieve.py`, `skillsync_workflow/security/**`, obu plików wzorców i testów
 sita (`tests/test_skillsync_native_sieve.py`, `tests/test_skillsync_linesieve*.py`) i strażnika (`tests/test_skillsync_leakguard*.py`,
-`tests/test_skillsync_leakcheck_text.py`); tagi `v*` uruchamiają go zawsze, bo GitHub nie
+`tests/test_skillsync_leakcheck_text.py`) oraz maskowania (`common.py`, `secret_words.py` i `mask_sieve.py` w `skillsync_workflow/`,
+`tests/redact_reference.py`, `tests/perfpy_reference.py`, `tests/test_skillsync_redact*.py`; bez `machine_config.py` i `oserrors.py`, które `common.py`
+importuje, bo nie wpływają na wzorce maski); tagi `v*` uruchamiają go zawsze, bo GitHub nie
 liczy filtrów ścieżek dla tagów. Joby:
 
 - `wheel (<system>)`: sprawdzenie przypiętego toolchaina, format i lint (`cargo fmt --check`, `cargo clippy -D warnings`), koło
@@ -103,7 +108,9 @@ liczy filtrów ścieżek dla tagów. Joby:
   artefaktem `rust-wheel-<system>` (7 dni). Testy jednostkowe Rust
   (`cargo test`) w CI nie biegną: uruchamia się je lokalnie (blok wyżej), zachowanie sita sprawdzają testy Pythona z kołem;
 - `differential (<system>, Python <wersja>)`: to samo koło obok produktu, testy sita z `SKILLSYNC_NATIVE=1` (`test_skillsync_native_sieve`,
-  `test_skillsync_linesieve`, `test_skillsync_linesieve_native`), trzy systemy i Python 3.11 oraz 3.13; **zero pominiętych testów**
+  `test_skillsync_linesieve`, `test_skillsync_linesieve_native`) i maskowania (`test_skillsync_redact_differential`, `test_skillsync_redact_linear`,
+  `test_skillsync_redact_sieve`, `test_skillsync_redact_native`; testy maski sprawdzają też licznikiem, że linie znalazło koło, a nie zapasowy wariant),
+  trzy systemy i Python 3.11 oraz 3.13; **zero pominiętych testów**
   jest warunkiem zaliczenia (kontrola w osobnej linii kroku, a `tests/test_skillsync_native_scaffold.py` pilnuje, żeby nie zniknęła);
   najpierw, w osobnym kroku tego jobu, zestawy strażnika (`test_skillsync_leakguard_differential`, `test_skillsync_leakguard`, `_cli`, `_reader`, `_smoke`,
   `test_skillsync_leakcheck_text`) biegną z kołem (`1`) i bez niego (`0`): oba przebiegi zielone i te same pominięte testy (pominięcia są
@@ -115,6 +122,33 @@ Koło nie trafia do wydania samo; załączenie go i sum to osobny krok właścic
 
 Po zmianie wzorców wbudowanych kopia skryptu hooka w projekcie jest nieaktualna: `doctor` ostrzega „differ from the generator data
 (outdated copy)” i podaje `skillsync link`; ostrzeżenie znika po `link`, a kopia z dawnej wersji nie osłabia wtedy zakazu.
+
+## Sito okien maskowania
+
+`skillsync_workflow/mask_sieve.py` ogranicza etapy maski (`common._run_stages`) do okien wokół słów wyzwalających; co wyłącza sito i dlaczego,
+opisuje [security](security.md). Pełny przebieg i okna używają tych samych etapów, drugiej kopii potoku nie ma.
+
+- **Wyszukiwanie linii** ma dwa warianty o tym samym wyniku; etapy, okna i bezpiecznik są wspólne. Gdy `skillsync_native` jest zainstalowany
+  i pasuje, jedno sito z literałami wszystkich reguł (na proces) zwraca linie z którymkolwiek z nich, a Python wybiera linie danego etapu. Inaczej
+  Python szuka literałów w całym tekście.
+- **`SKILLSYNC_NATIVE`**: puste = moduł, gdy jest; `0` = Python; `1` też nie wymaga modułu: jego brak, zła odpowiedź, wyjątek oraz wartość spoza
+  listy dają wariant Python, a `redact` nie rzuca. Sito powstaje raz na proces, więc po zmianie zmiennej albo modułu w teście wołaj
+  `mask_sieve.reset()`.
+- **Okno**: linia (podział `str.splitlines()`) spełniająca warunek etapu i po jednej linii z obu stron; okna, które się stykają, są łączone. Okno
+  rośnie w dół, dopóki jedna z dwóch ostatnich linii jest pusta albo kończy się słowem etapu (`Rule.words`), cudzysłowem, `=` lub `:`.
+- **Zmiana wzorca etapu** zmienia jego skrót (`pin`), więc sito wyłącza się dla wszystkich tekstów, a test katalogu jest czerwony. Najpierw sprawdź,
+  czy wyzwalacze, warunek linii i słowa rozszerzenia nadal pasują do wzorca, i dopiero potem wpisz nowy skrót do `RULES`. Skrót obejmuje wzorce i literały, a nie kod funkcji ani listy nazw (np.
+  `_mask_value`, `WORKDIR_NAMES`): ich zmiana sita nie wyłącza i łapią ją tylko testy różnicowe.
+- **Wzorzec testów** `tests/redact_reference.py` to kopia maski z ustalonego commita, wycięta przez `tests/make_redact_reference.py`; nie edytuj jej
+  ręcznie. Celowa zmiana reguł maski wymaga nowego zamrożenia, z decyzją w planie. Generator nie przyjmie commita, który zawiera sito: `_redact`
+  i `_mask_text` wołają tam funkcje spoza listy `NAMES` (`_scope_memory`, `_redact_string`, `_run_stages`), więc kończy się błędem. Najpierw trzeba go
+  zmienić tak, żeby składał potok bez sita i bez pamięci zakresu; samo dopisanie tych nazw wciągnęłoby sito do wzorca.
+- **Testy**: `test_skillsync_redact_differential` (korpus `docs/` i przypadki losowe z ziarnem w logu), `test_skillsync_redact_sieve` (katalog,
+  okna, bezpiecznik), `test_skillsync_redact_linear` (wrogie wejścia, koszt liniowy). Krótkie teksty idą przez sito tylko po ustawieniu w teście
+  `mask_sieve.THRESHOLD = -1`.
+- **Liczniki** `mask_sieve.COUNTS` (ustawia je test) mówią, ile tekstów przeszło sitem, ile pełnym przebiegiem i z jakiego powodu oraz ile było
+  błędów i ile wyszukań linii zrobił moduł natywny (`finder/native`), a ile Python (`finder/python`).
+  Bez nich test różnicowy byłby zielony także wtedy, gdy sito nigdy nie działa.
 
 ## Testy
 

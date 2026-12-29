@@ -2,7 +2,7 @@
 title: "Zgłoszenia zmian do warstwy przez tracker właściciela (`skillsync feedback`, `feedback:` w `layer.yaml`, `feedback_targets`, zgoda `WYŚLIJ <sha12>` albo przycisk na Kokpicie)"
 tags: [skillsync, feedback, tracker, azure, layers, consent, retro, dashboard]
 paths: ['skillsync_workflow/feedback.py', 'skillsync_workflow/delivery.py', 'skillsync_workflow/dashboard/http.py', 'skillsync_workflow/dashboard/core.py', 'library/workflow/trackers/azure-feedback.yaml', 'library/hooks/guard-commands.py', 'library/skills/workflow/references/feedback.md', 'library/skills/dashboard/assets/*', 'tests/test_skillsync_feedback*.py', 'tests/test_skillsync_dashboard*.py']
-source: "spec i plan CORE-1140-FEEDBACK (22.11.2026, decyzja „całość w 1.14.0”, bramka zgody w modelu CP zatwierdzona przez Dyspozytora); przycisk strony: spec przycisku FEEDBACK (decyzje przeglądu 22.11, D1–D6, Q1–Q6), kod `feedback.approve_from_preview`, `drafts_state`, `cmd_wait` i `dashboard.http.feedback_approve` (23.11.2026); kod i testy jak w polu paths"
+source: "spec i plan CORE-1140-FEEDBACK (22.11.2026, decyzja „całość w 1.14.0”, bramka zgody w modelu CP zatwierdzona przez Dyspozytora); przycisk strony: spec przycisku FEEDBACK (decyzje przeglądu 22.11, D1–D6, Q1–Q6), kod `feedback.approve_from_preview`, `drafts_state`, `cmd_wait` i `dashboard.http.feedback_approve` (23.11.2026); `feedback.secret_findings` i `common.redact_in_full` (29.12.2026); kod i testy jak w polu paths"
 verified: 2026-11-23
 ---
 # Zgłoszenia zmian do warstwy: `skillsync feedback`
@@ -101,8 +101,8 @@ PO obliczeniu (brak zależności cyklicznej). Zmiana szkicu, celu, trybu, elemen
   czasy zgody i podglądu mają rozdzielczość mikrosekundy (zgoda musi być nie wcześniejsza niż podgląd); deskryptor dostawcy czytany z warstwy core, która jest dowiązaniem, jest
   odrzucany (komunikat „Missing or oversized provider descriptor”).
 - Odstępstwa od brzmienia speca: zła wartość `feedback.channel` to błąd `doctor` (nie ostrzeżenie); odczyt kontrolny po utworzeniu to osobna operacja `workitem-find-id`;
-  zapytania o otwarte elementy obejmują kategorię stanu `Resolved`; wpis zgody nie ma pola `by`; podgląd i skan odrzucają tekst, który `redact` statusu zamaskowałby
-  (podgląd musi być tym, co idzie w świat).
+  zapytania o otwarte elementy obejmują kategorię stanu `Resolved`; wpis zgody nie ma pola `by`; podgląd i skan odrzucają tekst, który maska statusu by zmieniła
+  (podgląd musi być tym, co idzie w świat); sprawdza to pełny przebieg maski (`common.redact_in_full`), bez sita okien i bez pamięci wyników.
 
 ## Pliki i testy
 

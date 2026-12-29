@@ -29,7 +29,7 @@ from . import milestone_check as mc
 from . import milestone_source as msrc
 from . import milestone_tracker as mt
 from . import milestones as ms
-from .common import _redact, _redact_html, file_lines, is_html_field, masking_secrets, read_project, redact
+from .common import _redact, _redact_html, _scope_memory, file_lines, is_html_field, masking_secrets, read_project, redact
 
 SCHEMA = 1
 STATUS_KEYS = ('milestoneSource', 'milestones', 'releases', 'milestoneFindings')   # additive keys of `status` and `dashboard show`, in this order
@@ -49,11 +49,16 @@ class InputError(ValueError):
 # --------------------------------------------------------------------------- masking
 
 def mask(value):
-    """`common.redact(value)`, computed once per distinct string (keys included; HTML fields as `redact` treats them)."""
+    """`common.redact(value)`, computed once per distinct string (keys included; HTML fields as `redact` treats them). Inside
+    `common.secrets_scope` the memory of the scope does that, shared with `redact`; it does not keep a subclass of `str`, which is masked at
+    every occurrence. Outside the scope the memory is of this call."""
     secrets = masking_secrets()
+    shared = _scope_memory(secrets) is not None
     memo: dict = {}
 
     def text(item):
+        if shared:
+            return _redact(item, secrets)
         hit = memo.get(item)
         if hit is None:
             hit = memo[item] = _redact(item, secrets)

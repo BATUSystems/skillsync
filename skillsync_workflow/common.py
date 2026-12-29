@@ -23,9 +23,10 @@ import time
 import unicodedata
 import yaml
 
-from . import machine_config, oserrors
+from . import machine_config, mask_sieve, oserrors, secret_words
 from .machine_config import LayerError, add_layer_argument
 from .secret_words import FLAG_WORD as SECRET_FLAG_WORD, VALUE_PATTERN, WORKDIR_NAMES, environment_name, is_path, mask_token_shapes, secret_key_name, short_pairs  # noqa: F401 (re-exported)
+from .secret_words import substituted, traced
 
 
 def config_file():
@@ -802,8 +803,9 @@ class WriteRefused(Exception):
     """A `before_write` callback of a writer said no, under the lock of the write: nothing was written."""
 
 
-# `[thread, secrets]` of the open `secrets_scope`, or None. The thread is kept because a Python that lets a new thread inherit the context of
-# its parent (`-X thread_inherit_context`, the default of the free-threaded build) must not hand the old list to it.
+# `[thread, secrets, memory]` of the open `secrets_scope`, or None. The thread is kept because a Python that lets a new thread inherit the context of
+# its parent (`-X thread_inherit_context`, the default of the free-threaded build) must not hand the old list to it. `memory` maps a whole input
+# string to what `_redact` gives for it with that list (`_scope_memory`).
 _SECRETS_SCOPE = ContextVar('skillsync_secrets_scope', default=None)
 
 
@@ -811,19 +813,25 @@ _SECRETS_SCOPE = ContextVar('skillsync_secrets_scope', default=None)
 def secrets_scope():
     """`masking_secrets` (so `redact`) inside uses the environment secrets read once here (also when there are none), in this thread only. For a command that runs
     once and ends; never around a long running process (a server), which must mask a secret set while it runs, and never around a `yield` or
-    an `await`. The list is dropped at the exit, so a copy of the context kept from inside reads the environment again."""
-    scope = [get_ident(), _environment_secrets()]
+    an `await`. The list of the scope is a tuple (it cannot change in place: the memory below trusts it) and is dropped at the exit,
+    so a copy of the context kept from inside reads the environment again.
+    With the list the scope keeps a memory of masked strings, so one string is masked once: the key is the whole input string, the value the
+    result of `_redact` for it. Only a plain `str` masked in this thread with that very list uses it (`_scope_memory`); only
+    `_redact` writes into it, under the string it was given. It is dropped at the exit together with the list."""
+    scope = [get_ident(), tuple(_environment_secrets()), {}]
     token = _SECRETS_SCOPE.set(scope)
     try:
         yield
     finally:
         scope[1] = None
+        scope[2] = None
         _SECRETS_SCOPE.reset(token)
 
 
 def masking_secrets():
     """The environment secrets that `redact` masks with now: the list of the open `secrets_scope` of this thread, else read from the
-    environment. A reader that keys a cache on the secrets takes them from here, so the key and the masked text come from one list."""
+    environment. The list of a scope is a tuple: it cannot be changed. A reader that keys a cache on the secrets takes them from here, so the key
+    and the masked text come from one list."""
     scope = _SECRETS_SCOPE.get()
     secrets = scope[1] if scope is not None and scope[0] == get_ident() else None
     return _environment_secrets() if secrets is None else secrets
@@ -836,6 +844,13 @@ def redact(value, _key=False):
     The environment is read once per call, not once per string (a tree of thousands of strings, the `tests` of the status); inside
     `secrets_scope` it is not read again."""
     return _redact(value, masking_secrets())
+
+
+def redact_in_full(text):
+    """`redact` for one string by the full pass alone: the same secrets (`masking_secrets`) and the same two readings (`_redact_string`), but
+    without the window sieve (`mask_sieve`) and without the memory of the scope (`_scope_memory`), which may hold what the sieve gave. For the
+    check of an outgoing text (`feedback.secret_findings`): there a wrong "nothing to hide" means a secret that is sent."""
+    return _redact_string(text, masking_secrets(), sieve=False)
 
 
 # What the renderer of the status page may drop or move between the parts of one shown text: the marks of inline Markdown (`` ` * _ ~ ``), the
@@ -910,6 +925,15 @@ def append_line(fd, line):
         raise
 
 
+def _scope_memory(secrets):
+    """The memory of masked strings of the open `secrets_scope` when it belongs to this thread and `secrets` is its very list (an equal list
+    is another one: it may be read at another time or hold more values), else None."""
+    scope = _SECRETS_SCOPE.get()
+    if scope is None or scope[0] != get_ident() or secrets is not scope[1]:
+        return None
+    return scope[2]
+
+
 def _redact(value, secrets):
     if isinstance(value, dict):
         return {_redact(key, secrets): _redact_html(item, secrets) if is_html_field(key, item) else _redact(item, secrets)
@@ -920,13 +944,23 @@ def _redact(value, secrets):
         return tuple(_redact(item, secrets) for item in value)
     if not isinstance(value, str):
         return value
+    memory = _scope_memory(secrets) if type(value) is str else None
+    if memory is None:
+        return _redact_string(value, secrets)
+    masked = memory.get(value)
+    if masked is None:
+        masked = memory[value] = _redact_string(value, secrets)
+    return masked
+
+
+def _redact_string(value, secrets, sieve=True):
     if not value.isascii() and _HIDDEN_HINT.search(value):   # a secret behind hidden characters (zero-width space, bidi controls, variation selectors...): the key or the value is read without them
         plain = _without_format_characters(value)
         if plain != value:
-            masked = _mask_text(plain, [*secrets, *(clean for clean in map(_without_format_characters, secrets))])   # a secret that holds such a character itself is read without it too
+            masked = _mask_text(plain, [*secrets, *(clean for clean in map(_without_format_characters, secrets))], sieve=sieve)   # a secret that holds such a character itself is read without it too
             if masked != plain:
                 return masked   # something was found behind the format characters: the result has none of them
-    return _mask_text(value, secrets)
+    return _mask_text(value, secrets, sieve=sieve)
 
 
 # A field of an answer that holds HTML of the renderers of the status page (`html`, `moreHtml`, `titleHtml`...): a text substitution over
@@ -1061,28 +1095,94 @@ def _without_format_characters(text):
     return text
 
 
-def _mask_text(text, secrets):
-    """Each pattern runs only when the text holds what every match of it must hold (a sieve, much cheaper than the search).
+def _mask_text(text, secrets, sieve=True):
+    """`text` with everything secret in it masked: the stages of `_run_stages`, nothing recorded. `sieve=False`: never on windows."""
+    return _run_stages(text, secrets, None, sieve)
 
-    The words of the sieves are looked for in `text.casefold()`, never `lower()`: with `(?i)` the long s matches `s` and the Kelvin sign `k`.
+
+def _mask_stages(text, secrets):
+    """`(masked, stages)`: the result of `_mask_text` and, for every stage in the order they run, `(name, input, spans)` (`secret_words.traced`):
+    the spans of what the stage replaced, in the coordinates of the text the stage was given (in the second round after CSI sequences that text
+    holds separators, see `mask_token_shapes`). A stage that did not run has no spans. The inputs hold the secrets in the open: never log or store the
+    stages, and do not keep them after the call that needs them."""
+    trace = []
+    return _run_stages(text, secrets, trace), trace
+
+
+def _run_stages(text, secrets, trace, sieve=True):
+    """The one pipeline of the masking: `secrets`, `_STAGES_BEFORE_SHAPES`, the token shapes and private key blocks (`mask_token_shapes`),
+    `_STAGES_AFTER_SHAPES`. A long text goes through the same stages on windows of lines (`mask_sieve`, the same result), unless a `trace` is
+    recorded or the sieve gives up; then everything behind the secrets runs over the whole text. With `sieve=False` it always does, and nothing of
+    `mask_sieve` is read or called (`redact_in_full`). Every step that masks behind the secrets must be a stage of a catalogue (`_STAGES_BEFORE_SHAPES`,
+    `TOKEN_SHAPES`, `_STAGES_AFTER_SHAPES`): the sieve runs the catalogues, so a step written straight into this function would be missing in long texts.
+
+    Each pattern runs only when the text holds what every match of it must hold (a sieve, much cheaper than the search).
+    The words of the sieves here are looked for in `text.casefold()`, never `lower()`: with `(?i)` the long s matches `s` and the Kelvin sign `k`
+    (`mask_sieve` needs `lower()`, which keeps the length, and gives up on a text with such a letter).
     No word may hold the letter `i`: the dotless and the dotted I match it, and `casefold` keeps the first and adds a combining dot to the second. The sieves read the
     text that the patterns read (after the secrets and the format characters are gone), whole, never line by line (a match may span lines).
     The folded text is taken once: a replacement only puts `[REDACTED]` in place of a part, which makes no new word of a sieve."""
-    text = _mask_secrets(text, secrets)
-    if '://' in text and '@' in text:
-        text = _URL_CREDENTIALS.sub(r'\1[REDACTED]@', text)
-    text = mask_token_shapes(text)
+    long_text = sieve and trace is None and len(text) > mask_sieve.THRESHOLD
+    text = _mask_secrets(text, secrets, None if trace is None else traced(trace, 'secrets', text))
+    if long_text:
+        masked = mask_sieve.sieved(text, _sieve_stages)
+        if masked is not None:
+            return masked
+    elif sieve and trace is None:
+        mask_sieve.count(('path', 'short'))
+    for name, runs, mask in _STAGES_BEFORE_SHAPES:
+        spans = None if trace is None else traced(trace, name, text)
+        if runs(text, None, None):
+            text = mask(text, spans)
+    text = mask_token_shapes(text, trace=trace)
     folded = text.casefold()   # needed by the `Bearer` sieve also without a delimiter
     delimited = ':' in text or '=' in text
-    if delimited and 'author' in folded:
-        text = _AUTHORIZATION_DIGEST.sub(r'\1[REDACTED]', text)
-        text = _AUTHORIZATION.sub(r'\1[REDACTED]', text)
-    if 'bearer' in folded:
-        text = _BEARER.sub(r'\1[REDACTED]', text)
+    for name, runs, mask in _STAGES_AFTER_SHAPES:
+        spans = None if trace is None else traced(trace, name, text)
+        if runs(text, folded, delimited):
+            text = mask(text, spans)
+    return text
+
+
+# The catalogue of the stages of `_run_stages` besides the secrets and the token shapes: `(name, runs, mask)`. `runs(text, folded, delimited)` is the
+# sieve, asked about the whole text (`folded` and `delimited` are those of the text behind the token shapes; None before them); `mask(text, spans)`
+# runs the stage over the text it is given (`substituted`: `spans` is a list or None). Both read the patterns when called.
+_STAGES_BEFORE_SHAPES = (
+    ('url', lambda text, folded, delimited: '://' in text and '@' in text,
+     lambda text, spans: substituted(_URL_CREDENTIALS, r'\1[REDACTED]@', text, spans)),
+)
+_STAGES_AFTER_SHAPES = (
+    ('authorization-digest', lambda text, folded, delimited: delimited and 'author' in folded,
+     lambda text, spans: substituted(_AUTHORIZATION_DIGEST, r'\1[REDACTED]', text, spans)),
+    ('authorization', lambda text, folded, delimited: delimited and 'author' in folded,
+     lambda text, spans: substituted(_AUTHORIZATION, r'\1[REDACTED]', text, spans)),
+    ('bearer', lambda text, folded, delimited: 'bearer' in folded,
+     lambda text, spans: substituted(_BEARER, r'\1[REDACTED]', text, spans)),
     # every key of `_SECRET_KEY_VALUE` holds one of these words (a new key there needs its word here)
-    if delimited and ('passw' in folded or 'token' in folded or 'secret' in folded or 'key' in folded):
-        text = _SECRET_KEY_VALUE.sub(_mask_value, text)
-    return _mask_short_pairs(text)
+    ('key-value', lambda text, folded, delimited: delimited and ('passw' in folded or 'token' in folded or 'secret' in folded or 'key' in folded),
+     lambda text, spans: substituted(_SECRET_KEY_VALUE, _mask_value, text, spans)),
+    ('short-pairs', lambda text, folded, delimited: True, lambda text, spans: _mask_short_pairs(text, spans)),
+)
+
+
+# The patterns each stage of the catalogue reads, for the pins of `mask_sieve.RULES`: a stage that is not listed here, or whose patterns are not the
+# ones its rule was written for, switches the sieve off.
+_STAGE_PATTERNS = {
+    'url': lambda: (_URL_CREDENTIALS,),
+    'authorization-digest': lambda: (_AUTHORIZATION_DIGEST,),
+    'authorization': lambda: (_AUTHORIZATION,),
+    'bearer': lambda: (_BEARER,),
+    'key-value': lambda: (_SECRET_KEY_VALUE,),
+    'short-pairs': lambda: secret_words.short_pair_patterns(),
+}
+
+
+def _sieve_stages():
+    """The stages of `_run_stages` behind the secrets (the first round of the token shapes: a text with a CSI sequence never gets here) as
+    `mask_sieve` takes them: `(name, run, patterns)`."""
+    def listed(catalogue):
+        return [(name, mask, _STAGE_PATTERNS[name]() if name in _STAGE_PATTERNS else None) for name, _runs, mask in catalogue]
+    return [*listed(_STAGES_BEFORE_SHAPES), *secret_words.shape_stages(), *listed(_STAGES_AFTER_SHAPES)]
 
 
 def _secret_spans(text, secrets):
@@ -1110,13 +1210,15 @@ def _joined_spans(found):
     return spans
 
 
-def _mask_secrets(text, secrets):
+def _mask_secrets(text, secrets, spans=None):
     """`text` with every occurrence of every secret as `[REDACTED]`, whatever the order of `secrets`. The occurrences are all found in the
     text as given (each secret without overlapping itself, like `str.replace`), and occurrences that overlap become one mask: replacing one
     secret after another would let a shorter secret that is a part of a longer one (or that overlaps it in the text) uncover the rest of it.
-    Occurrences that only touch stay separate masks, so a text without overlaps reads as before."""
-    spans = _secret_spans(text, secrets)
-    return _masked_spans(text, spans) if spans else text
+    Occurrences that only touch stay separate masks, so a text without overlaps reads as before. A list `spans` receives what is replaced."""
+    found = _secret_spans(text, secrets)
+    if spans is not None:
+        spans.extend(found)
+    return _masked_spans(text, found) if found else text
 
 
 def _masked_spans(text, spans):
@@ -1129,12 +1231,14 @@ def _masked_spans(text, spans):
     return ''.join(pieces)
 
 
-def _mask_short_pairs(text):
+def _mask_short_pairs(text, spans=None):
     """The values of the `pat` / `pwd` pairs (`secret_words.short_pairs`), masked AFTER the long keys: an empty `pat=` must not take the name of the
-    next key and leave its value in the open."""
+    next key and leave its value in the open. A list `spans` receives the `(start, end)` of every pair."""
     pieces, done = [], 0
     for start, begin, end in short_pairs(text):
         pieces += [text[done:start], _masked_pair(text[start:begin], text[begin:end])]
+        if spans is not None:
+            spans.append((start, end))
         done = end
     return ''.join(pieces) + text[done:] if pieces else text
 

@@ -4,7 +4,7 @@ tags: [terminology, skillsync, layers, leakguard, workflow, prototype]
 source: "Spec i plan zadania (poza rdzeniem; Terminologia domenowa, K1–K15, Kontrakty); AGENTS.md (podumysły); skillsync_workflow/layers.py (`match_rule`, `LayerSet`); spec CORE-2100-MILESTONE"
 verified: 2026-12-01
 ---
-Glosariusz: krótkie znaczenia pojęć projektu Skillsync. Szczegółowe reguły są w rekordach tematycznych
+Krótkie znaczenia pojęć projektu. Szczegółowe reguły są w rekordach tematycznych
 (odsyłacze w nawiasach). Każda definicja ma źródło i datę potwierdzenia. Nazwa klasy w kodzie sama nie potwierdza
 znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 
@@ -125,6 +125,8 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 - **Znaczenie:** wzmianka o autorze lub wydawcy w dozwolonej klasie (trailer `Co-Authored-By`, komentarze kodu, `CHANGELOG`,
   `docs/**`, `README`, `LICENSE`, `NOTICE`). Atrybucje nie są blokowane.
 - **Źródło:** spec A, K8 i D40, 2026-11-05.
+
+Sito okien maski: [security](../security.md).
 
 ## Granice kodu
 
