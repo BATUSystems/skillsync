@@ -211,12 +211,16 @@ def mask_private_key_blocks(text, mask='[REDACTED]'):
 # such as `sk-SK-ViktoriaNeural` is not a token).
 # A token may follow an escape of serialized text (`\\n`, `\\u0027`, `%20`), whose last character is a letter or a digit: the plain boundary
 # would not let it start there. Every branch of a lookbehind has a fixed width. A terminal colour sequence (CSI) has no fixed width: see `mask_token_shapes`.
-_ESCAPES = r'(?<=\\[nrtfv])|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})'
+_ESCAPES = r'(?<=\\[nrtfvae])|(?<=\\[0-7]{3})|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})'
 _LEFT = r'(?:(?<![A-Za-z0-9])|' + _ESCAPES + ')'
 TOKEN_SHAPES = (
-    (('ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'), re.compile(_LEFT + r'gh[pousr]_[A-Za-z0-9_-]{8,}')),
-    (('github_pat_',), re.compile(_LEFT + r'github_pat_[A-Za-z0-9_-]{8,}')),
-    (('glpat-',), re.compile(_LEFT + r'glpat-[A-Za-z0-9_-]{8,}')),
+    # MASK-GAPS: the second branch of the first three takes the same prefix glued to a letter or a digit before it (`x3ghp_...`), where a real token is
+    # longer than the minimum above (36 characters of GitHub, 82 of the fine-grained one, 20 of GitLab; the thresholds 30 / 40 are a margin below the first two, the 20 of GitLab is the length itself):
+    # a short body glued to a word stays plain text (the measurement of MASK-5). The body has no `_` for GitHub (`ghp_ghp_...` is no quadratic retry) and one
+    # branch makes one pass over the text, not two.
+    (('ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'), re.compile(_LEFT + r'gh[pousr]_[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{30,}')),
+    (('github_pat_',), re.compile(_LEFT + r'github_pat_[A-Za-z0-9_-]{8,}|github_pat_[A-Za-z0-9_]{40,}')),
+    (('glpat-',), re.compile(_LEFT + r'glpat-[A-Za-z0-9_-]{8,}|glpat-[A-Za-z0-9_-]{20,}')),
     (('xoxa-', 'xoxb-', 'xoxp-', 'xoxr-', 'xoxs-'), re.compile(_LEFT + r'xox[abprs]-[A-Za-z0-9_-]{8,}')),
     (('sk-ant-', 'sk-proj-', 'sk-svcacct-'), re.compile(_LEFT + r'sk-(?:ant|proj|svcacct)-[A-Za-z0-9_-]{8,}')),
     (('sk-',), re.compile(_LEFT + r'sk-[A-Za-z0-9]{20,}')),

@@ -69,7 +69,8 @@ def url(scheme='https', user='bob', value=VALUE):
 
 
 def basic_cases():
-    cases = []
+    cases = [f'Authorization: "{VALUE}"', f'{{"Authorization": "Basic {VALUE}"}}', f"authorization='{VALUE}'", f'{{\\"Authorization\\": \\"Basic {VALUE}\\"}}',
+             f'Authorization: Digest username="x", realm="r", response="{VALUE}", opaque={OTHER}', f'Authorization: Digest {VALUE}', 'Authorization: ""']
     for key in KEYS + SPECIAL_KEYS:
         for text in (key, key.upper(), key.title()):
             cases += [f'{text}={VALUE}', f'{text}: {VALUE}', f'"{text}": "{VALUE}"', f"'{text}' = '{VALUE} {OTHER}' tail"]
@@ -257,6 +258,7 @@ def sieved(text, secrets, fold=str.casefold, delimiters=':=', author='author', b
         if all(mark in part for mark in marks):
             part = reference.URL_CREDENTIALS.sub(r'\1[REDACTED]@', part)
         if any(mark in part for mark in delimiters) and author in fold(part):
+            part = reference.AUTHORIZATION_DIGEST.sub(r'\1[REDACTED]', part)
             part = reference.AUTHORIZATION.sub(r'\1[REDACTED]', part)
         if bearer in fold(part):
             part = reference.BEARER.sub(r'\1[REDACTED]', part)
@@ -302,7 +304,7 @@ class SieveMutantsAreSeen(unittest.TestCase):
     def test_the_patterns_behind_the_sieves_are_the_ones_the_sieves_were_written_for(self):
         """A sieve states what every match of its pattern holds. A changed pattern fails here: check its sieve in `common._mask_text`,
         extend the corpus, then change the reference."""
-        for name in ('URL_CREDENTIALS', 'AUTHORIZATION', 'BEARER', 'SECRET_KEY_VALUE'):
+        for name in ('URL_CREDENTIALS', 'AUTHORIZATION', 'AUTHORIZATION_DIGEST', 'BEARER', 'SECRET_KEY_VALUE'):
             with self.subTest(pattern=name):
                 product, frozen = getattr(common, '_' + name), getattr(reference, name)
                 self.assertEqual((product.pattern, product.flags), (frozen.pattern, frozen.flags))
@@ -310,7 +312,7 @@ class SieveMutantsAreSeen(unittest.TestCase):
     def test_the_comparison_of_the_product_fails_when_a_substitution_of_the_reference_is_weakened(self):
         """The product against a weakened reference: each of the four substitutions (and the short pairs) is seen by the comparison."""
         never = mock.Mock(sub=lambda replacement, text: text)
-        for name in ('URL_CREDENTIALS', 'AUTHORIZATION', 'BEARER', 'SECRET_KEY_VALUE'):
+        for name in ('URL_CREDENTIALS', 'AUTHORIZATION', 'AUTHORIZATION_DIGEST', 'BEARER', 'SECRET_KEY_VALUE'):
             with self.subTest(removed=name), mock.patch.object(reference, name, never):
                 self.assertTrue(any(common._mask_text(text, []) != reference.mask_text(text, []) for text, _ in self.expected))
         with mock.patch.object(reference, 'mask_short_pairs', lambda text: text):
