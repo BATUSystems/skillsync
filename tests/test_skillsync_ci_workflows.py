@@ -115,7 +115,7 @@ def problems_job_names(ci, smoke):
     return errs
 
 
-# Time limits of the `test` jobs: Windows 75, macOS 60, Ubuntu 45 minutes (about 1.4-1.6 times the longest job of five runs); the job names stay.
+# Time limits of the `test` jobs: Windows 150, macOS 90, Ubuntu 90 minutes (the reasons are in the comment of ci.yml); the job names stay.
 # A cell is informational (CORE-2110-CI-MAC) when the plan says so: scripts/ci_plan.py `informational` (Windows, Python 3.14 and every macOS cell but 3.13 copy).
 # The aggregate job `tests` relies on this exact expression (a failed cell reports success of its job).
 TEST_CONTINUE_ON_ERROR = "${{ matrix.informational }}"
