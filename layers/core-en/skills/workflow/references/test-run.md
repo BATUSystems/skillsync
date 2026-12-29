@@ -48,7 +48,7 @@ A step marked `[T]` in the plan (at the beginning or end of the title in `## Pro
 
 File `.skillsync/runs/<run>/tests/<step>/<n>.jsonl`: one line is one JSON event (`v: 1`), types `start`, `collected`, `test`, `counts`, `end` and `import` (appended by `test-run --import` to a run from another machine). Fields read by the gate and the Cockpit:
 
-- `start`: `treeStart` (fingerprint of the working tree before the tests), `command` (always masked), `run`, `step`, `attempt`.
+- `start`: `treeStart` (fingerprint of the working tree before the tests), `command` (always masked and cut to 1000 characters, `testing/test_events.py` `MAX_COMMAND`; do not rebuild the command from it: write a long module list of the step to a file in the run directory and build the command from that file), `run`, `step`, `attempt`.
 - `end`: `status` (`PASS`, `FAIL`, `BLOCKED`), `exit`, `reason`, `counts`, `source`, `tree` (fingerprint of the tree after the run), `truncated`. Optional `changed`: a list of up to 5 paths that differ between the tree at the start and the tree at the end; written when the trees differ and the paths can be read. Each path up to 300 characters, always masked on write (regardless of `tests.mask`) and again on read. Older files have no such field; the gate message then gives no paths.
 - `import`: `sourceSha` (the commit for which the imported run was produced; the gate compares it with HEAD).
 - The tree fingerprint (`treeStart`, `tree`) is a git tree id. New objects (blobs, trees) go to a temporary directory in `$TMPDIR` (with changed, untracked and non-ignored files it may take a lot of space), which the run keeps from start to end and removes; the repository's object database is only read (alternates). The tree id does not change because of this.

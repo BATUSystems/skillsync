@@ -16,6 +16,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
+- Skill `workflow` (`references/test-run.md`, PL and EN): the `command` field of the `start` event is masked and cut to 1000 characters; a long module list of a step goes to a file in the run directory, not rebuilt from the event (retro 2026-12-28-core-2111-pem-boundary/P1).
+- Skill `workflow` (`references/release.md`, PL and EN): in multi-session work a card meets the decided-version condition before the final loop with an entry under “Unreleased”, without a number and without its own version question (retro 2026-12-29-core-2120-route-log-mask/P1).
+- Skill `feature` (`references/workdir.md`, PL and EN): before `git worktree remove`, copy every entry of `.skillsync/runs/` missing from the main checkout, not only the run being cleaned up (retro 2026-12-28-core-2120-m4/P1).
 - Instruction `BATUSystems-Skillsync.md`: the two places of the skill expansion rules point to `skillsync_workflow/projectcfg.py:expand_skills` (CORE-2120-M4).
 - **Core project settings:** the selector is configured, and the timeout of the `skillsync-unit` check is 19500 s (was 180 s). A full fallback of the `[T]` step needs `test-run --timeout 19500`.
 - **Skills and roles (PL and EN):** `smart-test`, `workflow/references/test-run.md`, `workflow/references/configuration.md`, `skillsync`; agents `test-runner` and `implementer` run the `[T]` step through `test-run --selected`.

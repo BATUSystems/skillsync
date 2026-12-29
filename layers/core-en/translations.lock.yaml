@@ -58,7 +58,7 @@ files:
   skills/feature/references/spec.md: cf7946f39e29053b75eaab4aaddc12a29e159b048ef97c880e3f54c55aeff239
   skills/feature/references/tests-baseline.md: 433dde7535dac09925bf66546a3adb379bc83b470edebea8458ec1c1d42f7ea8
   skills/feature/references/ticket-intake.md: b5e2377e5a2f54a5ed29c34c7901e9202a92f1977efc62dc00befd98ae67ee4f
-  skills/feature/references/workdir.md: e8425d1ba227304e8a9f9e34b43866cbafd8051c037574084b13b34bf05dc705
+  skills/feature/references/workdir.md: 7c7cc8b9d926ea691725b27047704832f3ba249282f5420a8a3da9ca7bc2ca75
   skills/feature/references/worker-mode.md: 3faca9fd3bae8c8a2c760d89f690180f0a3709f452e5a77bd53cd995bdfa4de4
   skills/milestone/SKILL.md: 11d35765f395e4c3e1c172630ddc70f7ac138b4d58f5db5157c574cde0f8830d
   skills/milestone/references/format.md: 97f0be23cd82caecb326fa029553ce018f5c86652da97feaccb69f7786be38a9
@@ -89,8 +89,8 @@ files:
   skills/workflow/references/knowledge.md: 64970dd5505b762079151a69a8824425586e9ca05e7202968146bfeb4292faee
   skills/workflow/references/lessons.md: 122b3355522d6c0beb553ac4716707c0c899b441f6906964ba007ab9060bfcee
   skills/workflow/references/planning.md: bb9fefc0e8c4f5d68b0be0230bb2f8242571835636fca268c003c5c1f2c75998
-  skills/workflow/references/release.md: 8546442d04b3a48f068d441d95e5d20dbc1b4d62e6b3e246c9e747be0bdedbca
+  skills/workflow/references/release.md: 1e2f79c0f449bb185b944b84261584d84a9114d03ce0e38240b7ebeb1064cd06
   skills/workflow/references/review.md: 83c9f5aa395bd87ca1de9a4c7f6ccb4e32f704ed924e5f148b72df44ed3e7e2c
-  skills/workflow/references/test-run.md: ec6c5aa5c64be44700dc913c278b4d87feea40c2116855f1642b1dcf39bb5488
+  skills/workflow/references/test-run.md: 208063d017a2d764b795151b876e32355e894e0896339d08f6e0e3a0be7f64a3
   skills/workflow/references/tools.md: fe3a7fdd521a3dad87fcc2346308a36cdaed22c55e7f4c025eb2e52e93e03a09
 schema: 1

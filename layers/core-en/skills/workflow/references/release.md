@@ -37,5 +37,7 @@ not the base; handing over to the base requires `CP <branch>` or a `Handoff:` li
    The prefix stands right before the refused command: in a list of commands it covers only the first one.
    In multi-session work (`dispatch`) cards do not change the version number or the changelog heading;
    they add entries under “Unreleased”, and the dispatcher asks about the version once for the whole run.
+   A card meets the condition of a decided version in the diff before the final loop (`bugfix` step 6, review loop)
+   with an entry under “Unreleased” without a number and without its own question about the version.
 5. **The final report** lists: updated documents, the changelog entry, the decided version (or “no change”,
    or “awaiting decision” → then the task is `blocked` at this point, not `done`).

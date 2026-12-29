@@ -37,5 +37,7 @@ nie bazę; oddanie na bazę wymaga `CP <gałąź>` albo linii `Oddanie:` w plani
    Prefiks stoi bezpośrednio przed odmawianą komendą: przy liście komend obejmuje tylko pierwszą.
    W pracy wielosesyjnej (`dispatch`) karty nie zmieniają numeru wersji ani nagłówka changeloga;
    wpisy dodają pod „Unreleased”, a o wersję pyta dyspozytor jednokrotnie dla całego przebiegu.
+   Warunek ustalonej wersji w diffie przed pętlą końcową (`bugfix` krok 6, pętla przeglądu) karta spełnia wpisem
+   pod „Unreleased” bez numeru i bez własnego pytania o wersję.
 5. **Raport końcowy** wymienia: zaktualizowane dokumenty, wpis changeloga, ustaloną wersję (albo „bez zmiany”,
    albo „oczekuje na decyzję” → wtedy zadanie jest `blocked` na tym punkcie, nie `done`).
