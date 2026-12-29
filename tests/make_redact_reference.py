@@ -19,7 +19,7 @@ NAMES = {
         '_PRIVATE_KEY PRIVATE_KEY_WINDOW mask_private_key_blocks _ESCAPES _LEFT TOKEN_SHAPES _CSI _CSI_MARKS _SEPARATOR_RANGES '
         '_mask_shapes mask_token_shapes').split(),
     'skillsync_workflow/common.py': (
-        '_URL_CREDENTIALS _AUTHORIZATION _BEARER _redact _HTML_PART _HTML_ATTRIBUTE _HTML_BLOCK _HTML_BLOCKS _HTML_ID is_html_field '
+        '_URL_CREDENTIALS _AUTHORIZATION _AUTHORIZATION_DIGEST _BEARER _redact _HTML_PART _HTML_ATTRIBUTE _HTML_BLOCK _HTML_BLOCKS _HTML_ID is_html_field '
         'map_html _hidden_char _crossing_cut _redact_html _FORMAT_HINT _INVISIBLE _HIDDEN_HINT _without_format_characters _mask_text '
         '_secret_spans _joined_spans _mask_secrets _masked_spans _mask_short_pairs _SECRET_KEY_VALUE _mask_value _masked_pair '
         '_RENDER_DROPPED _search_form _kept_positions redact_markdown_source').split(),

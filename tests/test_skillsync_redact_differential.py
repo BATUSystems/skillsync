@@ -494,6 +494,10 @@ F0_TOKENS = {
     'hooks.' + 'slack.com/services/': 'hooks.' + 'slack.com/services/' + 'T0AB12/B0CD34/' + _ALNUM[:12],
 }
 F0_TOKEN_NAMES = sorted(F0_TOKENS)
+# bodies long enough to be masked when the token is glued to a letter or a digit before it (MASK-GAPS)
+F0_LONG_TOKENS = [*('gh' + letter + '_' + _ALNUM + 'abcd' for letter in 'pousr'), 'github' + '_pat_' + _ALNUM[:22] + '_' + _ALNUM, 'gl' + 'pat-' + _ALNUM[:20]]
+GLUED_TO = ['x', 'x3', '7', 'A', 'ż', '\\033', '\\e', '\\a', '\\012', '\\n', '\\u0027', '%20', '\\', '_', '']
+HEADER_QUOTES = ['"', "'", '\\"', "\\'", '\\\\"']               # also the quotes of serialized JSON
 F0_KEYS = ['pass' + 'word', 'pass' + 'wd', 'to' + 'ken', 'sec' + 'ret', 'api' + '_key', 'api' + '-key', 'api' + 'key', 'secret' + '_key',
            'secret' + 'key', 'access' + '-key', 'private' + '_key', 'client_' + 'sec' + 'ret']
 F0_SHORT = ['pat', 'pwd', 'PAT', 'DB_PWD', 'githubPat', 'GITHUB_PAT_RO', 'azure-pat', 'ADOPat']
@@ -516,6 +520,14 @@ def f0_quote(rng):
     return rng.choice(['', '"', "'"])
 
 
+def digest_parameters(rng, value):
+    """`username="x", response="<value>"`: the parameters of a `Digest` header, the value in any place, quoted or not."""
+    quote = rng.choice(['"', '"', '\\"', ''])
+    parts = ['username=' + quote + 'x' + quote, 'realm = ' + quote + 'r' + quote, 'qop=auth', 'response=' + quote + value + quote]
+    rng.shuffle(parts)
+    return rng.choice([', ', ',', ' , ', ',\n ']).join(parts)
+
+
 def stage_forms(rng, token_name):
     """`[(stage, text, hidden_part)]`: one secret of every stage of the masking, with the part that must not be shown."""
     quote = f0_quote(rng)
@@ -528,6 +540,9 @@ def stage_forms(rng, token_name):
         ('token', 'x ' + F0_TOKENS[token_name] + ' y', F0_TOKENS[token_name]),
         ('private key', F0_BEGIN + end + value + end + value[::-1] + end + F0_END, value[::-1]),
         ('authorization', F0_AUTH + ':' + end + rng.choice(['', 'Basic ', 'Digest ', F0_BEARER + ' ']) + value, value),
+        ('authorization in quotes', '{"' + F0_AUTH + '": "' + rng.choice(['', 'Basic ', 'digest ', F0_BEARER + ' ']) + value + '"}', value),
+        ('authorization digest', F0_AUTH + ': Digest ' + digest_parameters(rng, value), value),
+        ('glued token', 'see x3' + F0_LONG_TOKENS[rng.randrange(len(F0_LONG_TOKENS))] + ' y', _ALNUM[:20]),
         ('bearer', F0_BEARER + rng.choice([' ', '\n', '\r\n', '\x0c']) + value, value),
         ('key value', rng.choice(F0_KEYS) + quote + end + rng.choice(['=', ':']) + rng.choice([' ', end]) + quote + value + quote, value),
         ('short pair', rng.choice(['pat=', 'DB_PWD=', 'githubPat: ', 'GITHUB_PAT_RO:']) + quote + value + quote, value),
@@ -860,8 +875,6 @@ class FrozenGateRegressionsTest(unittest.TestCase):
             for what, glued in (('token', token), ('access key', key_id), ('environment secret', F0_ENV_PLAIN),
                                 ('private key', F0_BEGIN + '\n' + F0_VALUE + '\n' + F0_END)):
                 hidden = [token, F0_VALUE if what == 'private key' else glued]
-                if what == 'token' and bare in ('\\033', '\\e'):
-                    hidden = []   # no escape ends with the last character of these: no left boundary and no mask anywhere, so no mark
                 cases.append((f'{bare!a} before {what}', 'log ' + bare + glued + far, hidden))
             cases.append((f'{mark!a} far from the glued tokens', 'printf ' + mark + '31m\n' + far, [token, key_id]))
         self.check(cases)
@@ -981,11 +994,33 @@ def header_case(rng):
     return lines_around(rng, scattered(rng, text) if rng.random() < 0.15 else text)
 
 
+def quoted_header_case(rng):
+    """`Authorization` with quotes around the key, the value or both, and the parameters of `Digest` (MASK-GAPS), also cut off and across lines."""
+    key_quote, quote = rng.choice(['', *HEADER_QUOTES]), rng.choice(['', *HEADER_QUOTES, *HEADER_QUOTES])
+    scheme = rng.choice(['', 'Basic', 'basic', 'Digest', 'digest', 'DIGEST', F0_BEARER])
+    secret = rng.choice([F0_VALUE, F0_VALUE, F0_ENV_PLAIN, F0_TOKENS[rng.choice(F0_TOKEN_NAMES)]])
+    value = digest_parameters(rng, secret) if scheme.lower() == 'digest' and rng.random() < 0.8 else secret
+    gap = edge(rng) if rng.random() < 0.3 else ' '
+    text = (key_quote + rng.choice([F0_AUTH, F0_AUTH.lower(), rng.choice(SPECIAL_AUTH)]) + key_quote + rng.choice([':', ': ', '=', ' = ', ':' + edge(rng)])
+            + quote + (scheme + gap if scheme else '') + value + rng.choice([quote, quote, '']) + rng.choice(['', ', other', '}', '; x=1', ' ' + F0_VALUE[::-1]]))
+    return lines_around(rng, scattered(rng, text) if rng.random() < 0.15 else text)
+
+
+def glued_token_case(rng):
+    """A token with no boundary before it: glued to a letter, a digit, a literal escape or another token (MASK-GAPS), with a long and a short body."""
+    tokens = F0_LONG_TOKENS + [F0_TOKENS[name] for name in F0_TOKEN_NAMES]
+    text = ''.join(rng.choice(GLUED_TO) + rng.choice(F0_LONG_TOKENS if rng.random() < 0.7 else tokens) + rng.choice(['', ' ', '-', '_', '!', '\n'])
+                   for _ in range(rng.choice([1, 1, 2, 3])))
+    if rng.random() < 0.2:
+        text = rng.choice(['gh' + 'p_', 'gl' + 'pat-', 'github' + '_pat_']) + text
+    return lines_around(rng, scattered(rng, text) if rng.random() < 0.15 else text)
+
+
 def special_letter_case(rng):
     """A key or a header spelled with a character outside ASCII that IGNORECASE reads as an ASCII letter (dotted and dotless i, long s,
     Kelvin). The value is `F0_VALUE`, which no other stage takes: only the key or the header can mask it."""
     head = rng.choice(SPECIAL_KEYS + SPECIAL_AUTH)
-    quote = f0_quote(rng) if head in SPECIAL_KEYS else ''   # the header takes no quoted value
+    quote = f0_quote(rng)
     gap = lambda: rng.choice(['', '', ' ', '\t', '\n', '\r\n', '\x0c', '\n\n', '\u2028'])   # noqa: E731
     return lines_around(rng, head + gap() + rng.choice(['=', ':']) + gap() + quote + F0_VALUE + quote)
 
@@ -1025,7 +1060,7 @@ def csi_case(rng):
 def long_case(rng):
     """A text longer than the threshold of the sieve (4096): filler, a few secrets far apart and now and then a part that turns the sieve off."""
     lines = [filler_line(rng) for _ in range(rng.randrange(250, 500))]
-    makers = (key_value_case, header_case, private_key_case, short_pair_case, mixed_case)
+    makers = (key_value_case, header_case, quoted_header_case, glued_token_case, private_key_case, short_pair_case, mixed_case)
     for _ in range(rng.randrange(1, 7)):
         lines.insert(rng.randrange(len(lines) + 1), rng.choice(makers)(rng))
     for _ in range(2):
@@ -1079,6 +1114,8 @@ F0_GENERATORS = (
     ('mixed', mixed_case, 14000, 7000),
     ('key value across lines', key_value_case, 4000, 3000),
     ('header across lines', header_case, 3000, 2200),
+    ('quoted header', quoted_header_case, 3000, 2700),
+    ('glued token', glued_token_case, 2000, 1800),
     ('private key', private_key_case, 2000, 1500),
     ('short pair', short_pair_case, 1500, 1100),
     ('csi', csi_case, 1500, 1100),
