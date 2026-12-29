@@ -241,10 +241,23 @@ STALE_NAMES = {
     ('common', 'load_layer_project'): 'project_context',
     ('common', 'as_layerset'): 'project_context',
     ('maintenance', 'resolve_profile_skills'): 'common',
+    # CORE-2120-M4: `cli` keeps these as aliases but reads none of them, so a patch on `cli` reaches no code.
+    ('cli', 'config_path'): 'projectcfg',
+    ('cli', 'expand_skills'): 'projectcfg',
+    ('cli', 'SAFE_SKILL_NAME'): 'projectcfg',
+    ('cli', 'WORKFLOW_SKILL'): 'projectcfg',
+    ('cli', 'LEGACY_WORKFLOW_SKILL'): 'projectcfg',
+    ('cli', 'WORKFLOW_COMPANIONS'): 'projectcfg',
+    ('cli', 'REMOVED_SKILL_ALIASES'): 'projectcfg',
+    ('cli', 'PROGRESS_FLAG'): 'hooksync',
+    ('cli', '_closure_script_hook'): 'hooksync',
 }
 # A plain read is stale too where the name is gone from the module; the names of `maintenance` and the delegate stay readable.
 STALE_READS = {key for key in STALE_NAMES if key[0] in ('common', 'prototype_server')}
 PATCH_CALLS = ('object', 'setattr', 'delattr')
+# Other ways the tests bind `skillsync_workflow.cli`: the module object re-exported by two helpers, and a fresh copy of it.
+CLI_REEXPORTS = ('cli_module', 'tests.cli_module', 'test_skillsync', 'tests.test_skillsync')
+CLI_LOADERS = ('fresh_cli', 'load_generator')
 
 
 def _module_aliases(tree):
@@ -254,6 +267,13 @@ def _module_aliases(tree):
         if isinstance(node, ast.ImportFrom) and node.module == 'skillsync_workflow':
             for alias in node.names:
                 aliases[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module in CLI_REEXPORTS:
+            for alias in node.names:
+                if alias.name == 'skillsync':
+                    aliases[alias.asname or alias.name] = 'cli'
+        elif (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
+              and node.value.func.id in CLI_LOADERS):
+            aliases.update({target.id: 'cli' for target in node.targets if isinstance(target, ast.Name)})
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 parts = alias.name.split('.')
@@ -352,6 +372,37 @@ class StalePatches(unittest.TestCase):
                    'value = common.read_project\n'
                    'value = layers.config_path()\n'
                    "mock.patch.object(other, '_WINDOWS', True)\n")
+        self.assertEqual(stale_patches(allowed), [])
+
+    def test_the_scanner_sees_every_alias_of_cli(self):
+        stale = ('from cli_module import skillsync\n'
+                 'from tests.cli_module import skillsync as skillsync_cli\n'
+                 'from tests.test_skillsync import TempProjectMixin, skillsync as shared\n'
+                 'from test_skillsync import skillsync as bare\n'
+                 'from skillsync_workflow import cli\n'
+                 'generator = load_generator()\n'
+                 'copy = fresh_cli()\n'
+                 "mock.patch.object(skillsync, 'config_path')\n"
+                 "mock.patch.object(skillsync_cli, 'expand_skills')\n"
+                 "mock.patch.object(shared, 'WORKFLOW_SKILL', 'x')\n"
+                 "bare.WORKFLOW_COMPANIONS = ()\n"
+                 "mock.patch.object(cli, 'SAFE_SKILL_NAME', None)\n"
+                 "mock.patch.object(generator, 'LEGACY_WORKFLOW_SKILL', 'x')\n"
+                 "setattr(copy, 'REMOVED_SKILL_ALIASES', {})\n"
+                 "mock.patch('skillsync_workflow.cli.PROGRESS_FLAG', '')\n"
+                 "mock.patch.object(cli, '_closure_script_hook')\n")
+        self.assertEqual([(line, name) for line, name, _what in stale_patches(stale)],
+                         [(8, 'cli.config_path'), (9, 'cli.expand_skills'), (10, 'cli.WORKFLOW_SKILL'), (11, 'cli.WORKFLOW_COMPANIONS'),
+                          (12, 'cli.SAFE_SKILL_NAME'), (13, 'cli.LEGACY_WORKFLOW_SKILL'), (14, 'cli.REMOVED_SKILL_ALIASES'),
+                          (15, 'cli.PROGRESS_FLAG'), (16, 'cli._closure_script_hook')])
+        # an alias stays readable, and a name `cli` still reads is patched there
+        allowed = ('from tests.test_skillsync import skillsync\n'
+                   'value = skillsync.expand_skills([], None, {})\n'
+                   'value = skillsync.WORKFLOW_SKILL\n'
+                   "mock.patch.object(skillsync, 'load_config', return_value={})\n"
+                   "mock.patch.object(skillsync, 'project_skills', return_value=[])\n"
+                   'from skillsync_workflow import projectcfg\n'
+                   "mock.patch.object(projectcfg, 'config_path')\n")
         self.assertEqual(stale_patches(allowed), [])
 
 
