@@ -584,7 +584,11 @@ def decode_text(data, strict=False):
 
 # the user part ends at the first `:` after its first character: a user part that may hold `:` too would be tried again from every `:` of a long word
 _URL_CREDENTIALS = re.compile(r'(?i)(https?://)[^/@\s][^/@\s:]*:[^/@\s]+@')
-_AUTHORIZATION = re.compile(r'(?i)(authorization\s*[:=]\s*(?:(?:bearer|basic|digest)\s+)?)[^\s\x22\x27,;]+')
+# the value may stand in quotes (`Authorization: "v"`, `{"Authorization": "Basic v"}`, the same with `\"` in serialized JSON): the key and the value take an
+# optional quote each, the value stops at a quote, a space or a separator
+_AUTHORIZATION = re.compile(r'(?i)(authorization(?:\\*[\x22\x27])?\s*[:=]\s*(?:\\*[\x22\x27])?(?:(?:bearer|basic|digest)\s+)?)[^\s\x22\x27,;]+')
+# `Digest` has a list of parameters (`username="x", response="v"`): all of them are masked, the response and the nonce are the secret part
+_AUTHORIZATION_DIGEST = re.compile(r'(?i)(authorization(?:\\*[\x22\x27])?\s*[:=]\s*(?:\\*[\x22\x27])?digest\s+)(?:[\w-]+\s*=\s*(?:\\*\x22[^\x22\r\n]*\x22|[^\s,;\x22\x27]*)(?:\s*,\s*)?)+')
 _BEARER = re.compile(r'(?i)(\bbearer\s+)[^\s\x22\x27,;]+')
 
 
@@ -1064,6 +1068,7 @@ def _mask_text(text, secrets):
     folded = text.casefold()   # needed by the `Bearer` sieve also without a delimiter
     delimited = ':' in text or '=' in text
     if delimited and 'author' in folded:
+        text = _AUTHORIZATION_DIGEST.sub(r'\1[REDACTED]', text)
         text = _AUTHORIZATION.sub(r'\1[REDACTED]', text)
     if 'bearer' in folded:
         text = _BEARER.sub(r'\1[REDACTED]', text)
