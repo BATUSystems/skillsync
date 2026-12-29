@@ -129,7 +129,7 @@ class FrozenScanner:
 URL_CREDENTIALS = re.compile(r'(?i)(https?://)[^/@\s][^/@\s:]*:[^/@\s]+@')
 # MASK-GAPS: changed on purpose together with the product (a quoted value, the parameters of `Digest`)
 AUTHORIZATION = re.compile(r'(?i)(authorization(?:\\*[\x22\x27])?\s*[:=]\s*(?:\\*[\x22\x27])?(?:(?:bearer|basic|digest)\s+)?)[^\s\x22\x27,;]+')
-AUTHORIZATION_DIGEST = re.compile(r'(?i)(authorization(?:\\*[\x22\x27])?\s*[:=]\s*(?:\\*[\x22\x27])?digest\s+)(?:[\w-]+\s*=\s*(?:\\*\x22[^\x22\r\n]*\x22|[^\s,;\x22\x27]*)(?:\s*,\s*)?)+')
+AUTHORIZATION_DIGEST = re.compile(r'(?i)(authorization(?:\\*[\x22\x27])?\s*[:=]\s*(?:\\*[\x22\x27])?digest\s+)(?:[\w-]+\s*=\s*(?:\\*\x22[^\x22\r\n]*\x22|\\*\x27[^\x27\r\n]*\x27|[^\s,;\x22\x27]*)(?:\s*,\s*)?)+')
 BEARER = re.compile(r'(?i)(\bbearer\s+)[^\s\x22\x27,;]+')
 _VALUE_PATTERN = (r'(?:\x22(?:\\[^\r\n]|[^\x22\\\r\n])*(?:\x22|\\?(?=[\r\n]|$))|\x27(?:\\[^\r\n]|[^\x27\\\r\n])*(?:\x27|\\?(?=[\r\n]|$))'
                   r'|[^\s\x22\x27,;][^\s,;]*)')

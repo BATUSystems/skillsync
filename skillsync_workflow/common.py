@@ -587,8 +587,8 @@ _URL_CREDENTIALS = re.compile(r'(?i)(https?://)[^/@\s][^/@\s:]*:[^/@\s]+@')
 # the value may stand in quotes (`Authorization: "v"`, `{"Authorization": "Basic v"}`, the same with `\"` in serialized JSON): the key and the value take an
 # optional quote each, the value stops at a quote, a space or a separator
 _AUTHORIZATION = re.compile(r'(?i)(authorization(?:\\*[\x22\x27])?\s*[:=]\s*(?:\\*[\x22\x27])?(?:(?:bearer|basic|digest)\s+)?)[^\s\x22\x27,;]+')
-# `Digest` has a list of parameters (`username="x", response="v"`): all of them are masked, the response and the nonce are the secret part
-_AUTHORIZATION_DIGEST = re.compile(r'(?i)(authorization(?:\\*[\x22\x27])?\s*[:=]\s*(?:\\*[\x22\x27])?digest\s+)(?:[\w-]+\s*=\s*(?:\\*\x22[^\x22\r\n]*\x22|[^\s,;\x22\x27]*)(?:\s*,\s*)?)+')
+# `Digest` has a list of parameters (`username="x", response="v"`, also in single quotes or with `\"`): all of them are masked, the response and the nonce are the secret part
+_AUTHORIZATION_DIGEST = re.compile(r'(?i)(authorization(?:\\*[\x22\x27])?\s*[:=]\s*(?:\\*[\x22\x27])?digest\s+)(?:[\w-]+\s*=\s*(?:\\*\x22[^\x22\r\n]*\x22|\\*\x27[^\x27\r\n]*\x27|[^\s,;\x22\x27]*)(?:\s*,\s*)?)+')
 _BEARER = re.compile(r'(?i)(\bbearer\s+)[^\s\x22\x27,;]+')
 
 
@@ -700,7 +700,8 @@ _SECRETS_MEMO = []   # `[(key, secrets)]`, Windows only: the last result with th
 
 
 def _environment_secrets():
-    """The secrets of the environment (8+ characters, a name that says so or a name of `redact.env` of the machine config), with the variants for Windows line ends.
+    """The secrets of the environment (8+ characters, a name that says so or a name of `redact.env` of the machine config), with the variants for Windows line ends
+    and, for a value that holds a hidden character, its form without the hidden characters (when that is 8+ characters too).
     `os.environ` is read at every call; on Windows the result is remembered for the state of `os.environ` and `redact.env` it was computed in (any change of either
     computes it again), and only when the block of the process was read for that very state."""
     found = []
@@ -719,6 +720,10 @@ def _environment_secrets():
             found.append(secret)
             if '\n' in secret:   # a multi-line secret (a PEM key) in a file with Windows line ends
                 found.append(secret.replace('\n', '\r\n'))
+            if not secret.isascii():   # a secret pasted with a hidden character in it (U+200B): its plain form is a secret too, when it is still 8+ characters
+                plain = _without_format_characters(secret)
+                if plain != secret and len(plain) >= SECRET_MIN_LENGTH:
+                    found.append(plain)
     block = _ENVIRONMENT_BLOCK[0] if _ENVIRONMENT_BLOCK else None
     if key is not None and block is not None and block[0] is key[0] and block[1] == key[2]:   # the block was read for this very state
         _SECRETS_MEMO[:] = [(key, tuple(found))]

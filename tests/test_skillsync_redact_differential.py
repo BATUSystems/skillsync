@@ -52,7 +52,8 @@ def url(scheme='https', user='bob', value=VALUE):
 
 def basic_cases():
     cases = [f'Authorization: "{VALUE}"', f'{{"Authorization": "Basic {VALUE}"}}', f"authorization='{VALUE}'", f'{{\\"Authorization\\": \\"Basic {VALUE}\\"}}',
-             f'Authorization: Digest username="x", realm="r", response="{VALUE}", opaque={OTHER}', f'Authorization: Digest {VALUE}', 'Authorization: ""']
+             f'Authorization: Digest username="x", realm="r", response="{VALUE}", opaque={OTHER}', f'Authorization: Digest {VALUE}', 'Authorization: ""',
+             f"Authorization: Digest username='x', response='{VALUE}', nonce='{OTHER}'"]
     for key in KEYS + SPECIAL_KEYS:
         for text in (key, key.upper(), key.title()):
             cases += [f'{text}={VALUE}', f'{text}: {VALUE}', f'"{text}": "{VALUE}"', f"'{text}' = '{VALUE} {OTHER}' tail"]
