@@ -31,11 +31,11 @@ entries:
   - path: skill-expansion.md
     title: Rozwijanie listy skilli (alias, towarzysze, tagi, profile)
     tags: [skillsync, skills, feature, expansion]
-    paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/common.py', 'skillsync_workflow/maintenance.py']
+    paths: ['skillsync_workflow/projectcfg.py', 'skillsync_workflow/common.py', 'skillsync_workflow/maintenance.py', 'skillsync_workflow/catalog.py']
   - path: config-resolution.md
     title: "Rozwiązywanie configu maszyny, warstw, katalogów danych i listy projektów"
     tags: [skillsync, configuration, layers, library]
-    paths: ['skillsync_workflow/common.py', 'skillsync_workflow/machine_config.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/prototype.py', 'skillsync-windows.ps1']
+    paths: ['skillsync_workflow/projectcfg.py', 'skillsync_workflow/common.py', 'skillsync_workflow/machine_config.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/prototype.py', 'skillsync-windows.ps1']
   - path: layers.md
     title: "Warstwy generatora: core, org, personal, layer.yaml, layer_rules, LayerSet, kompozyty, _base.d, kody layers check"
     tags: [skillsync, layers, configuration, composition, isolation, push, versioning]

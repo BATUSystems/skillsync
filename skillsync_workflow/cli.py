@@ -19,7 +19,7 @@ from .fsutil import ensure_utf8_streams, isabs, rmtree_force
 from .common import (checked_out_link, detect_eol, discover_excludes,
                      file_lines, is_excluded, redact_env_names)
 from .common import load_yaml as parse_yaml
-# Moved to `projectcfg` and `hooksync` in 2.12.0 (CORE-2120-M4): the same objects, so `cli.<name>` keeps working. Deprecated here, until 2.14.0.
+# Defined in `projectcfg` and `hooksync`; the same objects, so `cli.<name>` keeps working. Deprecated: kept in 2.12.x and 2.13.x, removed in 2.14.0 at the earliest.
 from .projectcfg import (LAYERSET_KEY, LEGACY_WORKFLOW_SKILL, REMOVED_SKILL_ALIASES, SAFE_SKILL_NAME, WORKFLOW_COMPANIONS,  # noqa: F401
                          WORKFLOW_SKILL, _layers_module, available_skills, claude_enabled, config_layers, config_path, expand_skills,
                          has_feature, load_config, load_yaml, machine_config, project_skills, resolve_project_layers, safe_skill_name)

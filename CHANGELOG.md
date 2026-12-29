@@ -45,11 +45,16 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **Module layout of the generator (CORE-2120-M4).** The project configuration and the skill expansion are in `skillsync_workflow/projectcfg.py`, the Claude Code hooks in `skillsync_workflow/hooksync.py`; `hooksync` does not import `cli`. The largest import cycle fell from 41 to 24 modules. Code that imports these names from `cli` keeps working through the aliases listed under Deprecated.
 - **Core project settings:** the selector is configured, and the timeout of the `skillsync-unit` check is 19500 s (was 180 s). A full fallback of the `[T]` step needs `test-run --timeout 19500`.
 - **Local manifests:** `workflow.testing` and `workflow.validation` in a local manifest replace the core lists (`workflow.testing`: `rules`, `wide_paths`; `workflow.validation`: `checks`); the `selector` map stays. Remove both keys after the upgrade (see `docs/development.md`).
 - **Test map and CI runner (CORE-2120-TESTSCOPE):** `tests/runtime-map.json` is recorded again on Linux, macOS and Windows (`record_loads.py run` at `1b24b2d8`, merged to 509 entries), so the map narrows the merge selection again. `scripts/ci_run_modules.py` puts the repository root on `sys.path` right after `tests/` (as `unittest discover -s tests` run from the root does), so a test module without its own entry imports without `PYTHONPATH`.
 - A server 2.11.x does not know the key `plans` of the `dashboard` section: with it in the manifest `dashboard serve` there is BLOCKED (like any unknown key). Add `dashboard.plans` only when every machine has 2.12.0
   ([docs/upgrading.md](docs/upgrading.md)). Without the key nothing changes.
+
+### Deprecated
+
+- **Names re-exported by `cli` (CORE-2120-M4).** The 33 names that `cli` takes from `projectcfg` and `hooksync` (for example `expand_skills`, `claude_enabled`, `build_closure_hook_entry`) are aliases of the same objects. They work in 2.12.x and 2.13.x and are removed in 2.14.0 at the earliest. Import them from `skillsync_workflow.projectcfg` or `skillsync_workflow.hooksync`.
 
 ### Fixed
 

@@ -143,7 +143,7 @@ lessons:
   - path: duplicated-skill-expansion.md
     title: Rozwijanie skilli ma dwie implementacje
     tags: [skillsync, skills, expansion, tests]
-    paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/common.py', 'tests/test_skillsync_dispatch.py']
+    paths: ['skillsync_workflow/projectcfg.py', 'skillsync_workflow/common.py', 'tests/test_skillsync_dispatch.py']
   - path: folder-open-task-absolute-path.md
     title: Task folder-open miał twardą rozwiązaną ścieżkę skryptu i nie był odświeżany
     tags: [skillsync, vscode, tasks, relocation]
