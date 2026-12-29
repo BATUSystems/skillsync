@@ -3,7 +3,7 @@ lessons:
   - path: porazka-asercji-drukuje-sekrety-srodowiska.md
     title: "Porażka asercji na liście sekretów drukuje sekrety maszyny: testy maski w czystym środowisku, asercje bez wartości i strażnik AST"
     tags: [skillsync, redact, secrets, tests, environment, guard, mutation, transcript]
-    paths: ['tests/secret_env.py', 'tests/test_skillsync_secret_test_hygiene.py', 'tests/test_skillsync_redact_envcache.py', 'tests/test_skillsync_redact_differential.py', 'tests/test_skillsync_redact_secret_order.py', 'docs/development.md']
+    paths: ['tests/secret_env.py', 'tests/test_skillsync_secret_test_hygiene.py', 'tests/test_skillsync_redact_envcache.py', 'tests/test_skillsync_redact_differential.py', 'tests/test_skillsync_redact_secret_order.py', 'tests/test_skillsync_dashboard_request_scope.py', 'tests/test_skillsync_dashboard_request_scope_diff.py', 'docs/development.md']
   - path: maska-zrodla-forma-bez-skladni-renderera.md
     title: "Maska źródła przed rendererem: szukaj sekretu w formie bez wszystkiego, co renderer może zdjąć, zamiast odtwarzać jego składnię; każdy odtworzony wyjątek zostawia następny wariant"
     tags: [skillsync, redact, secrets, markdown, dashboard, renderer, review]
@@ -580,7 +580,3 @@ lessons:
     title: "Zmiana renderera chipów, pakietu dashboard albo okna zgody: selekcja kroku musi zawierać strażników hover, aliasów i okna zgody"
     tags: [skillsync, dashboard, testy, selekcja, renderer, strażniki]
     paths: ['library/skills/dashboard/assets/dashboard-render.js', 'skillsync_workflow/dashboard/*', 'tests/test_skillsync_dashboard_hover.py', 'tests/test_skillsync_testing_aliases.py', 'tests/test_skillsync_unified_consent_window.py']
-  - path: asercje-na-obiektach-zakresu-wypisuja-sekrety.md
-    title: "Asercje na obiektach zakresu sekretów wypisują sekrety: unittest drukuje repr listy przy porażce, a testy maskowania muszą czyścić środowisko"
-    tags: [testing, unittest, secrets, redaction, dashboard, mutation, agents]
-    paths: ['tests/test_skillsync_dashboard_request_scope.py', 'tests/test_skillsync_dashboard_request_scope_diff.py', 'skillsync_workflow/common.py', 'skillsync_workflow/dashboard/http.py']
