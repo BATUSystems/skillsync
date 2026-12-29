@@ -3,12 +3,16 @@ patterns they replace.
 
 Two parts: a time limit on hostile inputs of 100 000 characters, and a differential check on a corpus (fixed cases plus a seeded random one) against
 the former patterns, copied here as the reference."""
+import os
 import random
 import re
+import tempfile
 import time
 import unittest
+from collections import Counter
+from unittest import mock
 
-from skillsync_workflow import common, feedback, layers, prototype, secret_words
+from skillsync_workflow import common, feedback, layers, mask_sieve, prototype, secret_words
 from skillsync_workflow.common import redact
 
 SIZE = 100_000
@@ -25,6 +29,40 @@ URL_TAIL = " @"
 HOSTILE = ("a", "a.", "a-", "a+", "_pat", "-eyJ", "a:", "x-pwd", "-sk-", " ", "bearer ", "-xoxb-", ".ghp_", "-npm_", "eyJeyJ", "ghp_ghp_", "sk-sk-", "AKIA", "github_pat_", "-----BEGIN PRIVATE KEY-----", "-----BEGIN ", "a2",
            "authorization ", "https://a:", "sig=", "token", "secret.", "_pat.", "a://", "?a", "pwd", "-token-", ".eyJabcdefghij.", "eyJ-",
            "password ", "_pat ", "x=pat_pat=", "secret_", "key-")
+
+# CORE-2120-RMASK (K6b): many lines, so that the sieve of `redact` builds and grows windows over the whole text
+MULTILINE_SIZES = (100_000, 200_000)
+MULTILINE = {
+    "key every fourth line": "key:\na:\na:\na:\n",
+    "lines ending with the word of a scheme": "x bearer\n",
+    "lines ending with a key": "x password\n",
+    "one long line with keys and no delimiter": "key token ",
+}
+# one hostile input for every windowed stage: its triggers on many lines, lines that make a window grow, nothing or little to mask
+HOSTILE_BY_STAGE = {
+    "url": "://\na:\n",
+    "shape:ghp_": "ghp_\n\n\n\n",
+    "shape:github_pat_": "github" "_pat_\n\n\n\n",
+    "shape:glpat-": "glpat-\n\n\n\n",
+    "shape:xoxa-": "xoxa-xoxb-\n\n\n\n",
+    "shape:sk-ant-": "sk-ant-sk-proj-\n\n\n\n",
+    "shape:sk-": "sk-\n\n\n\n",
+    "shape:k_live_": "k_live_k_test_\n\n\n\n",
+    "shape:AKIA": "AKIA\n\n\n\n",
+    "shape:AIza": "AIza\n\n\n\n",
+    "shape:npm_": "npm_\n\n\n\n",
+    "shape:eyJ": "eyJ.\n\n\n\n",
+    "shape:hooks.slack.com/services/": "hooks.slack.com/services/\n\n\n\n",
+    "authorization": "authorization\n",
+    "bearer": "bearer\n\n",
+    "key-value": "token\n",
+    "short-pairs": "pat=\n\n\n\n",
+}
+
+
+def repeated(unit, size):
+    return (unit * (size // len(unit) + 1))[:size]
+
 
 # the former patterns (v2.0.0 before CORE-2000-REGEX)
 OLD_USERINFO = re.compile(r'(?i)\b([a-z][a-z0-9+.-]*://)[^/\s]*@')
@@ -104,21 +142,48 @@ class SameAnswers(unittest.TestCase):
 
 
 class LinearTime(unittest.TestCase):
-    def assert_fast(self, call):
+    def assert_fast(self, call, inputs=None):
+        """`inputs`: `(labels, text)` pairs; by default the single hostile words of `HOSTILE` and `PREFIXED`."""
+        for labels, text in self.hostile_words() if inputs is None else inputs:
+            with self.subTest(**labels):
+                started = time.perf_counter()
+                call(text)
+                self.assertLess(time.perf_counter() - started, LIMIT_S)
+
+    def hostile_words(self):
         for unit in HOSTILE:
             text = (unit * (SIZE // len(unit) + 1))[:SIZE]
             for tail in ("", "=abcdefghij", "@"):
-                with self.subTest(unit=unit, tail=tail):
-                    started = time.perf_counter()
-                    call(text + tail)
-                    self.assertLess(time.perf_counter() - started, LIMIT_S)
+                yield {"unit": unit, "tail": tail}, text + tail
         for prefix, unit in PREFIXED:
             text = prefix + unit * (2 * SIZE // len(unit))
             for tail in ("", URL_TAIL) if "://" in prefix else ("",):
-                with self.subTest(prefix=prefix, unit=unit, tail=tail):
-                    started = time.perf_counter()
-                    call(text + tail)
-                    self.assertLess(time.perf_counter() - started, LIMIT_S)
+                yield {"prefix": prefix, "unit": unit, "tail": tail}, text + tail
+
+    def assert_fast_through_the_sieve(self, inputs):
+        """`redact` on each input, and the input really goes into the sieve: it finishes there, or its safety net sends it to the full pass."""
+        def call(text):
+            with mock.patch.object(mask_sieve, "COUNTS", Counter()) as counts:
+                redact(text)
+            self.assertEqual([key for key in counts if key[0] == "error"], [])
+            self.assertTrue(counts["path", "sieve"] or counts["path", "full:fuse"], f"the sieve did not run: {dict(counts)}")
+
+        # no secret of the real environment, and no machine config
+        absent = os.path.join(tempfile.gettempdir(), "skillsync-f0-absent-config", "config.yaml")
+        with mock.patch.dict(os.environ, {"SKILLSYNC_CONFIG": absent}, clear=True):
+            self.assert_fast(call, inputs)
+
+    def test_the_mask_of_reports_on_many_lines(self):
+        self.assert_fast_through_the_sieve(({"shape": name, "size": size}, repeated(unit, size))
+                                           for name, unit in MULTILINE.items() for size in MULTILINE_SIZES)
+
+    def test_the_mask_of_reports_on_a_hostile_input_of_every_stage(self):
+        stages = {name for name, _runs, _mask in common._STAGES_BEFORE_SHAPES + common._STAGES_AFTER_SHAPES}
+        stages.discard("authorization-digest")   # its parameters turn the sieve off (no window)
+        stages.update("shape:" + literals[0] for literals, _pattern in secret_words.TOKEN_SHAPES)
+        self.assertEqual(set(HOSTILE_BY_STAGE), stages, "every windowed stage needs a hostile input")
+        self.assert_fast_through_the_sieve(({"stage": stage, "size": size}, repeated(unit, size))
+                                           for stage, unit in HOSTILE_BY_STAGE.items() for size in MULTILINE_SIZES)
 
     def test_the_prototype_scan(self):
         self.assert_fast(prototype._has_secret)

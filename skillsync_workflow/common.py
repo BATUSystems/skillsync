@@ -23,7 +23,7 @@ import time
 import unicodedata
 import yaml
 
-from . import machine_config, oserrors
+from . import machine_config, mask_sieve, oserrors, secret_words
 from .machine_config import LayerError, add_layer_argument
 from .secret_words import FLAG_WORD as SECRET_FLAG_WORD, VALUE_PATTERN, WORKDIR_NAMES, environment_name, is_path, mask_token_shapes, secret_key_name, short_pairs  # noqa: F401 (re-exported)
 from .secret_words import substituted, traced
@@ -1097,14 +1097,23 @@ def _mask_stages(text, secrets):
 
 def _run_stages(text, secrets, trace):
     """The one pipeline of the masking: `secrets`, `_STAGES_BEFORE_SHAPES`, the token shapes and private key blocks (`mask_token_shapes`),
-    `_STAGES_AFTER_SHAPES`.
+    `_STAGES_AFTER_SHAPES`. A long text goes through the same stages on windows of lines (`mask_sieve`, the same result), unless a `trace` is
+    recorded or the sieve gives up; then everything behind the secrets runs over the whole text.
 
     Each pattern runs only when the text holds what every match of it must hold (a sieve, much cheaper than the search).
-    The words of the sieves are looked for in `text.casefold()`, never `lower()`: with `(?i)` the long s matches `s` and the Kelvin sign `k`.
+    The words of the sieves here are looked for in `text.casefold()`, never `lower()`: with `(?i)` the long s matches `s` and the Kelvin sign `k`
+    (`mask_sieve` needs `lower()`, which keeps the length, and gives up on a text with such a letter).
     No word may hold the letter `i`: the dotless and the dotted I match it, and `casefold` keeps the first and adds a combining dot to the second. The sieves read the
     text that the patterns read (after the secrets and the format characters are gone), whole, never line by line (a match may span lines).
     The folded text is taken once: a replacement only puts `[REDACTED]` in place of a part, which makes no new word of a sieve."""
+    long_text = trace is None and len(text) > mask_sieve.THRESHOLD
     text = _mask_secrets(text, secrets, None if trace is None else traced(trace, 'secrets', text))
+    if long_text:
+        masked = mask_sieve.sieved(text, _sieve_stages)
+        if masked is not None:
+            return masked
+    elif trace is None:
+        mask_sieve.count(('path', 'short'))
     for name, runs, mask in _STAGES_BEFORE_SHAPES:
         spans = None if trace is None else traced(trace, name, text)
         if runs(text, None, None):
@@ -1138,6 +1147,26 @@ _STAGES_AFTER_SHAPES = (
      lambda text, spans: substituted(_SECRET_KEY_VALUE, _mask_value, text, spans)),
     ('short-pairs', lambda text, folded, delimited: True, lambda text, spans: _mask_short_pairs(text, spans)),
 )
+
+
+# The patterns each stage of the catalogue reads, for the pins of `mask_sieve.RULES`: a stage that is not listed here, or whose patterns are not the
+# ones its rule was written for, switches the sieve off.
+_STAGE_PATTERNS = {
+    'url': lambda: (_URL_CREDENTIALS,),
+    'authorization-digest': lambda: (_AUTHORIZATION_DIGEST,),
+    'authorization': lambda: (_AUTHORIZATION,),
+    'bearer': lambda: (_BEARER,),
+    'key-value': lambda: (_SECRET_KEY_VALUE,),
+    'short-pairs': lambda: secret_words.short_pair_patterns(),
+}
+
+
+def _sieve_stages():
+    """The stages of `_run_stages` behind the secrets (the first round of the token shapes: a text with a CSI sequence never gets here) as
+    `mask_sieve` takes them: `(name, run, patterns)`."""
+    def listed(catalogue):
+        return [(name, mask, _STAGE_PATTERNS[name]() if name in _STAGE_PATTERNS else None) for name, _runs, mask in catalogue]
+    return [*listed(_STAGES_BEFORE_SHAPES), *secret_words.shape_stages(), *listed(_STAGES_AFTER_SHAPES)]
 
 
 def _secret_spans(text, secrets):

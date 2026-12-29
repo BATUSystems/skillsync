@@ -123,6 +123,11 @@ def short_pairs(text):
         yield found.start(), begin, value.end()
 
 
+def short_pair_patterns():
+    """Every pattern `short_pairs` reads, also through its helpers, for the pin of its rule in `mask_sieve` (a test derives the same set)."""
+    return (_SHORT_KEY, _VALUE, _NEXT_KEY, _PATH_VALUE, _SPACED_EQUALS, _CODE_START, _WORD, _REPORT_NAME, _CAMEL_PART)
+
+
 def has_short_pair(text, minimum):
     """True when `text` holds a `pat` / `pwd` pair whose value (without its quotes) has at least `minimum` characters."""
     return any(len(text[begin:end].strip('\x22\x27')) >= minimum for _start, begin, end in short_pairs(text))
@@ -292,6 +297,14 @@ def _mask_shapes(text, mask, trace=None, round_name=''):
         if any(literal in text for literal in literals):
             text = substituted(pattern, mask, text, spans)
     return mask_private_key_blocks(text, mask, None if trace is None else traced(trace, round_name + 'pem', text))
+
+
+def shape_stages(mask='[REDACTED]'):
+    """The stages of one round of `_mask_shapes` as `(name, run, sources)` for the window sieve (`mask_sieve`): `run(text, spans)` masks `text`;
+    `sources` are what the stage reads. The last one, `pem`, is for the whole text only."""
+    shapes = [('shape:' + literals[0], lambda text, spans, pattern=pattern: substituted(pattern, mask, text, spans), (literals, pattern))
+              for literals, pattern in TOKEN_SHAPES]
+    return [*shapes, ('pem', lambda text, spans: mask_private_key_blocks(text, mask, spans), (_PRIVATE_KEY,))]
 
 
 def _skipped_round(text, trace):
