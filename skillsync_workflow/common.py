@@ -588,7 +588,7 @@ _URL_CREDENTIALS = re.compile(r'(?i)(https?://)[^/@\s][^/@\s:]*:[^/@\s]+@')
 # optional quote each, the value stops at a quote, a space or a separator
 _AUTHORIZATION = re.compile(r'(?i)(authorization(?:\\*[\x22\x27])?\s*[:=]\s*(?:\\*[\x22\x27])?(?:(?:bearer|basic|digest)\s+)?)[^\s\x22\x27,;]+')
 # `Digest` has a list of parameters (`username="x", response="v"`, also in single quotes or with `\"`): all of them are masked, the response and the nonce are the secret part
-_AUTHORIZATION_DIGEST = re.compile(r'(?i)(authorization(?:\\*[\x22\x27])?\s*[:=]\s*(?:\\*[\x22\x27])?digest\s+)(?:[\w-]+\s*=\s*(?:\\*\x22[^\x22\r\n]*\x22|\\*\x27[^\x27\r\n]*\x27|[^\s,;\x22\x27]*)(?:\s*,\s*)?)+')
+_AUTHORIZATION_DIGEST = re.compile(r'(?i)(authorization(?:\\*[\x22\x27])?\s*[:=]\s*(?:\\*[\x22\x27])?digest\s+)(?:[\w-]+\s*=\s*(?:\\*\x22[^\x22\r\n]*\x22|\\*\x27[^\x27\r\n]*\x27|\\*[\x22\x27][^\s,;\x22\x27]*|[^\s,;\x22\x27]*)(?:\s*,\s*)?)+')
 _BEARER = re.compile(r'(?i)(\bbearer\s+)[^\s\x22\x27,;]+')
 
 
@@ -724,6 +724,8 @@ def _environment_secrets():
                 plain = _without_format_characters(secret)
                 if plain != secret and len(plain) >= SECRET_MIN_LENGTH:
                     found.append(plain)
+                    if '\n' in plain:   # and its form with Windows line ends
+                        found.append(plain.replace('\n', '\r\n'))
     block = _ENVIRONMENT_BLOCK[0] if _ENVIRONMENT_BLOCK else None
     if key is not None and block is not None and block[0] is key[0] and block[1] == key[2]:   # the block was read for this very state
         _SECRETS_MEMO[:] = [(key, tuple(found))]

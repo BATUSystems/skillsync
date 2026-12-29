@@ -59,6 +59,14 @@ class QuotedAuthorization(unittest.TestCase):
                 self.assertNotIn(VALUE, masked)
                 self.assertNotIn(VALUE[::-1], masked)
 
+    def test_a_digest_value_with_an_escaped_or_unclosed_quote_is_masked(self):
+        for text in ('{"Authorization": "Digest username=\\\'x\\\', response=\\\'%s\\\', nonce=\\\'n\\\'"}',
+                     "Authorization: Digest username='x', response='%s",
+                     'Authorization: Digest response="%s',
+                     "Authorization: Digest response='%s end"):
+            with self.subTest(text=text[:40]):
+                self.assertNotIn(VALUE, redact(text % VALUE))
+
     def test_the_old_forms_are_masked_as_before(self):
         for text in ('Authorization: Bearer %s', 'Authorization: %s', '{"Authorization": "Bearer %s"}', 'authorization=basic %s'):
             with self.subTest(text=text):
@@ -87,6 +95,12 @@ class ASecretOfTheEnvironmentWithAHiddenCharacter(unittest.TestCase):
     def test_the_feedback_scan_finds_it(self):
         with mock.patch.dict(os.environ, {'GITHUB_TOKEN': self.SECRET}):
             self.assertEqual(len(feedback.secret_findings([('body', f'see {self.PLAIN} here')])), 1)
+
+    def test_a_multi_line_secret_is_masked_also_with_windows_line_ends(self):
+        secret = 'line-one-Ab1' + '\u200b' + 'Cd2\nline-two-Ef3Gh4'
+        plain = 'line-one-Ab1Cd2\r\nline-two-Ef3Gh4'
+        with mock.patch.dict(os.environ, {'GITHUB_TOKEN': secret}):
+            self.assertEqual(redact(f'a {plain} b'), 'a [REDACTED] b')
 
     def test_a_plain_form_shorter_than_the_minimum_is_not_looked_for(self):
         short = 'Ab1' + '\u200b' * 6 + 'Cd'   # 11 characters with the hidden ones, 5 without
