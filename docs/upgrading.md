@@ -32,7 +32,7 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
-## Przejście 2.11.0 → 2.12.0
+## Przejście 2.11.1 → 2.12.0
 
 Wydanie MINOR (sekcja **Breaking** to „None.”). Kokpit dostaje listę planów zamiast paska zakładek worktree (KOKPIT-PLANY). Formaty danych, pliki zgód, kody wyjścia
 i `skillsync status --json` bez zmian; dashboardowy `plans[]` (schema 1) ma pola dodatkowe emitowane tylko przy wartości (`worktree`, `card`, `release`, `steps`).
@@ -50,7 +50,18 @@ i `skillsync status --json` bez zmian; dashboardowy `plans[]` (schema 1) ma pola
 3. `skillsync link` w projektach (skill `dashboard` ma nowe zasoby strony) i `skillsync doctor`.
 4. Uruchom ponownie zatrzymane procesy; Kokpit ładuje stronę po restarcie serwera.
 
-Cofnięcie: tag `v2.11.0`. Dane się nie zmieniają. Jedyny klucz nowy w 2.12.0 to `dashboard.plans`; przed cofnięciem usuń go z manifestu (starszy rdzeń blokuje przez niego `serve`) i z configu maszyny.
+Cofnięcie: tag `v2.11.1`. Dane się nie zmieniają. Jedyny klucz nowy w 2.12.0 to `dashboard.plans`; przed cofnięciem usuń go z manifestu (starszy rdzeń blokuje przez niego `serve`) i z configu maszyny.
+
+## Przejście 2.11.0 → 2.11.1
+
+Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawki generatora: plik `.p12` z `identity export` ma format przyjmowany przez Keychain
+macOS (algorytmy starszego typu, więc ochrona pliku opiera się na haśle) oraz maska sekretów (`common.redact`, Kokpit, `milestone_tracker`)
+nie odsłania już reszty dłuższego sekretu ani klucza za uciętym blokiem PEM; szczegóły i znane ograniczenia w `CHANGELOG.md`. Warstwy `core`
+i `core-en` nie zmieniają treści, tylko numer wersji; mają nadal `core_min: 2.10.0`.
+
+1. **Krok (tylko gdy używasz `.p12` z 2.11.0):** wyeksportuj plik ponownie (`skillsync identity export`); obejście z przepakowaniem nie jest już potrzebne.
+2. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.11.1` (na Windows najpierw zatrzymaj działające procesy skillsync, także serwery: `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.11.1`.
+3. Uruchom ponownie procesy działające na starym kodzie: serwery `skillsync dashboard serve` i `skillsync prototype serve` oraz usługę watch (`skillsync-ctl restart`, Linux).
 
 ## Przejście 2.10.0 → 2.11.0
 

@@ -40,7 +40,7 @@ Polecenia zespołu wymagają `openssl` w PATH (na Windows dostarcza go Git for W
    certyfikatu (CSR). CSR idzie do właściciela CA razem z 16 znakami odcisku klucza publicznego, żeby mógł sprawdzić, że to to żądanie.
 4. Właściciel CA: `skillsync identity sign ala.csr [--days 365]` podpisuje żądanie (tylko `clientAuth`, `CA:FALSE`; rozszerzenia z żądania są
    ignorowane) i wypisuje pełny SHA-256 certyfikatu: to wpis rejestru. Członkowi wraca certyfikat i `ca.pem`.
-5. Członek: `skillsync identity export` robi `.p12` (klucz, certyfikat, certyfikat CA; hasło wpisane dwa razy, plik 0600). Bez opcji szuka w katalogu
+5. Członek: `skillsync identity export` robi `.p12` (klucz, certyfikat, certyfikat CA; 3DES i MAC SHA-1; hasło wpisane dwa razy, plik 0600). Bez opcji szuka w katalogu
    tożsamości (`identity` obok configu maszyny; `--dir` wskazuje inny) klucza `member.key`, **dokładnie jednego** pliku `*.pem` z certyfikatem członka
    i `ca.pem`: skopiuj tam otrzymane pliki albo wskaż je opcjami `--cert <plik.pem>` i `--ca-cert <ca.pem>`.
 6. Członek importuje `.p12` do przeglądarki albo systemu (Chrome i Edge: magazyn systemu; Firefox: własny magazyn; Safari: Keychain). CA
@@ -118,19 +118,11 @@ gniazda TLS „bez certyfikatu” nie ma: jeden port, jeden tryb.
 - **CA bez listy e-mail nie ogranicza adresów.** Tożsamość i tak wynika z odcisku w rejestrze, nie z adresu w certyfikacie.
 - **Limit handshake'ów: 32 równoległe, bez limitu na adres.** Klient w LAN może zająć sloty na 3 s (limit czasu handshake'u) i opóźniać innych;
   to przyjęte ryzyko rezydualne (DoS w sieci lokalnej). Limit nieudanych prób sesji jest osobny (na odcisk i na adres).
-- **Keychain macOS odrzuca `.p12` z `identity export`** (sprawdzone na macOS 15.8.5). Plik ma format OpenSSL 3 (PBES2, PBKDF2, AES-256-CBC, MAC SHA-256),
-  a `security import` i podwójne kliknięcie kończą się błędem „MAC verification failed during PKCS12 import” bez zaimportowanej tożsamości. Serwer
-  przyjmuje ten certyfikat poprawnie; problem dotyczy tylko importu na macOS. Obejście: przepakuj plik do starszego formatu poleceniem
-  `openssl pkcs12 -legacy` (OpenSSL 3). Hasło podaj przez zmienną środowiskową, nigdy w argumentach:
-
-  ```bash
-  read -rs P12_PASS && export P12_PASS
-  openssl pkcs12 -in member.p12 -nodes -passin env:P12_PASS \
-    | openssl pkcs12 -export -legacy -out member-legacy.p12 -passout env:P12_PASS
-  unset P12_PASS
-  ```
-
-  Klucz przechodzi tylko przez potok, bez zapisu na dysk. Zaimportuj `member-legacy.p12`, potem przenieś oba pliki do kosza. Poprawka eksportu: 2.11.1.
+- **`.p12` w 3DES i z MAC SHA-1.** `identity export` szyfruje klucz i certyfikaty algorytmem `pbeWithSHA1And3-KeyTripleDES-CBC` i chroni plik
+  kodem MAC SHA-1: format dobrany pod Keychain macOS, który odrzuca domyślny format OpenSSL 3+ (PBES2, AES-256, MAC SHA-256). Opcja `-legacy`
+  nie pasuje: daje RC2-40, którego OpenSSL 3+ nie czyta bez dostawcy legacy, a LibreSSL jej nie zna. Plik czyta OpenSSL 3+ bez dostawcy legacy
+  i LibreSSL; import w Keychain macOS, magazynie Windows, Chrome, Edge i Firefox jest niesprawdzony. Algorytmy są słabsze od domyślnych, a plik służy tylko do przeniesienia
+  tożsamości do magazynu, więc jego ochrona zależy od hasła: wybierz długie hasło i przenieś plik do kosza po imporcie.
 - **Brak HSTS.** Odpowiedzi nie niosą `Strict-Transport-Security`: przeglądarka nie zapamiętuje, że ta nazwa ma być otwierana tylko przez https.
 - **`/events` jest wyłączony**: strona odpytuje co 5 s, bo strumień trzymałby sesję otwartą po usunięciu członka.
 - **Git przy każdym żądaniu.** Rejestr jest czytany z zatwierdzonej rewizji przy każdym żądaniu (limit 5 s wywołań gita); na wolnym dysku albo
@@ -143,7 +135,7 @@ gniazda TLS „bez certyfikatu” nie ma: jeden port, jeden tryb.
 
 1. Okno wyboru certyfikatu w Chrome, Edge, Firefox i Safari: czy się pojawia, czy lista zawiera wszystkie certyfikaty użytkownika, czy po wyborze
    Kokpit pokazuje członka z rejestru.
-2. Import `.p12` w Keychain (macOS) i w magazynie Windows, także z `.p12` z OpenSSL 3.
+2. Import `.p12` z `identity export` w Keychain (macOS) i w magazynie Windows: jedna tożsamość (klucz i certyfikat).
 3. Odcisk widoczny w przeglądarce (szczegóły certyfikatu) zgadza się z wynikiem `skillsync identity team check <plik.pem>`.
 4. Odwołanie: po commicie usuwającym członka jego otwarta karta traci dostęp przy następnym żądaniu (do 5 s).
 5. `skillsync doctor` w projekcie z włączonym zespołem: ostrzeżenia znikają po naprawie opisanej w komunikacie.
