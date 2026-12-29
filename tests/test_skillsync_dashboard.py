@@ -274,6 +274,55 @@ class NewFields(unittest.TestCase):
             self.assertEqual([row['word'] for row in status.read_approvals(root)], ['GO plan'])
 
 
+class AwaitsField(DashboardFixture):
+    """CORE-2130 KOKPIT-ETYKIETA K2: `awaits` in `plans[]` and in the object `plan` of the status; a plan without the condition has no key."""
+
+    PLAN = 'docs/plans/2026-01-11-demo-export.md'
+    SPEC = 'docs/specs/2026-01-11-demo-export.md'
+
+    def show(self, root, plan):
+        report = self.cli('dashboard', 'show', root, '--json', '--plan', plan)
+        self.assertEqual(report['plan']['path'], plan, 'control: the object `plan` is the plan asked for')
+        return report, next(row for row in report['plans'] if row['path'] == plan)
+
+    def test_a_draft_plan_with_an_approved_spec_awaits_go_implement(self):
+        report, row = self.show(self.project('readiness-blocked'), self.PLAN)
+        self.assertEqual((row.get('awaits'), report['plan'].get('awaits'), row['status'], report['plan']['status']),
+                         ('goImplement', 'goImplement', 'draft', 'draft'))
+
+    def test_a_draft_plan_without_a_spec_and_without_the_signal_has_no_key(self):
+        report, row = self.show(self.project('milestones'), 'docs/plans/2026-01-11-raport.md')
+        self.assertEqual(row['status'], 'draft', 'control')
+        self.assertNotIn('awaits', row)
+        self.assertNotIn('awaits', report['plan'])
+        for other in report['plans']:
+            self.assertNotIn('awaits', other)
+
+    def test_the_object_plan_follows_the_same_two_conditions(self):
+        root = self.project('readiness-blocked')
+        plan, spec = root / self.PLAN, root / self.SPEC
+        signal = plan.read_text(encoding='utf-8')
+        bare = signal.replace('Status: draft (czeka na GO implement)', 'Status: draft')
+        no_spec = signal.replace(f'Spec: {self.SPEC}\n', '')
+        self.assertNotEqual(signal, bare, 'control')
+        self.assertNotEqual(signal, no_spec, 'control')
+        approved = spec.read_text(encoding='utf-8')
+        cases = (('spec approved, no signal', bare, approved, 'goImplement'),
+                 ('no spec line, the signal', no_spec, approved, 'goImplement'),
+                 ('spec draft, the signal', signal, approved.replace('Status: approved', 'Status: draft'), None),
+                 ('a sketch, spec approved', bare.replace('Status: draft', 'Status: draft (szkic)'), approved, None))
+        for name, plan_text, spec_text, expected in cases:
+            with self.subTest(case=name):
+                plan.write_text(plan_text, encoding='utf-8')
+                spec.write_text(spec_text, encoding='utf-8')
+                report, row = self.show(root, self.PLAN)
+                for found in (row, report['plan']):
+                    if expected is None:
+                        self.assertNotIn('awaits', found)
+                    else:
+                        self.assertEqual(found.get('awaits'), expected)
+
+
 class CheckpointEdges(DashboardFixture):
     """D32: a one-digit clock and a missing `RUN=` line (contract: `time` is `HH:MM`, `startIso` may be null)."""
 

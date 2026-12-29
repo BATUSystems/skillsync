@@ -43,6 +43,7 @@ MUSTCHANGE = "must@example.com"
 MUSTCHANGE_PASSWORD = "Domyslne-" + "Haslo-" + "12345"
 OPAQUE = ("texts",)   # the catalogue of the interface texts of another language: its keys are the catalogue, not data of the project
 ROUTES = ("/api/status", "/api/tabs", "/api/history", "/api/plans")
+AWAITS_PLAN = "docs/plans/2025-09-01-czeka.md"   # CORE-2130: a plan with `awaits`
 
 HOW = ("\nA key of an answer for a reader WITHOUT a session changed. Decide whether it may be read by anybody in the network:\n"
        "- yes: add the path to tests/fixtures/unified-anonymous-keys.json (a new MAIN key of an answer or of a row also to the PUBLIC_*_KEYS of\n"
@@ -177,6 +178,7 @@ class KeysCase(Tabs, unittest.TestCase):
         writer.end("FAIL", 1, source="command", reason="porażka", ms=5)
         write(descend(root, ".skillsync/runs") / RUN_ID / "tests" / "zly krok" / "1.jsonl", "x\n")   # `tests.skipped[]`
         write(descend(root, "docs/plans/2025-10-01-porzucony.md"), "# Plan: porzucony\n\nStatus: archived (porzucony, wcześniej: approved)\n")
+        write(descend(root, AWAITS_PLAN), "# Plan: czeka\n\nStatus: draft (czeka na GO implement)\n\n## Progress\n\n- [ ] S1 krok\n")
 
     def enrich_milestones(self, source: Path, worktree: Path) -> None:
         """The milestones of the project in the main checkout (the source), a plan of a package in the worktree (`has-plan` with `worktree`,
@@ -225,7 +227,7 @@ class KeysCase(Tabs, unittest.TestCase):
         """`{route: [answers]}`: the three socket roles, other plans, `--single-origin`, an English project; no session at all."""
         found: dict = {route: [] for route in ROUTES}
         servers = self.servers()
-        queries = ["", f"?tab={self.id_a}&plan={PLAN}", f"?tab={self.id_b}", "?plan=docs/plans/2025-12-01-starszy.md"]
+        queries = ["", f"?tab={self.id_a}&plan={PLAN}", f"?tab={self.id_b}", "?plan=docs/plans/2025-12-01-starszy.md", f"?tab={self.id_a}&plan={AWAITS_PLAN}"]
         for port in servers.values():
             for query in queries:
                 found["/api/status"].append(self.ask(port, "/api/status" + query))
