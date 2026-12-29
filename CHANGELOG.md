@@ -46,6 +46,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
+- The dashboard server process masked environment secrets in its log only partly: exception texts of routes, the embedded prototype app (including internal-error tracebacks), the tracebacks the HTTP servers of the process (page, team identity TLS and prototype origin sockets) print for an exception that left the handling of a request, and the start warning of `dashboard serve` reached stderr unmasked; now every line is masked at the outlet.
 - A plan whose only phase is fully `[x]` is no longer folded to its header: the steps are visible instead of an apparently empty list (a plan with several phases still folds the closed ones).
 
 ## [2.11.0] - 2026-12-28
