@@ -1,8 +1,8 @@
 """Project configuration of the generator: the machine config, the layers of a project, the expanded skill list and the switches read from them,
 and the helpers for the files of a user's project (byte-preserving reads and writes, `.gitignore` entries, "is it tracked").
 
-Modules of `generator` read them here without importing `cli`; `cli` exposes the same objects under the same names (deprecated, until
-2.14.0). `layers` and `project_context` are imported on use only."""
+Modules of `generator` read them here without importing `cli`; `cli` exposes the same objects under the same names (deprecated: kept in
+2.12.x and 2.13.x, removed in 2.14.0 at the earliest). `layers` and `project_context` are imported on use only."""
 import fnmatch
 import json
 import re

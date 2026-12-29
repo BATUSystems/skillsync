@@ -3,7 +3,7 @@ title: "Rozwiązywanie configu maszyny, warstw, katalogów danych i listy projek
 tags: [skillsync, configuration, layers, library]
 paths: ['skillsync_workflow/projectcfg.py', 'skillsync_workflow/common.py', 'skillsync_workflow/machine_config.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/prototype.py', 'skillsync-windows.ps1']
 source: "skillsync_workflow/machine_config.py: `config_path` (SKILLSYNC_CONFIG, strażnik SKILLSYNC_FORBID_REAL_CONFIG; `layers.config_path` deleguje tutaj); skillsync_workflow/layers.py: `parse_machine_config` (klucze leakguard, nieznany klucz); skillsync_workflow/common.py (`workflow_config`); skillsync_workflow/prototype.py (zasoby z `LayerSet.skill_files`); spec zadania (poza rdzeniem) (K3, K11, Kontrakty „Config maszyny”, „Katalogi”); fakty F-G03 (katalogi per system); plan zadania (poza rdzeniem) (Wynik 2.3, 2.4)"
-verified: 2026-12-04
+verified: 2026-12-29
 ---
 Reguła:
 - Config maszyny: `SKILLSYNC_CONFIG` (pusty = nieustawiony, jak w `config_path`; także w `prototype user`), inaczej `~/.config/skillsync/config.yaml`

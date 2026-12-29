@@ -11,7 +11,7 @@ entries:
   - path: artifact-ownership.md
     title: Własność artefaktów generowanych w projektach
     tags: [skillsync, artifacts, ownership, link, boundary, permissions]
-    paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/boundary.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync*.py']
+    paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/boundary.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/hooksync.py', 'skillsync_workflow/projectcfg.py', 'tests/test_skillsync*.py']
   - path: dispatch-pulse.md
     title: "Puls dyspozytora: żywy scenariusz 21.11 (pętla /loop, flaga na dispatch, powiadomienia), czego nie sprawdzono"
     tags: [skillsync, dispatch, pulse, loop, claude-code, disable-model-invocation]

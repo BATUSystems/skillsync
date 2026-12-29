@@ -6,7 +6,7 @@
    `clean_leftovers` removes the temporary files an interrupted run left;
  * `sync_secret_rules`: the block of `permissions.deny` rules for files with secrets (CORE-2101-A9), between its two marker rules;
  * `merge_setting`: ten sam kontrakt dla jednego klucza najwyzszego poziomu (pasek statusu `statusLine`); cudzej wartosci klucza nie nadpisuje;
- * the closure and progress hooks of `check-closure.py`: their manifest switches, the entries `link` writes (`build_closure_hook_entry`, `build_progress_hook_entries`) and their recognisers;
+ * the closure and progress hooks of `check-closure.py`: the progress switches (`progress_wanted`, `progress_strict`), the entries `link` writes (`build_closure_hook_entry`, `build_progress_hook_entries`) and their recognisers;
  * `sync_statusline`, `statusline_findings`: opcjonalny pasek statusu (`claude.statusline: true`), jego kopia skryptu, sprawdzenie cudzego paska
    i `disableAllHooks` w trzech plikach ustawien;
  * `SPECS`, `resolve`, `build_entry`, `spec_same`: nowe hooki (kontekst sesji, straznik plikow generowanych, raport podagentow) i granica
@@ -376,7 +376,7 @@ def merge_setting(settings_path, key, value, is_ours, want, dry_run, backup="ear
 
 
 # --------------------------------------------------------------------------------------------------------------------------
-# The closure and progress hooks of check-closure.py (K17): the switches of the manifest, the entries `link` writes and their recognisers.
+# The closure and progress hooks of check-closure.py (K17): the progress switches, the entries `link` writes and their recognisers.
 # --------------------------------------------------------------------------------------------------------------------------
 CLOSURE_HOOK = ".claude/hooks/check-closure.py"
 PROGRESS_FLAG = "--progress"

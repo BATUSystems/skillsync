@@ -44,6 +44,7 @@ i `skillsync status --json` bez zmian; dashboardowy `plans[]` (schema 1) ma pola
   ([manifest](manifest.md#sekcja-dashboard), [configuration](configuration.md#pozostałe-klucze)). **Rdzeń 2.11.x nie zna klucza `plans`:** `dashboard serve` w projekcie z manifestem zawierającym `dashboard.plans`
   kończy się tam BLOCKED z nazwą klucza (`doctor` ostrzega), więc dopisz go dopiero, gdy wszystkie maszyny projektu mają 2.12.0.
 - Nowe moduły płaskie w pakiecie `workflow`: `plan_worktree_link`, `dashboard_plan_sources`, `dashboard_plans_api` ([architecture](architecture.md)).
+- Nazwy, które `cli` re-eksportuje z `projectcfg` i `hooksync` (33 aliasy, np. `expand_skills`, `claude_enabled`), działają do 2.14.0 włącznie; usunięcie najwcześniej w 2.14.0. Skrypty i wtyczki importujące je z `skillsync_workflow.cli` przejdź na `skillsync_workflow.projectcfg` albo `skillsync_workflow.hooksync` ([architecture](architecture.md)).
 
 1. Zatrzymaj procesy na starym kodzie: usługę watch (`skillsync-ctl stop`, Linux) i serwery (`skillsync servers stop --all`).
 2. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.12.0`, potem warstwy (`skillsync layers update core --ref v2.12.0`).

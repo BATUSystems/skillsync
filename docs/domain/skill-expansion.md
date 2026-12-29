@@ -3,7 +3,7 @@ title: Rozwijanie listy skilli (alias, towarzysze, tagi, profile)
 tags: [skillsync, skills, feature, expansion]
 paths: ['skillsync_workflow/projectcfg.py', 'skillsync_workflow/common.py', 'skillsync_workflow/maintenance.py', 'skillsync_workflow/catalog.py']
 source: odczyt skillsync_workflow/projectcfg.py:expand_skills i skillsync_workflow/common.py:expand_project_skills (common.py:1175, conditional_skill_alias common.py:1134); tests/test_skillsync_dispatch.py, skill-profiles.yaml 2026-10-21; skillsync_workflow/common.py:1131-1150 (alias warunkowy) 2026-11-11
-verified: 2026-12-04
+verified: 2026-12-29
 ---
 Reguła: `manifest.skills` jest rozwijane do jednej listy wspólnej dla wszystkich hostów (Copilot, Claude, Codex, Cursor): nazwy, `@tag` (z `config.tags`), wildcardy `*`/`?`, skille profili,
 alias `agentflow` → `feature` (gdy `feature` istnieje w bibliotece) i — gdy lista zawiera `feature` lub `agentflow` — towarzysze `WORKFLOW_COMPANIONS`
@@ -13,8 +13,8 @@ alias `agentflow` → `feature` (gdy `feature` istnieje w bibliotece) i — gdy 
 Dlaczego: jeden skill-wejście (`feature`) ma zasilać cały pakiet workflow bez wypisywania go w każdym manifeście; alias zapewnia ciągłość po zmianie nazwy `agentflow` → `feature`.
 
 Wyjątki i przykłady:
-- **Dwie niezależne implementacje**: `skillsync_workflow/projectcfg.py:expand_skills` (dla katalogu `skills` biblioteki bierze każdy podkatalog) i `skillsync_workflow/common.py:expand_project_skills` (wymaga `SKILL.md`, czyta `tags` z configu).
-  Stałe i lista towarzyszy są zduplikowane; entry ładuje pakiet tolerancyjnie. Zmiana reguł = obie implementacje; zgodność pilnują `SharedConstantsTests` i `ExpandSkillsTests`.
+- **Dwie implementacje**: `skillsync_workflow/projectcfg.py:expand_skills` (wejście: `LayerSet` albo katalog `skills` owinięty w `LayerSet`, `projectcfg.py:124-128`; `tags` jako argument) i `skillsync_workflow/common.py:expand_project_skills` (wejście: `LayerSet`; `tags` z configu maszyny, `common.py:1180-1181`). Obie wymagają `SKILL.md` dla nazw (`projectcfg.py:124-128` przez `layers.py:1082-1087`; `common.py:1184`).
+  Stałe (`WORKFLOW_SKILL`, `LEGACY_WORKFLOW_SKILL`, `WORKFLOW_COMPANIONS`, `REMOVED_SKILL_ALIASES`) są zduplikowane w obu plikach. Zmiana reguł = obie implementacje; zgodność pilnują `SharedConstantsTests` i `ExpandSkillsTests`.
 - Tagi pochodzą z `~/.config/skillsync/config.yaml` (per maszyna), nie z biblioteki.
 - Profile (`workflow.skill_profiles.selected`, domyślnie `core`, `testing`; dawny `delivery` wchłonął `workflow-extended`) dodają skille do jawnej listy; `selected: []` to opt-out. Profil z nieistniejącym skillem → błąd.
 - Alias warunkowy `status-board` → `dashboard` (`common.py:CONDITIONAL_SKILL_ALIASES`, `conditional_skill_alias`): wpis rozwija się do `dashboard` tylko wtedy, gdy żadna warstwa nie ma skilla `status-board`, a `dashboard` jest dostępny; warstwa, która nadal dostarcza `status-board`, zachowuje go wraz z linkami. Jedna logika w `common.py`, używana przez `projectcfg.py:expand_skills` i `expand_project_skills`.
