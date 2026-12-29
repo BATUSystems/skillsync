@@ -30,6 +30,18 @@ from layers_helpers import needs_os_symlinks  # noqa: E402
 from tests.test_skillsync_dispatch import write_skill  # noqa: E402
 from tests.test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/: secret_env
+from secret_env import clean_environ  # noqa: E402
+
+
+def setUpModule():
+    """MASK-TESTENV: the module runs without the secrets of the machine (`tests/secret_env.py`); its own patches of `os.environ` add to that."""
+    patcher = clean_environ()
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 HOOK = Path(__file__).resolve().parents[1] / 'library' / 'hooks' / 'session-context.py'
 
 

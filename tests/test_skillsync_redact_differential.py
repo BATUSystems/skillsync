@@ -345,9 +345,9 @@ class SecretsScopeTest(unittest.TestCase):
 
     def test_environment_secrets_still_reads_fresh_inside(self):
         with common.secrets_scope():
-            self.assertNotIn(self.LATE, common._environment_secrets())
+            self.assertFalse(self.LATE in common._environment_secrets(), 'the late secret is not listed yet')
             self.set_late()
-            self.assertIn(self.LATE, common._environment_secrets())
+            self.assertTrue(self.LATE in common._environment_secrets(), 'the late secret is listed')
 
     def test_after_the_exit_redact_reads_fresh(self):
         self.set_early()

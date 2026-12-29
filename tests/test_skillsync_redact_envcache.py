@@ -13,6 +13,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from skillsync_workflow import common  # noqa: E402
 from skillsync_workflow.common import redact  # noqa: E402
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/: secret_env
+from secret_env import clean_environ  # noqa: E402
+
+
+def setUpModule():
+    """MASK-TESTENV: the module runs without the secrets of the machine (`tests/secret_env.py`); its own patches of `os.environ` add to that."""
+    patcher = clean_environ()
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 VALUE = 'Zk3' + 'mQp9' + 'Lw2x'
 OTHER = 'Qv8' + 'nTy4' + 'Hd7r'
 WINDOWS = types.SimpleNamespace(platform='win32')
@@ -131,37 +143,37 @@ class TheResultIsRememberedForTheSameState(unittest.TestCase):
     def test_the_items_are_walked_once_for_a_series_of_calls(self):
         with mock.patch.dict(os.environ, {'GITHUBPAT': VALUE}), self.spy() as items:
             for _ in range(5):
-                self.assertIn(VALUE, common._environment_secrets())
+                self.assertTrue(VALUE in common._environment_secrets(), 'the secret is listed')
         self.assertEqual(items.call_count, 1)
 
     def test_a_change_of_os_environ_computes_the_result_again(self):
         with mock.patch.dict(os.environ, {'GITHUBPAT': VALUE}):
-            self.assertNotIn(OTHER, common._environment_secrets())
+            self.assertFalse(OTHER in common._environment_secrets(), 'the secret is not listed')
             self.reader.items.append(('deployToken', OTHER))
             with mock.patch.dict(os.environ, {'DEPLOYTOKEN': OTHER}):
-                self.assertIn(OTHER, common._environment_secrets())
+                self.assertTrue(OTHER in common._environment_secrets(), 'the secret is listed')
             self.reader.items.pop()
-            self.assertNotIn(OTHER, common._environment_secrets())
+            self.assertFalse(OTHER in common._environment_secrets(), 'the secret is not listed')
 
     def test_a_change_of_the_configured_names_computes_the_result_again(self):
         with mock.patch.dict(os.environ, {'GITHUBPAT': VALUE, 'PLAIN_NAME': OTHER}):
             with mock.patch.object(common, '_configured_redact_env', return_value=frozenset()):
-                self.assertNotIn(OTHER, common._environment_secrets())
+                self.assertFalse(OTHER in common._environment_secrets(), 'the secret is not listed')
             with mock.patch.object(common, '_configured_redact_env', return_value=frozenset({'plain_name'})):
-                self.assertIn(OTHER, common._environment_secrets())
+                self.assertTrue(OTHER in common._environment_secrets(), 'the secret is listed')
 
     def test_the_caller_cannot_change_what_is_remembered(self):
         with mock.patch.dict(os.environ, {'GITHUBPAT': VALUE}):
             common._environment_secrets().clear()           # the result that was computed
             common._environment_secrets().clear()           # the result taken from the memory
-            self.assertIn(VALUE, common._environment_secrets())
+            self.assertTrue(VALUE in common._environment_secrets(), 'the secret is listed')
 
     def test_an_unreadable_block_is_not_remembered(self):
         def broken():
             raise OSError('no block')
         with mock.patch.dict(os.environ, {'DEPLOY_TOKEN': VALUE}), mock.patch.object(common, '_windows_environment', broken), self.spy() as items:
             for _ in range(3):
-                self.assertIn(VALUE, common._environment_secrets())
+                self.assertTrue(VALUE in common._environment_secrets(), 'the secret is listed')
         self.assertEqual(items.call_count, 3)
 
     def test_the_items_come_from_the_snapshot_of_the_key(self):

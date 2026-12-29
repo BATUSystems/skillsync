@@ -14,6 +14,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from skillsync_workflow import common  # noqa: E402
 from skillsync_workflow.common import _FORMAT_HINT, _HIDDEN_HINT, _INVISIBLE, _without_format_characters, redact  # noqa: E402
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/: secret_env
+from secret_env import clean_environ  # noqa: E402
+
+
+def setUpModule():
+    """MASK-TESTENV: the module runs without the secrets of the machine (`tests/secret_env.py`); its own patches of `os.environ` add to that."""
+    patcher = clean_environ()
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 VALUE = 'hunter2hunter2'
 RANGES = [(0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180D), (0x180F, 0x180F), (0x2065, 0x2065), (0x3164, 0x3164),
           (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0xE0000, 0xE0000), (0xE0002, 0xE001F), (0xE0080, 0xE00FF), (0xE0100, 0xE01EF),
