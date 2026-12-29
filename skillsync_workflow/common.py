@@ -649,15 +649,26 @@ def _windows_environment():
     return items
 
 
+_ENVIRONMENT_BLOCK = []   # `[(reader, snapshot of os.environ, block)]`: the last block read on Windows with the state of `os.environ` it was read in
+
+
 def _environment_items():
     """`[(name, value)]` of the environment for the masking. On Windows the names come from the block of the process (original case), and every
-    variable that only `os.environ` has is added (it is never fewer variables than before); a block that cannot be read leaves `os.environ` alone."""
+    variable that only `os.environ` has is added (it is never fewer variables than before); a block that cannot be read leaves `os.environ` alone.
+    The block is read once per state of `os.environ` (the snapshot of its items is the key): a process changes its environment through `os.environ`, so a secret set
+    or removed while it runs changes the key and the block is read again. A change made by native code behind `os.environ` is not seen (docs/security.md)."""
     items = list(os.environ.items())
     if sys.platform == 'win32':
-        try:
-            native = _windows_environment()
-        except Exception:   # not readable: the names of `os.environ` (upper case) are what there is
-            return items
+        reader, snapshot = _windows_environment, tuple(items)
+        memo = _ENVIRONMENT_BLOCK[0] if _ENVIRONMENT_BLOCK else None
+        if memo is not None and memo[0] is reader and memo[1] == snapshot:
+            native = memo[2]
+        else:
+            try:
+                native = reader()
+            except Exception:   # not readable: the names of `os.environ` (upper case) are what there is, and nothing is remembered
+                return items
+            _ENVIRONMENT_BLOCK[:] = [(reader, snapshot, native)]
         seen = {name.casefold() for name, _ in native}
         return native + [(name, value) for name, value in items if name.casefold() not in seen]
     return items
