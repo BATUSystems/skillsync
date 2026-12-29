@@ -2,7 +2,7 @@
 directory through `doc_open` (no link on the way is followed). Moved from `dashboard` in M3 (CORE-2110-M3) so that `workflow` reads
 documents without importing the status page; `dashboard` imports these names from here."""
 from . import doc_open
-from .common import decode_text, redact
+from .common import decode_text, redact_markdown_source
 
 MAX_DOC_BYTES = 2_000_000
 
@@ -26,7 +26,7 @@ def read_inside(base, path, limit=MAX_DOC_BYTES):
 
 
 def read_masked(path, limit=MAX_DOC_BYTES, root=None, doc=None):
-    """`read_text` with every secret masked (`common.redact`) in the WHOLE text, right after reading and before any parser cuts, splits or
+    """`read_text` with every secret masked (`common.redact_markdown_source`: also a secret that Markdown marks split) in the WHOLE text, right after reading and before any parser cuts, splits or
     trims it: a key before a cut keeps masking its value, and a secret from the environment is replaced while it is still in one piece.
     The text of plans, specs, checkpoints and notes goes through this reader; the final `redact` of the status stays as the second layer.
     The byte limit is applied AFTER the masking: `MASK_MARGIN` more bytes are read, so a secret that lies on the limit is whole when it is masked
@@ -44,5 +44,5 @@ def read_masked(path, limit=MAX_DOC_BYTES, root=None, doc=None):
         finally:
             if opened:
                 doc.close()
-    text = redact(decode_text(data))
+    text = redact_markdown_source(decode_text(data))
     return text.encode('utf-8')[:limit].decode('utf-8', 'ignore') if len(data) > limit else text
