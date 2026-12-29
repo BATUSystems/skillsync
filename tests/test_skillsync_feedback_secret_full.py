@@ -3,15 +3,24 @@
 `common.redact_in_full` is `redact` for a string without the window sieve and without the memory of `secrets_scope`: a false "nothing to hide"
 there would send a secret. The texts below are found by the comparison with the mask ONLY (every other detector is checked to say no).
 
-Every secret is composed at run time from fragments: no literal that looks like a secret stands in this file (gitleaks). Every test runs in a clean
-environment, and no assertion prints a text or a list of secrets: a failure names the case only.
+Every secret is composed at run time from fragments: no literal that looks like a secret stands in this file (gitleaks). The whole module runs in a
+clean environment (`setUpModule`), and no assertion prints a text or a list of secrets: a failure names the case only.
 """
 import os
-import tempfile
+import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from skillsync_workflow import common, feedback, mask_sieve, secret_words
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from secret_env import clean_environ  # noqa: E402
+from skillsync_workflow import common, feedback, mask_sieve, secret_words  # noqa: E402
+
+
+def setUpModule():
+    unittest.enterModuleContext(clean_environ())
+
 
 VALUE = 'Hq7' + 'Lm2Zp9' + 'Xw4Rt8Kd'
 OTHER = 'Vn3' + 'Bs6Yq1' + 'Ce5Gj0Ta'
@@ -57,14 +66,10 @@ def broken_sieve(text, stages):
 
 
 class Clean(unittest.TestCase):
-    """A clean environment and no machine config."""
+    """The names of the environment come from `os.environ` alone, also on Windows."""
 
     def setUp(self):
-        absent = os.path.join(tempfile.gettempdir(), 'skillsync-f4-absent-config', 'config.yaml')
-        for patch in (mock.patch.dict(os.environ, {'SKILLSYNC_CONFIG': absent}, clear=True),
-                      mock.patch.object(common, '_windows_environment', lambda: [])):
-            patch.start()
-            self.addCleanup(patch.stop)
+        self.enterContext(mock.patch.object(common, '_windows_environment', lambda: []))
 
     def found(self, text, case):
         self.assertTrue(feedback.secret_findings([('body', text)]) == EXPECTED, f'no finding: {case}')
@@ -192,11 +197,12 @@ class TheSameTextAsRedact(Clean):
 
     def test_a_secret_that_holds_a_hidden_character_itself(self):
         with mock.patch.dict(os.environ, {VARIABLE: VALUE[:6] + ZWSP + VALUE[6:]}):
-            # the secret is also read without its hidden character when the text holds one, here or elsewhere
-            for case, text in (('as-it-is', VALUE[:6] + ZWSP + VALUE[6:]), ('without-it', VALUE + ' a' + ZWSP + 'b')):
+            # the secret is also read without its hidden character, whether the text holds such a character or not
+            for case, text in (('as-it-is', VALUE[:6] + ZWSP + VALUE[6:]), ('without-it', VALUE + ' a' + ZWSP + 'b'), ('nothing-hidden', VALUE)):
                 with self.subTest(case):
                     masked = common.redact_in_full(long(text))
-                    self.assertTrue(masked == common.redact(long(text)) and MASK in masked, f'differs from redact: {case}')
+                    self.assertTrue(masked == common.redact(long(text)) and MASK in masked and VALUE not in masked, f'differs from redact: {case}')
+                    self.found(long(text), case)
 
     def test_a_scope_masks_with_its_own_secrets(self):
         text = ENVIRONMENT_CASES['environment-secret-without-a-name'][0]

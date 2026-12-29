@@ -769,7 +769,7 @@ class Names(SecretBase):
         self.assert_passed(self.run_hook('cat ~/.aws', env=env))
 
     def test_a_name_after_an_unknown_variable_is_judged(self):
-        self.assertNotIn('A9_UNSET', os.environ)
+        self.assertFalse('A9_UNSET' in os.environ, 'the variable is not set')
         self.check_refused([('cat $A9_UNSET/.env', '.env'), ('cat ${A9_UNSET}/sub/prod.env', 'prod.env')])
         # spec "Bezpieczenstwo": a name that comes from a variable is a stated limit
         self.check_passing(['cat $A9_UNSET.env', 'cat ${A9_UNSET}.env'])

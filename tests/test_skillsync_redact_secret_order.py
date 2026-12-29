@@ -89,7 +89,7 @@ class OrderOfSecrets(unittest.TestCase):
         text = 'a ' + LINES.replace('\n', '\r\n') + ' b'
         with self.environment([FRAGMENT, LINES]):
             secrets = common._environment_secrets()
-            self.assertIn(LINES.replace('\n', '\r\n'), secrets)   # the variant of the list
+            self.assertTrue(LINES.replace('\n', '\r\n') in secrets, 'the CRLF variant is listed')   # the variant of the list
             result = redact(text)
         for secret in (FRAGMENT, LINES):
             for piece in windows(secret):

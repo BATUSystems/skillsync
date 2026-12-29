@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from skillsync_workflow import milestone_cli, tracker_http  # noqa: E402
 from layers_helpers import home_env  # noqa: E402
+from secret_env import kept_items  # noqa: E402   MASK-TESTENV: no secrets of the machine in the clean environment of a test
 from tmp_paths import descend  # noqa: E402
 import test_skillsync_milestone_check as base  # noqa: E402
 
@@ -45,7 +46,7 @@ class Surfaces(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.base, True)
         self.root = self.base / 'demo'
         self.root.mkdir()
-        self.env = {**os.environ, 'TZ': 'UTC', 'SKILLSYNC_CONFIG': str(self.base / 'machine-config.yaml'), **home_env(self.base),
+        self.env = {**kept_items(), 'TZ': 'UTC', 'SKILLSYNC_CONFIG': str(self.base / 'machine-config.yaml'), **home_env(self.base),
                     'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'DEMO_TOKEN': NAME_SECRET, 'DEMO_SECRET_CELL': CELL_SECRET}
         self.put('.github/.skillsync.yaml', 'project:\n  name: demo\n')
         self.put('docs/releases.md', f'# Releases\n\n## Release 1.0.0\n\nStatus: planned\nDate: 2026-02-01 {NAME_SECRET}\n\n{PAIR}\n')

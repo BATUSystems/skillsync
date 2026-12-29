@@ -97,7 +97,7 @@ RULES = {
     'shape:eyJ': Rule('a1bc7e08', ('eyj',)),
     'shape:hooks.slack.com/services/': Rule('f0fc9562', ('hooks.slack.com/services/',)),
     'pem': Rule('01ec630d', whole=True),
-    'authorization-digest': Rule('80c688ab', ('author',), words=_AUTHORIZATION_WORDS, gate=True),
+    'authorization-digest': Rule('76a69359', ('author',), words=_AUTHORIZATION_WORDS, gate=True),
     'authorization': Rule('d9e4a729', ('author',), words=_AUTHORIZATION_WORDS),
     'bearer': Rule('7d999b06', ('bearer',), words=('bearer',)),
     'key-value': Rule('622d64c2', ('passw', 'token', 'secret', 'key'), _key_value_line, ('password', 'passwd', 'token', 'secret', 'key')),

@@ -79,7 +79,8 @@ def url(scheme='https', user='bob', value=VALUE):
 
 def basic_cases():
     cases = [f'Authorization: "{VALUE}"', f'{{"Authorization": "Basic {VALUE}"}}', f"authorization='{VALUE}'", f'{{\\"Authorization\\": \\"Basic {VALUE}\\"}}',
-             f'Authorization: Digest username="x", realm="r", response="{VALUE}", opaque={OTHER}', f'Authorization: Digest {VALUE}', 'Authorization: ""']
+             f'Authorization: Digest username="x", realm="r", response="{VALUE}", opaque={OTHER}', f'Authorization: Digest {VALUE}', 'Authorization: ""',
+             f"Authorization: Digest username='x', response='{VALUE}', nonce='{OTHER}'"]
     for key in KEYS + SPECIAL_KEYS:
         for text in (key, key.upper(), key.title()):
             cases += [f'{text}={VALUE}', f'{text}: {VALUE}', f'"{text}": "{VALUE}"', f"'{text}' = '{VALUE} {OTHER}' tail"]
@@ -190,7 +191,7 @@ class MaskDifferentialTest(unittest.TestCase):
             secrets = common._environment_secrets()
         self.assertEqual(len(secrets), 5)   # four values, plus the CRLF variant of the multi-line one
         extra = [f'a {secret} b' for secret in secrets] + [f'{PASSWORD}={secret}' for secret in secrets]
-        self.assertGreater(self.assert_same_masking(corpus() + extra, secrets), 2000)
+        self.assertGreater(self.assert_same_masking(corpus() + extra, secrets), 2000)   # secrets-guard: no values (the fixtures of environment() only, in a clean module)
 
     def test_random_cases_without_environment_secrets(self):
         self.assertGreater(self.assert_same_masking(random_texts(seed=3), []), 1500)
@@ -372,9 +373,9 @@ class SecretsScopeTest(unittest.TestCase):
 
     def test_environment_secrets_still_reads_fresh_inside(self):
         with common.secrets_scope():
-            self.assertNotIn(self.LATE, common._environment_secrets())
+            self.assertFalse(self.LATE in common._environment_secrets(), 'the late secret is not listed yet')
             self.set_late()
-            self.assertIn(self.LATE, common._environment_secrets())
+            self.assertTrue(self.LATE in common._environment_secrets(), 'the late secret is listed')
 
     def test_after_the_exit_redact_reads_fresh(self):
         self.set_early()
@@ -473,6 +474,7 @@ F0_ENV_LONGER = F0_ENV_PLAIN + 'Tail' + '55'                  # holds the plain 
 F0_ENV_OVERLAP = F0_ENV_PLAIN[-8:] + 'Over' + 'lap77'         # overlaps the plain one
 F0_ENV_LINES = 'first-' + F0_VALUE + '\nsecond-' + F0_VALUE   # the CRLF variant comes with it
 F0_ENV_HIDDEN = 'zw' + F0_VALUE[:8] + '\u200b' + F0_VALUE[8:]
+F0_ENV_HIDDEN_PLAIN = 'zw' + F0_VALUE                          # its form without the hidden character is a secret too (MASK-TESTENV)
 F0_ENV_MARKS = 'mk_' + F0_VALUE[:6] + '*' + F0_VALUE[6:] + '<x>'   # a secret that holds marks of its own
 F0_ENV_SHORT_FORM = 'q*_~`<>_*z'                               # its search form is too short to be looked for
 F0_ENVIRONMENT = {
@@ -530,10 +532,13 @@ def f0_quote(rng):
 
 
 def digest_parameters(rng, value):
-    """`username="x", response="<value>"`: the parameters of a `Digest` header, the value in any place, quoted or not."""
-    quote = rng.choice(['"', '"', '\\"', ''])
+    """`username="x", response="<value>"`: the parameters of a `Digest` header, the value in any place, quoted (in double or single quotes) or not; in some the
+    last closing quote is missing (MASK-TESTENV)."""
+    quote = rng.choice(['"', '"', '\\"', "'", "\\'", ''])
     parts = ['username=' + quote + 'x' + quote, 'realm = ' + quote + 'r' + quote, 'qop=auth', 'response=' + quote + value + quote]
     rng.shuffle(parts)
+    if quote and rng.random() < 0.2:
+        parts[-1] = parts[-1].removesuffix(quote)
     return rng.choice([', ', ',', ' , ', ',\n ']).join(parts)
 
 
@@ -544,6 +549,7 @@ def stage_forms(rng, token_name):
     value = F0_VALUE
     return [
         ('environment', 'see ' + rng.choice([F0_ENV_PLAIN, F0_ENV_LONGER, F0_ENV_PLAIN + F0_ENV_OVERLAP[8:]]) + ' here', F0_ENV_PLAIN),
+        ('environment hidden', 'see ' + F0_ENV_HIDDEN_PLAIN + ' here', F0_ENV_HIDDEN_PLAIN),
         ('environment lines', F0_ENV_LINES.replace('\n', rng.choice(['\n', '\r\n'])), 'second-' + F0_VALUE),
         ('url', 'at ' + f0_url(rng), value),
         ('token', 'x ' + F0_TOKENS[token_name] + ' y', F0_TOKENS[token_name]),
@@ -753,7 +759,7 @@ class FrozenCorpusTest(unittest.TestCase):
             for gap, text in split_forms(rng):
                 with self.subTest(gap=ascii(gap)):
                     for shown in (text, '# title\n\n' + text + '\n'):
-                        self.assertNotIn(F0_ENV_PLAIN, shown_form(self.assert_same_source(secrets, shown, f'split by {gap!a}')))
+                        self.assertNotIn(F0_ENV_PLAIN, shown_form(self.assert_same_source(secrets, shown, f'split by {gap!a}')))   # secrets-guard: no values (fixtures of clean_environment, positions and lengths)
 
     def test_every_token_literal_of_the_reference_has_a_form(self):
         literals = {literal for names, _pattern in frozen.TOKEN_SHAPES for literal in names}
@@ -767,8 +773,8 @@ class FrozenCorpusTest(unittest.TestCase):
                 for stage, text, hidden in stage_forms(rng, name):
                     with self.subTest(stage=stage, token=name if stage == 'token' else ''):
                         for shown in (text, text + '\n', 'zażółć\n' + text):
-                            self.assertNotIn(hidden, self.assert_same(secrets, shown, f'{stage}/{name}'))
-                            self.assertNotIn(hidden, self.assert_same_source(secrets, shown, f'{stage}/{name}'))
+                            self.assertNotIn(hidden, self.assert_same(secrets, shown, f'{stage}/{name}'))   # secrets-guard: no values (fixtures of clean_environment, positions and lengths)
+                            self.assertNotIn(hidden, self.assert_same_source(secrets, shown, f'{stage}/{name}'))   # secrets-guard: no values (fixtures of clean_environment, positions and lengths)
 
     def test_split_secrets_and_every_stage_form_with_the_sieve(self):
         """The two tests above with every string through the sieve."""
@@ -796,14 +802,14 @@ class FrozenCorpusTest(unittest.TestCase):
         plain, digest, sieved_documents = PathTally(), PathTally(), PathTally()
         with clean_environment(), linear.the_variant(), sieve_counting() as paths:
             secrets = common._environment_secrets()
-            self.assertEqual(len(secrets), 8)   # seven values and the CRLF variant of the one with two lines
+            self.assertEqual(len(secrets), 9)   # seven values, the CRLF variant of the one with two lines, the plain form of the one with a hidden character
             for directory in directories:
                 count, left_out = 0, Counter()
                 for path, text in corpus_files(directory, left_out):
                     count += 1
                     # the document as it is: what of the composed values it shows by itself is not a leak of the injection
-                    base = self.assert_same(secrets, text, str(path))
-                    base_source = shown_form(self.assert_same_source(secrets, text, str(path)))
+                    base = self.assert_same(secrets, text, str(path))   # secrets-guard: no values (fixtures of clean_environment, positions and lengths)
+                    base_source = shown_form(self.assert_same_source(secrets, text, str(path)))   # secrets-guard: no values (fixtures of clean_environment, positions and lengths)
                     plain.take(paths)
                     lines = text.splitlines(keepends=True)
                     forms = stage_forms(rng, F0_TOKEN_NAMES[injected % len(F0_TOKEN_NAMES)])
@@ -811,7 +817,7 @@ class FrozenCorpusTest(unittest.TestCase):
                     for _stage, form, _hidden in forms:
                         at = rng.choice([0, len(lines), rng.randrange(len(lines) + 1)])
                         lines.insert(at, '\n' + form + '\n')
-                    shown = self.assert_same(secrets, ''.join(lines), f'{path} with injected secrets')
+                    shown = self.assert_same(secrets, ''.join(lines), f'{path} with injected secrets')   # secrets-guard: no values (fixtures of clean_environment, positions and lengths)
                     digest.take(paths)
                     # not vacuous: what was put in is gone (counted against the same document without the injection, which may hold the value)
                     leaked = [stage for stage, _form, hidden in forms if shown.count(hidden) > base.count(hidden)]
@@ -819,12 +825,12 @@ class FrozenCorpusTest(unittest.TestCase):
                     # one split secret alone in the document: a whole secret or another split would open the way for it (the cheap look)
                     gaps = split_forms(rng)
                     gap, form = gaps[injected % len(gaps)]
-                    alone = self.assert_same_source(secrets, text + '\n\n' + form + '\n', f'{path} with one secret split by {gap!a}')
+                    alone = self.assert_same_source(secrets, text + '\n\n' + form + '\n', f'{path} with one secret split by {gap!a}')   # secrets-guard: no values (fixtures of clean_environment, positions and lengths)
                     self.assertFalse(shown_form(alone).count(F0_ENV_PLAIN) > base_source.count(F0_ENV_PLAIN),
                                      f'{path}, seed {K1_SEED}: a split secret is shown')
                     for _gap, form in gaps:
                         lines.insert(rng.choice([0, len(lines), rng.randrange(len(lines) + 1)]), '\n\n' + form + '\n\n')
-                    source = self.assert_same_source(secrets, ''.join(lines), f'{path} with injected and split secrets')
+                    source = self.assert_same_source(secrets, ''.join(lines), f'{path} with injected and split secrets')   # secrets-guard: no values (fixtures of clean_environment, positions and lengths)
                     self.assertFalse(shown_form(source).count(F0_ENV_PLAIN) > base_source.count(F0_ENV_PLAIN),
                                      f'{path}, seed {K1_SEED}: a split secret is shown')
                     digest.take(paths)
@@ -836,7 +842,7 @@ class FrozenCorpusTest(unittest.TestCase):
                     document = ''.join(lines)
                     if len(document) <= mask_sieve.THRESHOLD:
                         document += '\n' + PROSE
-                    shown = self.assert_same(secrets, document, f'{path} with injected secrets, no Digest parameters')
+                    shown = self.assert_same(secrets, document, f'{path} with injected secrets, no Digest parameters')   # secrets-guard: no values (fixtures of clean_environment, positions and lengths)
                     leaked = [stage for stage, _form, hidden in forms if shown.count(hidden) > base.count(hidden)]
                     self.assertEqual(leaked, [], f'{path}, seed {K1_SEED}: an injected secret is shown by the reference')
                     sieved_documents.take(paths)
@@ -873,7 +879,7 @@ class FrozenCorpusToolTest(unittest.TestCase):
 
     def run_k1(self, listed):
         result = unittest.TestResult()
-        with mock.patch.dict(os.environ, {K1_CORPUS_VARIABLE: listed}):
+        with mock.patch.dict(os.environ, {K1_CORPUS_VARIABLE: listed}, clear=True):
             FrozenCorpusTest(self.NAME).run(result)
         self.assertEqual(result.testsRun, 1)
         self.assertEqual(result.errors, [])
@@ -1140,9 +1146,7 @@ class FrozenGateRegressionsTest(unittest.TestCase):
                     ('basic', key + ': ' + quote + 'Basic ' + F0_VALUE + quote + '}'),
                     ('next line', key + '\n:\n' + quote + F0_BEARER + ' ' + F0_VALUE + quote + '}'),
                     ('digest', key + ': ' + quote + 'Digest username=' + quote + 'x' + quote + ', response=' + quote + F0_VALUE + quote)):
-                # a parameter of `Digest` is read in double quotes only (the frozen rule): in single quotes the case is held for equality alone
-                hidden = [] if name == 'digest' and quote.endswith("'") else [F0_VALUE]
-                cases.append((f'{name} {quote!a}', PROSE + form + '\n' + PROSE, hidden))
+                cases.append((f'{name} {quote!a}', PROSE + form + '\n' + PROSE, [F0_VALUE]))
         self.check(cases)
 
     def test_a_glued_token_at_the_start_of_a_line_and_behind_a_literal_escape(self):
@@ -1178,7 +1182,7 @@ _GLUE = (['=', ':', '"', "'", '\\', ' ', ' ', ' ', '\t', ',', ';', '@', '/', '//
           '[', ']', '{', '}', '(', ')', MASK, '-----', '-----BEGIN ', '-----END ', 'PRIVATE KEY', 'CERTIFICATE',
           'zażółć', 'gęślą', 'ß', 'é', 'Ω', '😀', '\u0130', '\u0131', '\u017f', '\u212a'] + BREAKS)
 _SECRETS = [F0_VALUE, F0_VALUE, F0_ENV_PLAIN, F0_ENV_LONGER, F0_ENV_OVERLAP, F0_ENV_PLAIN + F0_ENV_OVERLAP[8:], F0_ENV_LINES,
-            F0_ENV_LINES.replace('\n', '\r\n'), F0_ENV_HIDDEN, F0_ENV_PLAIN[:9], 'REDACTED', 'EDACTED]', F0_ENV_MARKS, F0_ENV_SHORT_FORM]
+            F0_ENV_LINES.replace('\n', '\r\n'), F0_ENV_HIDDEN, F0_ENV_HIDDEN_PLAIN, F0_ENV_PLAIN[:9], 'REDACTED', 'EDACTED]', F0_ENV_MARKS, F0_ENV_SHORT_FORM]
 
 
 def scattered(rng, text):
@@ -1333,7 +1337,7 @@ def long_case(rng):
 
 def html_case(rng):
     """The fields that hold HTML: secrets split between inline parts and blocks."""
-    secret = rng.choice([F0_ENV_PLAIN, F0_ENV_LONGER, F0_ENV_HIDDEN, F0_VALUE, F0_TOKENS[rng.choice(F0_TOKEN_NAMES)]])
+    secret = rng.choice([F0_ENV_PLAIN, F0_ENV_LONGER, F0_ENV_HIDDEN, F0_ENV_HIDDEN_PLAIN, F0_VALUE, F0_TOKENS[rng.choice(F0_TOKEN_NAMES)]])
     at = rng.randrange(1, len(secret))
     split = secret[:at] + rng.choice(['<b>', '</em>', '<code>', '</p><p>', '<br>', '<a href="x">']) + secret[at:]
     key = rng.choice(F0_KEYS)
@@ -1348,7 +1352,7 @@ def markdown_piece(rng):
     roll = rng.random()
     if roll < 0.55:
         secret = rng.choice([F0_ENV_PLAIN, F0_ENV_PLAIN, F0_ENV_LONGER, F0_ENV_OVERLAP, F0_ENV_PLAIN + F0_ENV_OVERLAP[8:], F0_ENV_LINES,
-                             F0_ENV_HIDDEN, F0_ENV_MARKS, F0_ENV_SHORT_FORM, F0_ENV_PLAIN[:12], F0_TOKENS[rng.choice(F0_TOKEN_NAMES)]])
+                             F0_ENV_HIDDEN, F0_ENV_HIDDEN_PLAIN, F0_ENV_MARKS, F0_ENV_SHORT_FORM, F0_ENV_PLAIN[:12], F0_TOKENS[rng.choice(F0_TOKEN_NAMES)]])
         for _ in range(rng.choice([0, 1, 1, 1, 2, 3])):
             secret = split_at(rng, secret, rng.choice(GAPS))
         return rng.choice(['', '', rng.choice(F0_KEYS) + '=', F0_BEARER + ' ', '**' + rng.choice(F0_KEYS) + '**: ', '## ', '> ', '`']) + secret

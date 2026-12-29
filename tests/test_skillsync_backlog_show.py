@@ -11,6 +11,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from skillsync_workflow import backlog  # noqa: E402
 from tests.test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/: secret_env
+from secret_env import clean_environ  # noqa: E402
+
+
+def setUpModule():
+    """MASK-TESTENV: the module runs without the secrets of the machine (`tests/secret_env.py`); its own patches of `os.environ` add to that."""
+    patcher = clean_environ()
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 FILE = 'docs/backlog.md'
 SECRET = 'gh' + 'p_' + 'Ab1' * 12
 BACKLOG = '\n'.join([

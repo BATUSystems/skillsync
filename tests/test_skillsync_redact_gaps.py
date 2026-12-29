@@ -2,10 +2,25 @@
 
 Every secret is composed at run time from fragments: no literal that looks like a secret stands in this file (gitleaks).
 """
+import os
+import sys
 import time
 import unittest
+from pathlib import Path
+from unittest import mock
 
-from skillsync_workflow.common import redact
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/: secret_env
+from secret_env import clean_environ  # noqa: E402
+
+from skillsync_workflow import feedback  # noqa: E402
+from skillsync_workflow.common import redact  # noqa: E402
+
+
+def setUpModule():
+    """MASK-TESTENV: the module runs without the secrets of the machine (`tests/secret_env.py`)."""
+    patcher = clean_environ()
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 MASK = '[REDACTED]'
 VALUE = 'Hq7' + 'Lm2Zp9' + 'Xw4Rt8Kd'
@@ -35,6 +50,23 @@ class QuotedAuthorization(unittest.TestCase):
         self.assertNotIn(VALUE, masked)
         self.assertNotIn(VALUE[::-1], masked)
 
+    def test_a_digest_header_in_single_quotes_is_masked(self):
+        for text in ("Authorization: Digest username='x', realm='r', response='%s', opaque='%s'",
+                     "Authorization: Digest username=\"x\", response='%s', nonce=\"%s\"",
+                     "{'Authorization': \"Digest username='x', response='%s', cnonce='%s'\"}"):
+            with self.subTest(text=text[:40]):
+                masked = redact(text % (VALUE, VALUE[::-1]))
+                self.assertNotIn(VALUE, masked)
+                self.assertNotIn(VALUE[::-1], masked)
+
+    def test_a_digest_value_with_an_escaped_or_unclosed_quote_is_masked(self):
+        for text in ('{"Authorization": "Digest username=\\\'x\\\', response=\\\'%s\\\', nonce=\\\'n\\\'"}',
+                     "Authorization: Digest username='x', response='%s",
+                     'Authorization: Digest response="%s',
+                     "Authorization: Digest response='%s end"):
+            with self.subTest(text=text[:40]):
+                self.assertNotIn(VALUE, redact(text % VALUE))
+
     def test_the_old_forms_are_masked_as_before(self):
         for text in ('Authorization: Bearer %s', 'Authorization: %s', '{"Authorization": "Bearer %s"}', 'authorization=basic %s'):
             with self.subTest(text=text):
@@ -48,6 +80,33 @@ class QuotedAuthorization(unittest.TestCase):
         for text in ('Authorization header is required', 'the "Authorization" key', '{"Authorization": ""}', 'Authorization: ', 'authorizations: none'):
             with self.subTest(text=text):
                 self.assertEqual(redact(text), text)
+
+
+class ASecretOfTheEnvironmentWithAHiddenCharacter(unittest.TestCase):
+    """A secret pasted with a zero width space (or another hidden character) in its value is masked also where the text has it without one."""
+    SECRET = 'Ab1' + '\u200b' + 'Cd2Ef3Gh4'
+    PLAIN = 'Ab1' + 'Cd2Ef3Gh4'
+
+    def test_the_plain_form_is_masked(self):
+        with mock.patch.dict(os.environ, {'GITHUB_TOKEN': self.SECRET}):
+            self.assertEqual(redact(f'a {self.PLAIN} b'), 'a [REDACTED] b')
+            self.assertEqual(redact(f'a {self.SECRET} b'), 'a [REDACTED] b')
+
+    def test_the_feedback_scan_finds_it(self):
+        with mock.patch.dict(os.environ, {'GITHUB_TOKEN': self.SECRET}):
+            self.assertEqual(len(feedback.secret_findings([('body', f'see {self.PLAIN} here')])), 1)
+
+    def test_a_multi_line_secret_is_masked_also_with_windows_line_ends(self):
+        secret = 'line-one-Ab1' + '\u200b' + 'Cd2\nline-two-Ef3Gh4'
+        plain = 'line-one-Ab1Cd2\r\nline-two-Ef3Gh4'
+        with mock.patch.dict(os.environ, {'GITHUB_TOKEN': secret}):
+            self.assertEqual(redact(f'a {plain} b'), 'a [REDACTED] b')
+
+    def test_a_plain_form_shorter_than_the_minimum_is_not_looked_for(self):
+        short = 'Ab1' + '\u200b' * 6 + 'Cd'   # 11 characters with the hidden ones, 5 without
+        with mock.patch.dict(os.environ, {'GITHUB_TOKEN': short}):
+            self.assertEqual(redact('a Ab1Cd b'), 'a Ab1Cd b')
+            self.assertEqual(redact(f'a {short} b'), 'a [REDACTED] b')
 
 
 class GluedTokens(unittest.TestCase):

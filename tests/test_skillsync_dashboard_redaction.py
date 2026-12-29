@@ -39,6 +39,18 @@ _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  
 from tmp_paths import child, descend  # noqa: E402
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/: secret_env
+from secret_env import clean_environ  # noqa: E402
+
+
+def setUpModule():
+    """MASK-TESTENV: the module runs without the secrets of the machine (`tests/secret_env.py`); its own patches of `os.environ` add to that."""
+    patcher = clean_environ()
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
+
 def secret_text(title: str) -> str:
     return f"# {title}\n\nStatus: draft\n\npassword: {PATTERN_SECRET}\n\nzmienna: {ENV_SECRET} koniec\n\n- punkt z `token: {PATTERN_SECRET}` w kodzie\n"
 

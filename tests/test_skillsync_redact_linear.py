@@ -25,7 +25,7 @@ FINDER = 'native' if OUTER_SWITCH != '0' and (OUTER_SWITCH == '1' or linesieve._
 @contextmanager
 def the_variant():
     """The switch of the run inside a cleared environment; the native sieve of the process is forgotten on both sides."""
-    with mock.patch.dict(os.environ, {} if OUTER_SWITCH is None else {linesieve.ENV: OUTER_SWITCH}):
+    with mock.patch.dict(os.environ, {} if OUTER_SWITCH is None else {linesieve.ENV: OUTER_SWITCH}):   # secrets-guard: clean (every caller has cleared the environment)
         mask_sieve.reset()
         try:
             yield

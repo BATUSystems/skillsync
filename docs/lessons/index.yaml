@@ -1,5 +1,9 @@
 version: 1
 lessons:
+  - path: porazka-asercji-drukuje-sekrety-srodowiska.md
+    title: "Porażka asercji na liście sekretów drukuje sekrety maszyny: testy maski w czystym środowisku, asercje bez wartości i strażnik AST"
+    tags: [skillsync, redact, secrets, tests, environment, guard, mutation, transcript]
+    paths: ['tests/secret_env.py', 'tests/test_skillsync_secret_test_hygiene.py', 'tests/test_skillsync_redact_envcache.py', 'tests/test_skillsync_redact_differential.py', 'tests/test_skillsync_redact_secret_order.py', 'docs/development.md']
   - path: maska-zrodla-forma-bez-skladni-renderera.md
     title: "Maska źródła przed rendererem: szukaj sekretu w formie bez wszystkiego, co renderer może zdjąć, zamiast odtwarzać jego składnię; każdy odtworzony wyjątek zostawia następny wariant"
     tags: [skillsync, redact, secrets, markdown, dashboard, renderer, review]

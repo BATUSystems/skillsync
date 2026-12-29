@@ -43,6 +43,18 @@ import cases  # noqa: E402
 
 from skillsync_workflow import boundary, guardhook, hooksync  # noqa: E402
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/: secret_env
+from secret_env import clean_environ  # noqa: E402
+
+
+def setUpModule():
+    """MASK-TESTENV: the module runs without the secrets of the machine (`tests/secret_env.py`); its own patches of `os.environ` add to that."""
+    patcher = clean_environ()
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 LOCAL = cases.LOCAL
 BACKUP = cases.BACKUP
 DATA = REPO / 'skillsync_workflow' / 'data' / 'secret-files.json'

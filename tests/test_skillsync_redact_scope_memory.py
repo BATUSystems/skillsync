@@ -190,7 +190,7 @@ class TheListOfTheScopeCannotBeChanged(ScopeCase):
     def test_the_secrets_of_the_scope_are_a_tuple(self):
         with common.secrets_scope():
             secrets = common.masking_secrets()
-            self.assertIsInstance(secrets, tuple)
+            self.assertTrue(isinstance(secrets, tuple), 'the secrets of the scope are not a tuple')
             with self.assertRaises(AttributeError):
                 secrets.append(SECOND)
 
@@ -244,7 +244,7 @@ class TheMemoryIsNotUsed(ScopeCase):
         with common.secrets_scope(), self.counting() as spy:
             common.redact(self.TEXT)
             other = list(common.masking_secrets())
-            self.assertIsNot(other, common.masking_secrets())
+            self.assertFalse(other is common.masking_secrets(), 'the copy is the list of the scope')
             self.assertEqual(common._redact(self.TEXT, other), f'a {MASK} b')
         self.assertEqual(self.computed(spy, self.TEXT), 2)
 
