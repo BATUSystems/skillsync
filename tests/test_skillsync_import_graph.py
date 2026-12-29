@@ -93,7 +93,7 @@ class MapFailures(FakeRepo):
 
     def test_a_module_in_two_packages_is_exit_1(self):
         self.write({'low.py': '', 'high.py': ''})
-        done = self.cli(package_map(high=('high*', 'low')), '--json')
+        done = self.cli(package_map(low=('__init__', 'low'), high=('high*', 'low')), '--json')
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertEqual(json.loads(done.stdout)['duplicated'], [{'module': 'low', 'packages': ['base', 'top']}])
         self.assertIn('module low is in more than one package (base, top)', done.stderr)
