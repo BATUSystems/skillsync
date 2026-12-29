@@ -465,7 +465,9 @@ Maska sekretów (`common.redact`) obejmuje raporty JSON CLI, Kokpit, `dashboard 
 - etap nie ma reguły w katalogu sita albo jego wzorce różnią się od tych, dla których regułę napisano (skrót wzorców w `RULES`), więc nowy albo zmieniony wzorzec sam wyłącza sito (skrót nie obejmuje kodu funkcji ani list nazw; ich zmianę łapią testy różnicowe);
 - tekst ma `Authorization` ze schematem `Digest`: lista parametrów może iść przez dowolnie wiele linii, więc ten etap nie ma okien. Koszt: jedno wystąpienie wystarcza, żeby cały tekst (np. długi dziennik HTTP) poszedł pełnym przebiegiem, po części pracy sita;
 - bezpiecznik: dopasowanie dotyka brzegu okna, za którym tekst biegnie dalej;
-- dowolny błąd w sicie: tekst nie zostaje zamaskowany częściowo, a wyjątek nie wychodzi z `redact`.
+- dowolny błąd w sicie poza awarią modułu natywnego (niżej): tekst nie zostaje zamaskowany częściowo, a wyjątek nie wychodzi z `redact`.
+
+Linie ze słowami wyzwalającymi znajduje opcjonalny moduł `skillsync_native`, a gdy go nie ma albo zawiedzie, Python; wynik jest ten sam. Tryb wymagany (`SKILLSYNC_NATIVE=1`) dotyczy tylko strażnika wycieków: maska nigdy nie blokuje pracy z powodu modułu i nie zgłasza jego braku. Odpowiedź modułu jest sprawdzana jak w skanerze (wersja, znane pytanie, zakres i porządek numerów), ale moduł, który przejdzie te kontrole i mimo to pominie linię, zostawiłby w niej sekret, dlatego instaluj tylko koło ze sprawdzoną sumą.
 
 Bloki kluczy prywatnych są zawsze szukane w całym tekście. Kontrola tekstu wychodzącego (`feedback.secret_findings`) nie używa ani sita, ani pamięci wyników: woła pełny przebieg (`common.redact_in_full`), bo fałszywe „nic do ukrycia” oznaczałoby tam wysłany sekret.
 

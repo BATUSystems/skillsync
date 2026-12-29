@@ -47,9 +47,9 @@ REQUIRED = {
     # the differential job: the wheel installed, the tests of the sieve run, and a skipped test fails the job
     'differential': ('pip install "${wheels[0]}"', 'unittest -v tests.test_skillsync_native_sieve tests.test_skillsync_linesieve ',
                      'tests.test_skillsync_linesieve_native', 'skipped|\\(skipped=', 'exit 1',
-                     # the masking against its frozen reference, in the same command: no skipped test (the masking does not use the wheel; CORE-2120-RMASK)
+                     # the masking against its frozen reference, in the same command: the wheel used, no skipped test (CORE-2120-RMASK)
                      'tests.test_skillsync_linesieve_native tests.test_skillsync_redact_differential tests.test_skillsync_redact_linear'
-                     ' tests.test_skillsync_redact_sieve 2>&1 | tee "$RUNNER_TEMP/sieve.log"',
+                     ' tests.test_skillsync_redact_sieve tests.test_skillsync_redact_native 2>&1 | tee "$RUNNER_TEMP/sieve.log"',
                      # the suites of the leak scanner with the wheel and without it, compared (R1 S6 review M1)
                      'suites="tests.test_skillsync_leakguard_differential tests.test_skillsync_leakguard tests.test_skillsync_leakguard_cli'
                      ' tests.test_skillsync_leakguard_reader tests.test_skillsync_leakguard_smoke tests.test_skillsync_leakcheck_text"',

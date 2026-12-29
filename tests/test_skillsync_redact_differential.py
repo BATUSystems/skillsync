@@ -18,6 +18,9 @@ self-contained frozen copy `redact_reference` (`perfpy_reference` above takes he
 K6a: K1 and K2 count the paths of the sieve (`mask_sieve.COUNTS`) and hold floors on them: no error, at least 80% of the large strings of the
 corpus finish with the sieve, every windowed stage masks something in at least 50 cases.
 
+Step R: every search for lines of K1 and K2 is the one of the run (`linear.FINDER`): native with an installed wheel, unless `SKILLSYNC_NATIVE=0`,
+else Python; `SKILLSYNC_NATIVE=1` without the wheel fails. No generator makes a lone surrogate (which would take the Python search).
+
 `SKILLSYNC_K1_CORPUS`: directories (separated by `os.pathsep`) instead of `docs/`; each must exist and give at least one string.
 `SKILLSYNC_K1_SEED` / `SKILLSYNC_K2_SEED`: other seeds; the seed is in every result line and failure.
 
@@ -40,6 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import perfpy_reference as reference  # noqa: E402
 import redact_reference as frozen  # noqa: E402
+import test_skillsync_redact_linear as linear  # noqa: E402
 from skillsync_workflow import common, mask_sieve, secret_words  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -630,13 +634,16 @@ class PathTally:
         return {stage: self.stages[stage] for stage in WINDOWED_STAGES if self.stages[stage] < floor}
 
     def refused(self):
-        """What no run may show: an error of the sieve, a counter or a path or a stage that the contract does not name."""
+        """What no run may show: an error of the sieve, a counter or a path or a stage that the contract does not name, a search for lines of
+        the other variant than the one of the run (`linear.FINDER`) or a sieve that finished without one."""
+        other = set(self.finders) - {linear.FINDER} or (self.paths['sieve'] and not self.finders[linear.FINDER])
         return {key: value for key, value in (('errors', dict(self.errors)), ('counters', self.unknown),
+                                              ('finders', dict(self.finders, expected=linear.FINDER) if other else None),
                                               ('paths', set(self.paths) - SIEVE_PATHS),
                                               ('stages', set(self.stages) - set(WINDOWED_STAGES))) if value}
 
     def __str__(self):
-        return f'paths {dict(self.paths)}, stages {({stage: self.stages[stage] for stage in WINDOWED_STAGES})}, errors {dict(self.errors)}'
+        return f'paths {dict(self.paths)}, stages {({stage: self.stages[stage] for stage in WINDOWED_STAGES})}, errors {dict(self.errors)}, finders {dict(self.finders)}'
 
 
 def first_difference(left, right):
@@ -741,7 +748,7 @@ class FrozenCorpusTest(unittest.TestCase):
 
     def test_a_secret_split_by_every_mark_is_masked_and_the_same(self):
         rng = random.Random(K1_SEED)
-        with clean_environment():
+        with clean_environment(), linear.the_variant():
             secrets = common._environment_secrets()
             for gap, text in split_forms(rng):
                 with self.subTest(gap=ascii(gap)):
@@ -754,7 +761,7 @@ class FrozenCorpusTest(unittest.TestCase):
 
     def test_every_stage_form_alone_is_masked_and_the_same(self):
         rng = random.Random(K1_SEED)
-        with clean_environment():
+        with clean_environment(), linear.the_variant():
             secrets = common._environment_secrets()
             for name in F0_TOKEN_NAMES:
                 for stage, text, hidden in stage_forms(rng, name):
@@ -787,7 +794,7 @@ class FrozenCorpusTest(unittest.TestCase):
         sieve_rng = random.Random(f'{K1_SEED}/sieve')   # a stream of its own: the injection above stays what it was
         # K6a: the documents as they are, with the forms that hold `Digest` parameters (the full pass), with the forms that leave the sieve on
         plain, digest, sieved_documents = PathTally(), PathTally(), PathTally()
-        with clean_environment(), sieve_counting() as paths:
+        with clean_environment(), linear.the_variant(), sieve_counting() as paths:
             secrets = common._environment_secrets()
             self.assertEqual(len(secrets), 8)   # seven values and the CRLF variant of the one with two lines
             for directory in directories:
@@ -951,7 +958,7 @@ class FrozenHandWrittenTest(unittest.TestCase):
     def test_basic_and_structured_cases(self):
         absent = os.path.join(tempfile.gettempdir(), 'skillsync-f0-absent-config', 'config.yaml')
         changed, cases = 0, basic_cases()
-        with environment(), mock.patch.dict(os.environ, {'SKILLSYNC_CONFIG': absent}):
+        with environment(), mock.patch.dict(os.environ, {'SKILLSYNC_CONFIG': absent}), linear.the_variant():
             secrets = common._environment_secrets()
             for value in cases + structured_cases():
                 expected = frozen.redact(value, secrets)
@@ -989,13 +996,17 @@ class FrozenGateRegressionsTest(unittest.TestCase):
 
     def check(self, cases):
         """`cases`: `(name, text, hidden parts)`."""
-        with clean_environment():
+        with clean_environment(), linear.the_variant():
             secrets = common._environment_secrets()
             for name, text, hidden in cases:
                 with self.subTest(case=name):
                     self.assertGreater(len(text), 4096)
                     expected = frozen.redact(text, secrets)
-                    self.assertTrue(common.redact(text) == expected, f'differs from the frozen copy: {name}')
+                    with sieve_counting() as paths:
+                        self.assertTrue(common.redact(text) == expected, f'differs from the frozen copy: {name}')
+                        tally = PathTally()
+                        tally.take(paths)
+                    self.assertEqual(tally.refused(), {}, name)
                     self.assertEqual([part for part in hidden if part in expected], [])
                     short = text.replace(PROSE, 'a note\n\n')
                     with sieve_threshold(-1), sieve_counting() as paths:
@@ -1422,7 +1433,7 @@ class FrozenRandomTest(unittest.TestCase):
         short, long, lowered = PathTally(), PathTally(), PathTally()
         for name, make, count, _least in F0_GENERATORS:
             rng = random.Random(f'{K2_SEED}/{share}/{name}')   # each group has its own stream: a failure repeats without the others
-            with clean_environment(values), sieve_counting() as paths:
+            with clean_environment(values), linear.the_variant(), sieve_counting() as paths:
                 secrets = common._environment_secrets()
                 for index in range(max(count // share, 1)):
                     value = make(rng)
@@ -1478,7 +1489,7 @@ class FrozenRandomTest(unittest.TestCase):
         changed, beyond, total, started = 0, 0, 0, time.perf_counter()
         tally = PathTally()
 
-        with clean_environment(), sieve_counting() as paths:
+        with clean_environment(), linear.the_variant(), sieve_counting() as paths:
             secrets = common._environment_secrets()
             for index in range(K2_MARKDOWN_CASES):
                 value = markdown_case(rng)
@@ -1523,11 +1534,23 @@ class SieveCountersTest(unittest.TestCase):
         self.assertEqual(tally.refused(), {})
         return tally
 
+    def test_the_tally_refuses_the_other_search_and_a_sieve_without_one(self):
+        """The control of the demand of step R: these counters are red, those of the variant of the run are not."""
+        other = 'python' if linear.FINDER == 'native' else 'native'
+        for name, counts, red in (('the search of the run', {('finder', linear.FINDER): 2, ('path', 'sieve'): 1}, False),
+                                  ('the other search', {('finder', other): 1, ('path', 'full:fuse'): 1}, True),
+                                  ('one search of two', {('finder', linear.FINDER): 1, ('finder', other): 1, ('path', 'sieve'): 1}, True),
+                                  ('no search', {('path', 'sieve'): 1}, True)):
+            with self.subTest(case=name):
+                tally = PathTally()
+                tally.take(Counter(counts))
+                self.assertEqual('finders' in tally.refused(), red)
+
     def test_a_text_up_to_the_threshold_is_short(self):
         self.assertEqual(mask_sieve.THRESHOLD, 4096)
         self.assertIsNone(mask_sieve.COUNTS)
         head = 'pass' + 'word=' + F0_VALUE + '\n'
-        with clean_environment({}):
+        with clean_environment({}), linear.the_variant():
             for length, path in ((4096, 'short'), (4097, 'sieve')):
                 with self.subTest(length=length):
                     self.assertEqual(set(self.run_redact(head + 'x' * (length - len(head))).paths), {path})
@@ -1535,7 +1558,7 @@ class SieveCountersTest(unittest.TestCase):
     def test_every_windowed_stage_is_counted_only_when_the_sieve_runs(self):
         rng = random.Random(K2_SEED)
         sieved_tally, full_tally = PathTally(), PathTally()
-        with clean_environment({}):
+        with clean_environment({}), linear.the_variant():
             for stage in WINDOWED_STAGES:
                 with self.subTest(stage=stage):
                     text = PROSE + stage_text(rng, stage) + ' y\n' + PROSE   # no match at the end of a window: no safety net
@@ -1551,7 +1574,7 @@ class SieveCountersTest(unittest.TestCase):
 
     def test_what_turns_the_sieve_off_is_counted_by_its_reason(self):
         response = 'response="' + F0_VALUE + '"'
-        with clean_environment({}):
+        with clean_environment({}), linear.the_variant():
             for reason, part in (('full:letters', 'a \u0130 b'), ('full:csi', 'a \x1b b'),
                                  ('full:digest', F0_AUTH + ': Digest username="x", ' + response)):
                 with self.subTest(reason=reason):

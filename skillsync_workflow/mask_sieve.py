@@ -18,6 +18,13 @@ so a value in the next line of its key does not trip the fuse. No pattern of a s
 apart from that white space none goes over a line break, except inside a quoted value (over the breaks of `splitlines` other than LF and CR),
 which then takes the rest of the window and trips the fuse. The private key blocks have no windows: they run over the whole text.
 
+The lines of the stages are found, once for every version of the text (the text as given, and again behind a stage that changed it), by one of two
+finders; everything else is the same code. Python (`_PythonLines`): the literals of a stage are looked for in `text.lower()`. Native (`_NativeLines`,
+`linesieve`, one sieve of the literals of all rules for the process): the sieve gives the lines that hold any literal, Python lowers only those and
+says which of them hold a literal of the stage; the whole text is never lowered. The sieve folds ASCII letters alone, so its answer counts only
+behind the `full:` checks above. When it is not used (no module, `SKILLSYNC_NATIVE=0`, a text it cannot take) or fails, Python finds the lines of
+that text from there on.
+
 The module never imports `common` (which imports it): the stages are handed in, as `(name, run, sources)`; `run(text, spans)` is the very function
 of the full pipeline and `sources` are the patterns (and literals) it reads, None for a stage that names none.
 """
@@ -30,13 +37,15 @@ from itertools import accumulate
 import re
 from typing import NamedTuple
 
-from . import secret_words
+from . import linesieve, secret_words
 
 THRESHOLD = 4096   # the sieve takes only a text longer than this; read at every call (a test sets it to -1)
 COUNTS = None      # a `collections.Counter` of the paths taken (a test sets it); the keys name stages and paths, never anything of a text
 # every character outside ASCII that `re.fullmatch('[a-z]', char, re.I)` accepts (a test derives the set from the whole of Unicode)
 FOLD_LETTERS = '\u0130\u0131\u017f\u212a'
 _PUNCTUATION = ('"', "'", '=', ':')
+_UNSET = object()
+_line_sieve = _UNSET   # the native sieve of the process: `_UNSET` (not made yet), None (not used) or a `linesieve.LineSieve`
 
 
 class Rule(NamedTuple):
@@ -137,7 +146,7 @@ def count(key):
 
 def find_lines(text, folded, starts, literals):
     """The numbers (sorted) of the lines of `text` that hold one of `literals` in `folded` (`text.lower()`, of the same length); `starts`: where
-    every line begins, and the length of the text behind them. The one search for lines (the native variant replaces it)."""
+    every line begins, and the length of the text behind them. The search of the Python finder (`_PythonLines`)."""
     found = set()
     for literal in literals:
         at = folded.find(literal)
@@ -146,6 +155,78 @@ def find_lines(text, folded, starts, literals):
             found.add(number)
             at = folded.find(literal, starts[number + 1])
     return sorted(found)
+
+
+class _PythonLines:
+    """One version of the text as `_sieve` reads it, the lines found in Python. `lines(literals)`: the sorted numbers of the lines that hold one of
+    them; `line(number)`: such a line, lower case. `folded` (sliced by `windows`) and `starts` (where every line begins, and the length of the text
+    behind them) serve once `lines` has found something."""
+
+    def __init__(self, text):
+        self.text, self.folded, self.starts = text, text.lower(), None
+        if len(self.folded) != len(text):
+            raise ValueError('lower() changed the length of the text')
+
+    def lines(self, literals):
+        folded = self.folded
+        if not any(literal in folded for literal in literals):
+            return []
+        if self.starts is None:
+            self.starts = list(accumulate(map(len, self.text.splitlines(keepends=True)), initial=0))
+        return find_lines(self.text, folded, self.starts, literals)
+
+    def line(self, number):
+        return self.folded[self.starts[number]:self.starts[number + 1]]
+
+
+class _Folded:
+    """`text.lower()` of a slice, taken only when `windows` asks for it."""
+
+    def __init__(self, text):
+        self.text = text
+
+    def __getitem__(self, part):
+        return self.text[part].lower()
+
+
+class _NativeLines:
+    """As `_PythonLines`, over `found`, the numbers of the lines the native sieve passed (`rows`: the lines of the text with their ends)."""
+
+    def __init__(self, text, rows, found):
+        self.rows, self.low = rows, {number: rows[number].lower() for number in found}
+        self.all = '\n'.join(self.low.values())   # a stage none of whose literals is anywhere in them is done at once
+        self.folded, self.starts = _Folded(text), None
+
+    def lines(self, literals):
+        if not any(literal in self.all for literal in literals):
+            return []
+        hits = [number for number, line in self.low.items() if any(literal in line for literal in literals)]
+        if hits and self.starts is None:
+            self.starts = list(accumulate(map(len, self.rows), initial=0))
+        return hits
+
+    def line(self, number):
+        return self.low[number]
+
+
+def reset():
+    """Forgets the native sieve of the process (for a test, or after a change of `SKILLSYNC_NATIVE` or of the installed module)."""
+    global _line_sieve
+    _line_sieve = _UNSET
+
+
+def _native_lines(text):
+    """`_NativeLines` of `text`, or None: Python finds the lines. The sieve is made at the first call and kept (also when it is not used); a
+    `linesieve.SieveError` goes to the caller. One from `create` leaves nothing kept, so it is raised, and counted, again for every text."""
+    global _line_sieve
+    sieve = _line_sieve
+    if sieve is _UNSET:
+        sieve = _line_sieve = linesieve.LineSieve.create(sorted({literal for rule in RULES.values() for literal in rule.literals}))
+    if sieve is None:
+        return None
+    rows = text.splitlines(keepends=True)
+    found = sieve.candidates(text, rows, non_ascii=False)
+    return None if found is None else _NativeLines(text, rows, found)
 
 
 def windows(folded, starts, lines, words):
@@ -189,27 +270,31 @@ def _sieve(text, stages):
         rule = RULES.get(name)
         if rule is None or sources is None or pin_of(sources) != rule.pin:
             return 'full:catalogue', None, ()
-    count(('finder', 'python'))
-    folded = starts = None
+    view, native = None, True
     narrowed = []
     for name, run, sources in stages:
         rule = RULES[name]
         if rule.whole:
             masked = run(text, None)
             if masked is not text:
-                text, folded, starts = masked, None, None
+                text, view = masked, None
             continue
-        if folded is None:
-            folded = text.lower()
-            if len(folded) != len(text):
-                raise ValueError('lower() changed the length of the text')
-        if not any(literal in folded for literal in rule.literals):
-            continue
-        if starts is None:
-            starts = list(accumulate(map(len, text.splitlines(keepends=True)), initial=0))
-        lines = find_lines(text, folded, starts, rule.literals)
+        if view is None:
+            if native:
+                try:
+                    view = _native_lines(text)
+                except Exception as error:
+                    count(('error', type(error).__name__))
+                native = view is not None
+            if view is None:
+                view = _PythonLines(text)
+            count(('finder', 'native' if native else 'python'))
+        lines = view.lines(rule.literals)
         if rule.line is not None:
-            lines = [number for number in lines if rule.line(folded[starts[number]:starts[number + 1]])]
+            lines = [number for number in lines if rule.line(view.line(number))]
+        if not lines:
+            continue
+        folded, starts = view.folded, view.starts
         if rule.gate:
             prefix = digest_prefix(sources[0].pattern)
             if any(prefix.search(text[start:end]) for start, end in windows(folded, starts, lines, rule.words)):
@@ -229,7 +314,7 @@ def _sieve(text, stages):
             if covered < len(text):
                 narrowed.append(name)
             pieces.append(text[done:])
-            text, folded, starts = ''.join(pieces), None, None
+            text, view = ''.join(pieces), None
     return 'sieve', text, narrowed
 
 

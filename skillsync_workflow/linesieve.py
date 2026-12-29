@@ -1,4 +1,4 @@
-"""The optional native line sieve of the leak scanner (CORE-2900-R1, step S3).
+"""The optional native line sieve of the leak scanner and of the masking of secrets (`mask_sieve`).
 
 `skillsync_native.sieve(text, spec)` returns the 0-based numbers of the lines (as `str.splitlines()` numbers them) that MAY hold a match: a line
 passes when it contains one of the literals (ASCII, case-insensitive). The sieve is an optimisation and never decides: `re` still decides on
@@ -9,7 +9,8 @@ through the sieve), and the answer of the native module is validated before it i
 
 `SKILLSYNC_NATIVE`: not set or empty (auto): the sieve is used when the module is installed and fits, and any failure falls back silently to the
 full scan (the same result). `0`: never used. `1`: the module is required: a missing module, a wrong `ABI_VERSION`, an exception of `sieve()`
-an answer that fails the validation or a wrong answer to the known probe text is a `SieveError` (the caller reports it as BLOCKED), never a silent fall back. Any other value is a
+an answer that fails the validation or a wrong answer to the known probe text is a `SieveError` (the scanner reports it as BLOCKED; the masking counts it and
+finds the lines in Python), never a silent fall back. Any other value is a
 `SieveError` too. `1` binds a sieve that is built: a scan that cannot be sieved at all (a pattern of a project or of a target has no
 `prefilter`, so there are no literals) runs in full whatever the value, and a scan of commits only never builds one. The module is imported only
 here, lazily, in `_load`; it imports nothing of the package (kernel module).

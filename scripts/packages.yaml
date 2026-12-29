@@ -29,10 +29,10 @@ packages:
       - i18n
       - lazymod
       - limits
-      - linesieve         # the optional native line sieve of the leak scanner; imports only the standard library (lazily `skillsync_native`)
+      - linesieve         # the optional native line sieve of the leak scanner and of `mask_sieve`; imports only the standard library (lazily `skillsync_native`)
       - locks             # file locks and `retry_transient`; `prototype_server` carries a generated copy for its standalone form
       - machine_config
-      - mask_sieve        # the window sieve of `common.redact`; imports `secret_words` and the standard library, never `common`
+      - mask_sieve        # the window sieve of `common.redact`; imports `secret_words`, `linesieve` and the standard library, never `common`
       - netaddr           # addresses of this machine (bounded name lookup); moved from `dashboard_ports` and `dashboard_http` in M3
       - oserrors
       - pathfmt

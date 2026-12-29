@@ -19,7 +19,7 @@ from unittest import mock
 
 import test_skillsync_redact_linear as linear
 
-from skillsync_workflow import common, mask_sieve, secret_words
+from skillsync_workflow import common, linesieve, mask_sieve, secret_words
 
 ALNUM = 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0'
 VALUE = 'Hq7' + 'Lm2Zp9' + 'Xw4Rt8Kd'
@@ -84,6 +84,8 @@ class Sieve(unittest.TestCase):
                       mock.patch.object(mask_sieve, 'THRESHOLD', -1)):
             patch.start()
             self.addCleanup(patch.stop)
+        mask_sieve.reset()   # the environment is another one: the native sieve of the process is made again
+        self.addCleanup(mask_sieve.reset)
 
     def run_sieve(self, text, secrets=()):
         with mock.patch.object(mask_sieve, 'COUNTS', Counter()) as counts:
@@ -127,9 +129,13 @@ class ThresholdAndCounters(Sieve):
                 if name == 'authorization-digest':
                     self.hidden(around(sample), 'full:digest', name)
                     continue
-                self.hidden(around(sample), 'sieve', name, part=sample if name.startswith('shape:') else VALUE)
-                counts = self.run_sieve(around(sample))[1]
-                self.assertEqual(counts['finder', 'python'], 1)
+                with linear.the_variant():
+                    self.hidden(around(sample), 'sieve', name, part=sample if name.startswith('shape:') else VALUE)
+                    counts = self.run_sieve(around(sample))[1]
+                # one search for every version of the text: as given, and behind every stage that changed it, while a stage is left to read it
+                trace = common._mask_stages(around(sample), [])[1]
+                changes = sum(bool(spans) for stage, _input, spans in trace if stage not in ('secrets', 'short-pairs'))
+                self.assertEqual({key[1]: number for key, number in counts.items() if key[0] == 'finder'}, {linear.FINDER: 1 + changes})
                 stages = [key[1] for key in counts if key[0] == 'stage']
                 self.assertTrue(stages, name)
                 if name in mask_sieve.RULES:
@@ -283,6 +289,15 @@ class Catalogue(Sieve):   # K9 c, d, e, g, i
                            ('compound pat', 'GITHUB_PA' + f'T_RO: {VALUE}'), ('camel case', f'githubPat: {VALUE}'), ('pwd', f'DB_PWD = {VALUE}')):
             with self.subTest(case=name):
                 self.hidden(around(text + ' and more'), 'sieve', name)
+
+    def test_the_literals_of_every_rule_are_literals_of_the_native_sieve(self):   # K9, step R
+        searched = {name: rule.literals for name, rule in mask_sieve.RULES.items() if not rule.whole}
+        self.assertEqual(sorted(searched), sorted(name for name in self.names() if name != 'pem'))
+        for name, literals in searched.items():
+            with self.subTest(stage=name):
+                self.assertEqual(linesieve.check_literals(literals), literals)
+        with self.assertRaises(ValueError):   # the control: the check is not one that takes anything
+            linesieve.check_literals(('Bea' + 'rer',))
 
     def test_the_words_of_the_extension_are_the_words_of_the_patterns(self):   # K9 d
         rules = mask_sieve.RULES
@@ -454,6 +469,10 @@ class Windows(unittest.TestCase):
 
 class Errors(Sieve):
     TEXT = around('\n'.join([SAMPLES['url'], SAMPLES['bearer'], SAMPLES['key-value']]))
+
+    def setUp(self):
+        super().setUp()
+        os.environ[linesieve.ENV] = '0'   # these break the search of the Python finder; the native one: test_skillsync_redact_native
 
     def assert_full_and_counted(self, patch, name):
         expected = full(self.TEXT)

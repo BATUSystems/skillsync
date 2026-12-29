@@ -1,6 +1,6 @@
 # Builds the wheel of the optional native module (rust/) and imports it (job wheel); installs that same wheel next to the product and runs the
-# tests of the line sieve with it and those of the masking beside it, with no skipped test (job differential); and writes the SHA256 sums of
-# the wheels (job checksums). It only builds: nothing is published, no release asset is attached (that is a separate step by the owner, see
+# tests of the line sieve and of the masking with it, with no skipped test (job differential); and writes the SHA256 sums of the wheels (job
+# checksums). It only builds: nothing is published, no release asset is attached (that is a separate step by the owner, see
 # docs/development.md), and the jobs are not a required check. It runs when rust/, the sieve of the leak scanner, the masking or this file
 # changes and on a version tag (GitHub does not evaluate path filters for tags). Guarded by tests/test_skillsync_native_scaffold.py.
 name: rust-wheel
@@ -150,15 +150,15 @@ jobs:
           { grep -E '\.\.\. skipped' "$RUNNER_TEMP/guard-1.log" || true; } | sort > "$RUNNER_TEMP/guard-skips-1.txt"
           { grep -E '\.\.\. skipped' "$RUNNER_TEMP/guard-0.log" || true; } | sort > "$RUNNER_TEMP/guard-skips-0.txt"
           if ! diff -u "$RUNNER_TEMP/guard-skips-0.txt" "$RUNNER_TEMP/guard-skips-1.txt"; then echo "::error::the wheel changed the skipped tests of the leak scanner"; exit 1; fi
-      # The last three modules compare the masking, byte for byte, with its frozen reference (tests/redact_reference.py). The masking does not use the
-      # wheel: their green result says nothing about it.
-      - name: Tests of the sieve with the wheel (SKILLSYNC_NATIVE=1) and of the masking, no skipped test
+      # The last four modules are the tests of the masking (byte for byte against tests/redact_reference.py). `redact` never fails without the
+      # wheel, so they also check with a counter that the wheel, not the fallback, found the lines.
+      - name: Tests of the sieve and of the masking with the wheel (SKILLSYNC_NATIVE=1, no skipped test)
         env:
           SKILLSYNC_NATIVE: '1'
           PYTHONPATH: tests
         run: |
           set -o pipefail
-          "$PY" -m unittest -v tests.test_skillsync_native_sieve tests.test_skillsync_linesieve tests.test_skillsync_linesieve_native tests.test_skillsync_redact_differential tests.test_skillsync_redact_linear tests.test_skillsync_redact_sieve 2>&1 | tee "$RUNNER_TEMP/sieve.log"
+          "$PY" -m unittest -v tests.test_skillsync_native_sieve tests.test_skillsync_linesieve tests.test_skillsync_linesieve_native tests.test_skillsync_redact_differential tests.test_skillsync_redact_linear tests.test_skillsync_redact_sieve tests.test_skillsync_redact_native 2>&1 | tee "$RUNNER_TEMP/sieve.log"
           if grep -Eq '\.\.\. skipped|\(skipped=' "$RUNNER_TEMP/sieve.log"; then echo "::error::a test of the sieve or of the masking was skipped"; exit 1; fi
 
   # The SHA256 sum of the wheel of each system, as one artifact per system (rust-wheel-sha256-<os>). Nothing is attached to a release here: that is

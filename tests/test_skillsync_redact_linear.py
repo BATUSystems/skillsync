@@ -10,10 +10,28 @@ import tempfile
 import time
 import unittest
 from collections import Counter
+from contextlib import contextmanager
 from unittest import mock
 
-from skillsync_workflow import common, feedback, layers, mask_sieve, prototype, secret_words
+from skillsync_workflow import common, feedback, layers, linesieve, mask_sieve, prototype, secret_words
 from skillsync_workflow.common import redact
+
+# CORE-2120-RMASK, step R: the variant of the search for lines that a run of the masking must take, every time. Read at import, before any test
+# clears the environment. `SKILLSYNC_NATIVE=1` without the wheel still expects the native one, so that such a run fails instead of passing.
+OUTER_SWITCH = os.environ.get(linesieve.ENV)
+FINDER = 'native' if OUTER_SWITCH != '0' and (OUTER_SWITCH == '1' or linesieve._load() is not None) else 'python'
+
+
+@contextmanager
+def the_variant():
+    """The switch of the run inside a cleared environment; the native sieve of the process is forgotten on both sides."""
+    with mock.patch.dict(os.environ, {} if OUTER_SWITCH is None else {linesieve.ENV: OUTER_SWITCH}):
+        mask_sieve.reset()
+        try:
+            yield
+        finally:
+            mask_sieve.reset()
+
 
 SIZE = 100_000
 # one second at SIZE is the goal on a workstation (measured: under 0.2 s); the limit leaves room for a slow runner. The shapes with a prefix run at
@@ -167,10 +185,12 @@ class LinearTime(unittest.TestCase):
                 redact(text)
             self.assertEqual([key for key in counts if key[0] == "error"], [])
             self.assertTrue(counts["path", "sieve"] or counts["path", "full:fuse"], f"the sieve did not run: {dict(counts)}")
+            finders = {key[1]: number for key, number in counts.items() if key[0] == "finder"}
+            self.assertEqual(set(finders), {FINDER}, f"another search for lines than the one of this run: {finders}")
 
         # no secret of the real environment, and no machine config
         absent = os.path.join(tempfile.gettempdir(), "skillsync-f0-absent-config", "config.yaml")
-        with mock.patch.dict(os.environ, {"SKILLSYNC_CONFIG": absent}, clear=True):
+        with mock.patch.dict(os.environ, {"SKILLSYNC_CONFIG": absent}, clear=True), the_variant():
             self.assert_fast(call, inputs)
 
     def test_the_mask_of_reports_on_many_lines(self):
