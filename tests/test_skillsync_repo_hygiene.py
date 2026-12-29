@@ -140,8 +140,9 @@ class RepoHygieneTests(unittest.TestCase):
             cli.ensure_root_gitignore(Path(tmp), entry='.mcp.json')
             manifest = {'hooks': {'stop_tests': True}}
             with unittest.mock.patch.object(cli, 'resolve_roles', return_value=['implementer']), \
-                    unittest.mock.patch.object(cli, 'project_skills', return_value=['feature', 'milestone']):
+                    unittest.mock.patch.object(cli, 'project_skills', return_value=['feature', 'milestone']) as expanded:
                 cli.ensure_claude_gitignore(Path(tmp) / '.claude', cli.claude_gitignore_entries(manifest, {}))
+            expanded.assert_called_once()
             self.assertIn('CLAUDE.md', (Path(tmp) / '.gitignore').read_text(encoding='utf-8'))
             self.assertIn('skills/milestone', (Path(tmp) / '.claude' / '.gitignore').read_text(encoding='utf-8'))
             self.assertEqual(specs_info(Path(tmp), {}), {'tracked': False, 'archive': None, 'source': 'gitignore'})

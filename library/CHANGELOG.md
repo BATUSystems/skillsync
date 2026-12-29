@@ -16,6 +16,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
+- Instruction `BATUSystems-Skillsync.md`: the two places of the skill expansion rules point to `skillsync_workflow/projectcfg.py:expand_skills` (CORE-2120-M4).
 - **Core project settings:** the selector is configured, and the timeout of the `skillsync-unit` check is 19500 s (was 180 s). A full fallback of the `[T]` step needs `test-run --timeout 19500`.
 - **Skills and roles (PL and EN):** `smart-test`, `workflow/references/test-run.md`, `workflow/references/configuration.md`, `skillsync`; agents `test-runner` and `implementer` run the `[T]` step through `test-run --selected`.
 - **Local manifests:** `workflow.testing` and `workflow.validation` in a local manifest replace the core lists (`workflow.testing`: `rules`, `wide_paths`; `workflow.validation`: `checks`); the `selector` map stays. Remove both keys after the upgrade (see `docs/development.md`).

@@ -1145,15 +1145,15 @@ def _masked_pair(head, value):
     return f'{head}{quote}[REDACTED]{quote if closed else ""}'
 
 
-# Mirrors the constants in the `skillsync` entry script (a test keeps them identical).
+# Mirrors the constants of `projectcfg.py` (a test keeps them identical).
 WORKFLOW_SKILL = 'feature'
 LEGACY_WORKFLOW_SKILL = 'agentflow'
 WORKFLOW_COMPANIONS = ('workflow', 'pre-implement', 'smart-test', 'bugfix', 'codereview')
-# Removed skills kept as manifest aliases (mirror of `skillsync:REMOVED_SKILL_ALIASES`).
+# Removed skills kept as manifest aliases (mirror of `projectcfg:REMOVED_SKILL_ALIASES`).
 REMOVED_SKILL_ALIASES = {'go-jira': 'acli'}
 # Renamed skills whose old name resolves to the new one only while NO layer ships the old name any more:
 # a layer that still has `skills/status-board` keeps it (and `prune_managed` keeps its links) until the layer
-# is updated. Single source for both expanders: `cli.py:expand_skills` imports it from here.
+# is updated. Single source for both expanders: `projectcfg.py:expand_skills` imports it from here.
 CONDITIONAL_SKILL_ALIASES = {'status-board': 'dashboard'}
 
 
@@ -1175,7 +1175,7 @@ def _name(value):
 
 def resolve_profile_skills(manifest, library, root=None):
     """Skills of the selected profiles (merged from `workflow/skill-profiles.yaml` + `.d/` of all layers).
-    `library`: `LayerSet` (`skillsync:expand_skills` wraps its `Path` form with `as_layerset` first)."""
+    `library`: `LayerSet` (`projectcfg:expand_skills` wraps its `Path` form with `as_layerset` first)."""
     layerset = require_layerset(library, 'resolve_profile_skills')
     config = workflow_config(Path(root or '.'), manifest, layerset).get('skill_profiles', {})
     selected = strings(config.get('selected', []), 'skill_profiles.selected')
@@ -1199,7 +1199,7 @@ def resolve_profile_skills(manifest, library, root=None):
 
 
 def expand_project_skills(manifest, layerset):
-    """Expanded skill list (mirror of `skillsync:expand_skills`) for a `LayerSet`.
+    """Expanded skill list (mirror of `projectcfg:expand_skills`) for a `LayerSet`.
     Skills = union of `skills/<n>/SKILL.md` across the layers."""
     layerset = require_layerset(layerset, 'expand_project_skills')
     specs = strings(manifest.get('skills', []), 'skills') + resolve_profile_skills(manifest, layerset)

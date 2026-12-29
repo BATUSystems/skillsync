@@ -109,9 +109,12 @@ class FirstLineOfASkill(TempCase):
         layer = SimpleNamespace(id='demo')
         layerset = SimpleNamespace(skill_providers=lambda _name: [layer], resolve=lambda _path: (layer, skill))
         out = io.StringIO()
-        with mock.patch.object(cli, 'load_config', return_value={}), mock.patch.object(cli, 'resolve_project_layers', return_value=layerset), \
-                mock.patch.object(cli, 'available_skills', return_value=['alfa']), contextlib.redirect_stdout(out):
+        with mock.patch.object(cli, 'load_config', return_value={}) as load, \
+                mock.patch.object(cli, 'resolve_project_layers', return_value=layerset) as resolve, \
+                mock.patch.object(cli, 'available_skills', return_value=['alfa']) as available, contextlib.redirect_stdout(out):
             cli.cmd_list(Namespace(layers=[]))
+        for patched in (load, resolve, available):   # they isolate the machine config: `cmd_list` has to read the names of `cli`
+            patched.assert_called_once()
         return [line for line in out.getvalue().split('\n') if line.startswith('  ')]   # the output is split at `\n` only: the rare characters are part of the line
 
     def test_the_description_is_the_first_line_whole(self):

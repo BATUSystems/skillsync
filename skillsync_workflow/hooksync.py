@@ -6,6 +6,7 @@
    `clean_leftovers` removes the temporary files an interrupted run left;
  * `sync_secret_rules`: the block of `permissions.deny` rules for files with secrets (CORE-2101-A9), between its two marker rules;
  * `merge_setting`: ten sam kontrakt dla jednego klucza najwyzszego poziomu (pasek statusu `statusLine`); cudzej wartosci klucza nie nadpisuje;
+ * the closure and progress hooks of `check-closure.py`: the progress switches (`progress_wanted`, `progress_strict`), the entries `link` writes (`build_closure_hook_entry`, `build_progress_hook_entries`) and their recognisers;
  * `sync_statusline`, `statusline_findings`: opcjonalny pasek statusu (`claude.statusline: true`), jego kopia skryptu, sprawdzenie cudzego paska
    i `disableAllHooks` w trzech plikach ustawien;
  * `SPECS`, `resolve`, `build_entry`, `spec_same`: nowe hooki (kontekst sesji, straznik plikow generowanych, raport podagentow) i granica
@@ -26,7 +27,7 @@ import time
 from collections import namedtuple
 from pathlib import Path
 
-from . import boundary, claude_manifest, fsutil, guardhook
+from . import boundary, claude_manifest, fsutil, guardhook, projectcfg
 
 
 def load_settings(settings_path: Path):
@@ -109,18 +110,16 @@ def write_settings(settings_path, data, backup) -> bool:
     """The one writer of `settings.local.json`: True when written; False after a [warn] with nothing written (a boundary refusal of the file or of its
     link raises). Order: the checks, the line of the temporary file in the `.gitignore` next to the settings, the question to git, the backup, the
     atomic replacement. A link is written through only to a target that passes the boundary, is not tracked and has an ignored temporary file."""
-    from .cli import add_gitignore_entries, is_tracked, json_file_text, read_user_text  # cli importuje ten modul
-
     _check_targets(settings_path, backup)
     target = boundary.link_target(settings_path)
-    if target != settings_path and is_tracked(target):
+    if target != settings_path and projectcfg.is_tracked(target):
         print(f"[warn] {target} is tracked by git, skipping write")
         return False
     try:
-        previous = read_user_text(settings_path) if settings_path.exists() else None
-        content = json_file_text(data, previous or "").encode("utf-8")
+        previous = projectcfg.read_user_text(settings_path) if settings_path.exists() else None
+        content = projectcfg.json_file_text(data, previous or "").encode("utf-8")
         try:
-            add_gitignore_entries(settings_path.parent / ".gitignore", [TMP_IGNORE])
+            projectcfg.add_gitignore_entries(settings_path.parent / ".gitignore", [TMP_IGNORE])
         except boundary.BoundaryError:
             print(f"[warn] {settings_path}: nothing written, the line {TMP_IGNORE} could not be added to {settings_path.parent / '.gitignore'}")
             return False
@@ -145,7 +144,6 @@ def write_settings(settings_path, data, backup) -> bool:
 def clean_leftovers(project_dir, dry_run=False) -> None:
     """Removes the temporary files (regular files and links, never a directory) of the settings write that are older than a minute (left by an interrupted run), next to the settings file and, when
     it is a link inside the project, next to its target. Tracked files stay."""
-    from .cli import is_tracked
     settings_path = Path(project_dir) / SETTINGS
     directories = [settings_path.parent]
     if boundary.is_link(settings_path) and boundary.refusal(project_dir, settings_path) is None:
@@ -158,7 +156,7 @@ def clean_leftovers(project_dir, dry_run=False) -> None:
                     continue   # never a directory: only a file of the writer or a link of that name
             except OSError:
                 continue
-            if is_tracked(path):
+            if projectcfg.is_tracked(path):
                 print(f"[warn] {path} is tracked by git, skipping removal")
                 continue
             boundary.check_entry(path)
@@ -231,8 +229,6 @@ def sync_secret_rules(project_dir, manifest, dry_run=False) -> None:
     """Writes `apply_secret_rules` to the settings file: one write, none when nothing changes (the entry of the guard of commands usually carries the
     same change in its own write; this step covers every other case: no hook script, `claude: false`). Wrong types, a tracked file and stray markers
     (which never delimit anything) get a warning."""
-    from .cli import is_tracked
-
     settings_path = Path(project_dir) / SETTINGS
     want = secrets_wanted(manifest)
     if not want and not settings_path.exists():
@@ -263,7 +259,7 @@ def sync_secret_rules(project_dir, manifest, dry_run=False) -> None:
         print(f"[warn] {settings_path}: a stray marker of the secret rules outside our block; nothing it delimits is removed (remove the marker by hand)")
     if updated == existing:
         return
-    if settings_path.exists() and is_tracked(settings_path):
+    if settings_path.exists() and projectcfg.is_tracked(settings_path):
         print(f"[warn] {settings_path} is tracked by git, skipping write")
         return
     if moved:
@@ -284,8 +280,6 @@ def merge_entry(settings_path, event, entry, ours, want, dry_run, backup="overwr
     `same(groups)` (domyslnie: nasze hooki rowne `entry["hooks"]`) rozstrzyga, czy wpis jest aktualny (np. takze matcher);
     `drop` (slownik) usuwa przy `not want` klucze najwyzszego poziomu o dokladnie tych wartosciach (nasze `attribution`). `secret_rules` (manifest): blok
     regul sekretow (`apply_secret_rules`) trafia do tego samego zapisu co wpis, wiec argumenty haka i blok zmieniaja sie razem."""
-    from .cli import is_tracked  # cli importuje ten modul
-
     settings_path = Path(settings_path)
     if not want and not settings_path.exists():
         return True
@@ -332,7 +326,7 @@ def merge_entry(settings_path, event, entry, ours, want, dry_run, backup="overwr
 
     if updated == existing:
         return not want
-    if settings_path.exists() and is_tracked(settings_path):
+    if settings_path.exists() and projectcfg.is_tracked(settings_path):
         print(f"[warn] {settings_path} is tracked by git, skipping write")
         return False
     if moved:
@@ -349,8 +343,6 @@ def merge_setting(settings_path, key, value, is_ours, want, dry_run, backup="ear
 
     `is_ours(wartosc)` rozpoznaje nasza wartosc klucza. Cudza wartosc nigdy nie jest nadpisana ani usuwana: przy `want` to [warn] z nazwa pliku i False.
     Sekcja `hooks` i inne klucze zostaja; plik sledzony przez git nie jest zapisywany; `backup`: jak w `merge_entry`."""
-    from .cli import is_tracked  # cli importuje ten modul
-
     settings_path = Path(settings_path)
     if not want and not settings_path.exists():
         return True
@@ -373,7 +365,7 @@ def merge_setting(settings_path, key, value, is_ours, want, dry_run, backup="ear
         updated[key] = json.loads(json.dumps(value))
     else:
         del updated[key]
-    if settings_path.exists() and is_tracked(settings_path):
+    if settings_path.exists() and projectcfg.is_tracked(settings_path):
         print(f"[warn] {settings_path} is tracked by git, skipping write")
         return False
     _check_targets(settings_path, backup)
@@ -381,6 +373,63 @@ def merge_setting(settings_path, key, value, is_ours, want, dry_run, backup="ear
         print(f"[dry-run] Would update: {settings_path}")
         return not want
     return write_settings(settings_path, updated, backup) and not want
+
+
+# --------------------------------------------------------------------------------------------------------------------------
+# The closure and progress hooks of check-closure.py (K17): the progress switches, the entries `link` writes and their recognisers.
+# --------------------------------------------------------------------------------------------------------------------------
+CLOSURE_HOOK = ".claude/hooks/check-closure.py"
+PROGRESS_FLAG = "--progress"
+
+
+def progress_wanted(manifest: dict, config: dict) -> bool:
+    """Przypomnienie o `checkpoints.md` (PostToolUse `git commit` i UserPromptSubmit): projekty z `feature`, wylaczane przez `hooks.progress_nudge: false`.
+    Niezalezne od `hooks.plan_nudge`."""
+    hooks_config = manifest.get("hooks")
+    disabled = isinstance(hooks_config, dict) and hooks_config.get("progress_nudge") is False
+    return projectcfg.claude_enabled(manifest) and projectcfg.has_feature(manifest, config) and not disabled
+
+
+def progress_strict(manifest: dict, config: dict) -> bool:
+    """`hooks.progress_nudge: strict`: dodatkowy wpis `Stop --progress` (jednorazowa blokada); domyslnie wylaczony."""
+    hooks_config = manifest.get("hooks")
+    return progress_wanted(manifest, config) and isinstance(hooks_config, dict) and hooks_config.get("progress_nudge") == "strict"
+
+
+def build_closure_hook_entry(config: dict, extra_args: tuple = ()) -> dict:
+    # Korzen z git: $CLAUDE_PROJECT_DIR to katalog startu sesji, czesto podkatalog; brak skryptu konczy sie exit 0.
+    python_command = shlex.quote(config.get("python_command", "python3"))
+    # `--cli`: argv tego skillsync (jak w session-context), zeby hook wolal `plan-fresh` bez zgadywania PATH.
+    from .selfcmd import hook_argv_json
+    cli_args = shlex.join(["--cli", hook_argv_json(), *extra_args])
+    command = (f'f="$(git -C "${{CLAUDE_PROJECT_DIR:-.}}" rev-parse --show-toplevel 2>/dev/null)/{CLOSURE_HOOK}"; '
+               f'if [ -f "$f" ]; then {python_command} "$f" {cli_args}; fi')
+    return {"matcher": "", "hooks": [{"type": "command", "command": command, "timeout": 10}]}
+
+
+def build_progress_hook_entries(config: dict) -> dict:
+    """Wpisy przypomnienia o postepie, oznaczone argumentem `--progress`: PostToolUse (`Bash`, filtr `git commit *`), UserPromptSubmit
+    i (tylko `strict`) Stop."""
+    command = build_closure_hook_entry(config, (PROGRESS_FLAG,))["hooks"][0]["command"]
+    hook = {"type": "command", "command": command, "timeout": 5}
+    return {"PostToolUse": {"matcher": "Bash", "hooks": [{**hook, "if": "Bash(git commit *)"}]},
+            "UserPromptSubmit": {"matcher": "", "hooks": [hook]},
+            "Stop": {"matcher": "", "hooks": [hook]}}
+
+
+def _closure_script_hook(hook: dict) -> bool:
+    return (isinstance(hook, dict) and hook.get("type") == "command"
+            and CLOSURE_HOOK in str(hook.get("command", "")))
+
+
+def is_progress_hook(hook: dict) -> bool:
+    """Wpis przypomnienia o postepie: ten sam skrypt z argumentem `--progress`."""
+    return _closure_script_hook(hook) and re.search(rf"\s{PROGRESS_FLAG}(?:;|\s|$)", str(hook.get("command", ""))) is not None
+
+
+def is_closure_hook(hook: dict) -> bool:
+    """Wpis Stop albo PostToolUse `Agent|Task` tego skryptu; wpisy `--progress` maja osobny rozpoznawacz."""
+    return _closure_script_hook(hook) and not is_progress_hook(hook)
 
 
 # --------------------------------------------------------------------------------------------------------------------------
@@ -452,8 +501,7 @@ def problem_text(key):
 
 def effective_values(manifest, config) -> dict:
     """The effective values of the hook keys of a manifest read with the skills of `config`."""
-    from . import cli
-    return resolve(manifest, cli.project_skills(manifest, config))[0]
+    return resolve(manifest, projectcfg.project_skills(manifest, config))[0]
 
 
 def commit_mode(manifest, skills):
@@ -463,16 +511,14 @@ def commit_mode(manifest, skills):
 
 def wanted(manifest, config) -> bool:
     """True when `link` installs at least one of the hooks of this module or the commit boundary (so `.skillsync/` has to be ignored)."""
-    from . import cli
-    if not cli.claude_enabled(manifest):
+    if not projectcfg.claude_enabled(manifest):
         return False
     values = effective_values(manifest, config)
     return any(is_on(value) for value in values.values())
 
 
 def gitignore_entries(manifest, config) -> list:
-    from . import cli
-    if not cli.claude_enabled(manifest):
+    if not projectcfg.claude_enabled(manifest):
         return []
     values = effective_values(manifest, config)
     entries = [f"hooks/{spec.script}" for spec in SPECS if is_on(values[spec.key])]
@@ -611,8 +657,7 @@ def guard_same(entry):
 
 def copy_script(project_dir, config, name, dry_run=False) -> bool:
     """Copies a hook from the library (core layer); True when the script is (in dry-run: would be) in place."""
-    from . import cli
-    found = cli.config_layers(config).resolve(f"hooks/{name}")
+    found = projectcfg.config_layers(config).resolve(f"hooks/{name}")
     if found is None:
         print(f"[warn] Missing hook script in library: hooks/{name} (core layer)")
         return False
@@ -635,10 +680,9 @@ def copy_script(project_dir, config, name, dry_run=False) -> bool:
 
 
 def remove_script(project_dir, name, dry_run=False) -> None:
-    from . import cli
     dest = Path(project_dir) / HOOKS_DIR / name
     if dest.is_file() and not dest.is_symlink():
-        if cli.is_tracked(dest):
+        if projectcfg.is_tracked(dest):
             print(f"[warn] {dest} is tracked by git, skipping removal")
             return
         boundary.check(dest, "removal")
@@ -658,11 +702,10 @@ def _has_entry(settings_path, spec) -> bool:
 def sync_hooks(project_dir, manifest, config, dry_run=False) -> None:
     """Installs or removes the new hooks: the entry only with its script, the script goes after its entry is removed. The entries are merged with the
     earliest backup policy; an off hook that has no entry and no script is not touched at all (a broken settings file stays silent)."""
-    from . import cli
-    if not cli.claude_enabled(manifest):
+    if not projectcfg.claude_enabled(manifest):
         return
     project_dir = Path(project_dir)
-    values, problems = resolve(manifest, cli.project_skills(manifest, config))
+    values, problems = resolve(manifest, projectcfg.project_skills(manifest, config))
     for key in problems:
         print(f"[warn] {problem_text(key)}")
     settings_path = project_dir / SETTINGS
@@ -686,12 +729,11 @@ def remove_ours(project_dir, dry_run=False, config=None) -> None:
     """`claude: false` (K10): removes every entry of ours (closure, guards, the new hooks, the status line), the host setting `attribution` when it is ours, and then our scripts.
     Foreign entries, keys and files stay (a status line script is removed only by the rule of `_remove_bar`); a tracked or unreadable settings file is not written
     and the scripts then stay (no dangling entry)."""
-    from . import cli
     project_dir = Path(project_dir)
     settings_path = project_dir / SETTINGS
     attribution = {"attribution": dict(guardhook.ATTRIBUTION_SETTING)}
-    targets = [("Stop", cli.is_closure_hook, None), ("PostToolUse", cli.is_closure_hook, None), ("PostToolUse", cli.is_progress_hook, None),
-               ("UserPromptSubmit", cli.is_progress_hook, None), ("Stop", cli.is_progress_hook, None), ("PreToolUse", guardhook.is_guard_hook, attribution)] + [(spec.event, is_ours(spec), None) for spec in SPECS]
+    targets = [("Stop", is_closure_hook, None), ("PostToolUse", is_closure_hook, None), ("PostToolUse", is_progress_hook, None),
+               ("UserPromptSubmit", is_progress_hook, None), ("Stop", is_progress_hook, None), ("PreToolUse", guardhook.is_guard_hook, attribution)] + [(spec.event, is_ours(spec), None) for spec in SPECS]
     if settings_path.exists():
         for event, ours, drop in targets:
             if not merge_entry(settings_path, event, None, ours, False, dry_run, backup="earliest", drop=drop):
@@ -818,8 +860,7 @@ def bar_blockers(project_dir, home=None) -> list:
 
 
 def _library_copy(config, name):
-    from . import cli
-    found = cli.config_layers(config).resolve(f"hooks/{name}") if config is not None else None
+    found = projectcfg.config_layers(config).resolve(f"hooks/{name}") if config is not None else None
     return Path(found[1]) if found else None
 
 
@@ -888,7 +929,6 @@ def sync_statusline(project_dir, manifest, config, dry_run=False) -> None:
         for _label, text in blockers:
             print(f"[warn] {text}; " + ("removed the skillsync status line entry" if removed else "the status line of skillsync is not installed"))
         return
-    from . import cli
     script = bar_script(project_dir)
     if script.is_file() and not script.is_symlink() and not _script_is_ours(project_dir, config, STATUSLINE_SCRIPT):
         print(f"[warn] {script}: a foreign script of that name exists and was not overwritten; the status line of skillsync is not installed")
@@ -900,13 +940,13 @@ def sync_statusline(project_dir, manifest, config, dry_run=False) -> None:
     current = existing.get(STATUSLINE_KEY)
     if bar_current(project_dir, current):
         value = current   # up to date: the interpreter does not count, the file stays byte for byte
-    elif settings_path.exists() and cli.is_tracked(settings_path):
+    elif settings_path.exists() and projectcfg.is_tracked(settings_path):
         print(f"[warn] {settings_path} is tracked by git, skipping write")
         return
     copied = copy_script(project_dir, config, STATUSLINE_SCRIPT, dry_run)
     merge_setting(settings_path, STATUSLINE_KEY, value, bar_is_ours(project_dir), copied, dry_run, backup="earliest")
     if copied:
-        cli.ensure_claude_gitignore(project_dir / ".claude", [f"hooks/{STATUSLINE_SCRIPT}", "settings.local.json", "settings.local.json.skillsync-backup"], dry_run=dry_run)
+        projectcfg.ensure_claude_gitignore(project_dir / ".claude", [f"hooks/{STATUSLINE_SCRIPT}", "settings.local.json", "settings.local.json.skillsync-backup"], dry_run=dry_run)
 
 
 def statusline_findings(root, manifest, layerset=None, home=None):
@@ -981,8 +1021,7 @@ def _python_command(python_command):
     if python_command is not None:
         return python_command
     try:
-        from . import cli
-        return cli.load_config(optional=True).get("python_command", "python3")
+        return projectcfg.load_config(optional=True).get("python_command", "python3")
     except Exception:   # no readable machine config: the default of `link`
         return "python3"
 
@@ -990,14 +1029,13 @@ def _python_command(python_command):
 def progress_findings(data, manifest, config, python_command):
     """Warnings about the progress reminder entries (`check-closure.py --progress`: PostToolUse `git commit`, UserPromptSubmit and, in `strict`, Stop):
     a missing entry, a drift from what `link` writes (the generator's own function; the argv of the CLI is not compared) and an entry left after
-    the manifest switched it off. The generator is imported on use (hooksync stays below `cli`)."""
-    from . import cli
-    entries = cli.build_progress_hook_entries({**config, "python_command": python_command})
-    wanted = cli.progress_wanted(manifest, config)
-    wanted_events = {"PostToolUse", "UserPromptSubmit"} | ({"Stop"} if cli.progress_strict(manifest, config) else set())
+    the manifest switched it off."""
+    entries = build_progress_hook_entries({**config, "python_command": python_command})
+    wanted = progress_wanted(manifest, config)
+    wanted_events = {"PostToolUse", "UserPromptSubmit"} | ({"Stop"} if progress_strict(manifest, config) else set())
     found = []
     for event in ("PostToolUse", "UserPromptSubmit", "Stop"):
-        installed = _our_hooks(data, event, cli.is_progress_hook)
+        installed = _our_hooks(data, event, is_progress_hook)
         if not (wanted and event in wanted_events):
             if installed:
                 found.append(("warning", f"{HOOKS_DIR}/check-closure.py", f"The {event} progress entry (check-closure.py --progress) is off in the manifest (hooks.progress_nudge or no feature skill) but still installed; run `skillsync link`"))
@@ -1007,8 +1045,8 @@ def progress_findings(data, manifest, config, python_command):
             continue
         entry = entries[event]
         groups = data["hooks"][event]
-        same = closure_same(entry, cli.is_progress_hook)(groups) and all(
-            group.get("matcher") == entry["matcher"] for group in groups if any(cli.is_progress_hook(hook) for hook in group.get("hooks", [])))
+        same = closure_same(entry, is_progress_hook)(groups) and all(
+            group.get("matcher") == entry["matcher"] for group in groups if any(is_progress_hook(hook) for hook in group.get("hooks", [])))
         if not same or len(installed) != 1:
             found.append(("warning", f"{HOOKS_DIR}/check-closure.py", f"The {event} progress entry (check-closure.py --progress) differs from what `skillsync link` writes (matcher, filter, timeout, interpreter or a path that no longer exists); run `skillsync link`"))
     return found
@@ -1059,9 +1097,8 @@ def doctor_findings(root, manifest, skills, layerset=None, python_command=None):
             continue
         shown = "on" if spec.key == "session_context" else f"mode {value}"
         found.append(("info", rel, f"Hook {spec.event} active ({spec.key}): {shown}"))
-    from . import cli
     try:
-        config = cli.load_config(optional=True)
+        config = projectcfg.load_config(optional=True)
     except Exception:   # no readable machine config: what `link` would write is not known, and other findings report the config
         config = None
     if config is not None:

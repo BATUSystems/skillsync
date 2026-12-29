@@ -671,7 +671,7 @@ class ReleaseCodes(unittest.TestCase):
 # --------------------------------------------------------------------------- K17: expansion and translation
 
 class Expansion(LayersCase):
-    """K17 on the real library (both layers), in `cli.py:expand_skills` and `common.py:expand_project_skills`."""
+    """K17 on the real library (both layers), in `projectcfg.py:expand_skills` and `common.py:expand_project_skills`."""
 
     def setUp(self):
         super().setUp()
@@ -722,7 +722,7 @@ class Expansion(LayersCase):
             found = original(manifest, library)
             return found + ['milestone'] if found else found
 
-        # `expand_project_skills` and `cli.py:expand_skills` both read the name of `common`
+        # `expand_project_skills` and `projectcfg.py:expand_skills` both read the name of `common`
         with unittest.mock.patch.object(workflow_common, 'resolve_profile_skills', with_milestone):
             self.assertTrue(self.pulled_in())
 

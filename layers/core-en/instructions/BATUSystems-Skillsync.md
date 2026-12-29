@@ -6,7 +6,7 @@
 
 ## Critical workflow
 - Tests (cwd repo): `python3 -m unittest discover -s tests -p 'test_skillsync*.py'`. After changing Python: `python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/dashboard/*.py skillsync_workflow/security/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py`; after changing `skillsync-ctl`: `bash -n skillsync-ctl`.
-- The skill expansion rules (alias `agentflow`→`feature`, companions, tags) exist in TWO places: `skillsync_workflow/cli.py:expand_skills` and `skillsync_workflow/common.py:expand_project_skills`. Change both; `tests/test_skillsync_dispatch.py` guards them.
+- The skill expansion rules (alias `agentflow`→`feature`, companions, tags) exist in TWO places: `skillsync_workflow/projectcfg.py:expand_skills` and `skillsync_workflow/common.py:expand_project_skills`. Change both; `tests/test_skillsync_dispatch.py` guards them.
 - Check new `link` behaviour first with `skillsync link <test-project> --dry-run` (recipe in `docs/development.md`). `link`/`instructions`/`push` without a path touch ALL projects from `discover_paths`.
 - After changing the generator: `skillsync-ctl restart` (the service runs on the code from the moment it started). For multi-stage library changes: `skillsync-ctl stop`, then `start` — watch links every change automatically.
 - Do not hand-edit generated files in projects (`CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`, `.codex/*`, `.claude/agents|skills`). Change the library and run `skillsync link`; `push` moves local instructions to the library.
