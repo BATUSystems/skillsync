@@ -5,9 +5,9 @@ lessons:
     tags: [skillsync, redact, secrets, markdown, dashboard, renderer, review]
     paths: ['skillsync_workflow/common.py', 'skillsync_workflow/doctext.py', 'skillsync_workflow/dashboard/http.py', 'tests/test_skillsync_markdown_source_secret.py']
   - path: maska-sekretow-ksztalty-sita-i-fail-open.md
-    title: "Maska sekretów: kształty tokenów w jednym miejscu, sita literałów zamiast regexów na całym tekście, a każda ścieżka błędu ma zostawić maskę włączoną"
+    title: "Maska sekretów: kształty tokenów w jednym miejscu, sita i okna zamiast regexów na całym tekście, a każda ścieżka błędu ma zostawić maskę włączoną"
     tags: [skillsync, redact, secrets, tokens, performance, windows, unicode, fail-open, review]
-    paths: ['skillsync_workflow/secret_words.py', 'skillsync_workflow/common.py', 'skillsync_workflow/feedback.py', 'skillsync_workflow/retro.py', 'skillsync_workflow/prototype.py', 'tests/test_skillsync_redact_shapes.py', 'tests/test_skillsync_redact_invisible.py', 'tests/test_skillsync_redact_env.py', 'tests/test_skillsync_redact_windows.py', 'tests/test_skillsync_scan_shapes.py', 'tests/test_skillsync_redact_gaps.py']
+    paths: ['skillsync_workflow/secret_words.py', 'skillsync_workflow/common.py', 'skillsync_workflow/feedback.py', 'skillsync_workflow/retro.py', 'skillsync_workflow/prototype.py', 'tests/test_skillsync_redact_shapes.py', 'tests/test_skillsync_redact_invisible.py', 'tests/test_skillsync_redact_env.py', 'tests/test_skillsync_redact_windows.py', 'tests/test_skillsync_scan_shapes.py', 'tests/test_skillsync_redact_gaps.py', 'skillsync_workflow/mask_sieve.py', 'tests/test_skillsync_redact_sieve.py', 'tests/test_skillsync_redact_native.py']
   - path: maska-logu-w-ujsciu-nie-w-wywolaniach.md
     title: "Log maskuj w ujściu, nie w wywołaniach: nowe wywołanie `log` bez maski przecieka, a maska po cięciu tekstu może nie złapać sekretu"
     tags: [skillsync, dashboard, logs, redact, secrets, fail-open, stderr]
@@ -519,7 +519,7 @@ lessons:
   - path: sito-przed-regexem-musi-byc-warunkiem-koniecznym.md
     title: "Sito przed regexem musi być warunkiem koniecznym wzorca: casefold zamiast lower, bez liter wrażliwych na wielkość w słowie sita, a test różnicowy z zamrożonym starym kodem"
     tags: [skillsync, secrets, masking, regex, performance, unicode, tests]
-    paths: ['skillsync_workflow/common.py', 'tests/test_skillsync_redact_differential.py', 'tests/test_skillsync_redact_linear.py', 'tests/perfpy_reference.py']
+    paths: ['skillsync_workflow/common.py', 'tests/test_skillsync_redact_differential.py', 'tests/test_skillsync_redact_linear.py', 'tests/perfpy_reference.py', 'skillsync_workflow/mask_sieve.py', 'tests/redact_reference.py']
   - path: libyaml-nie-jest-zamiennikiem-czystego-loadera-pyyaml.md
     title: "libyaml nie jest zamiennikiem czystego loadera PyYAML: inne wyniki na kilku konstrukcjach, segfault przy głębokim zagnieżdżeniu; czytaj przez load_yaml z bramką"
     tags: [skillsync, yaml, pyyaml, libyaml, performance, parser, recursion]

@@ -126,6 +126,11 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
   `docs/**`, `README`, `LICENSE`, `NOTICE`). Atrybucje nie są blokowane.
 - **Źródło:** spec A, K8 i D40, 2026-11-05.
 
+### sito okien (maska)
+- **Znaczenie:** przyspieszenie maski sekretów: etapy maski biegną tylko na oknach linii wokół słów wyzwalających; wynik jak z pełnego przebiegu. „Bezpiecznik”: dopasowanie na brzegu okna odrzuca wynik sita. „Wzorzec zamrożony”: kopia maski z ustalonego commita do testu różnicowego.
+- **Nie oznacza:** sita linii `linesieve` (skaner wycieków; w masce tylko znajduje linie).
+- **Źródło:** `docs/security.md`, `skillsync_workflow/mask_sieve.py`, 2026-12-29.
+
 ## Granice kodu
 
 Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca, wyjątek zgodności (`compat`): [pakiety](pakiety-i-mapa-wiedzy.md); [budżet rozmiaru pliku warstwy](library-budgets.md).

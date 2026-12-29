@@ -43,7 +43,9 @@ i `skillsync status --json` bez zmian; dashboardowy `plans[]` (schema 1) ma pola
 - Nowy klucz `dashboard.plans` (plany z innego repozytorium, tylko odczyt): w manifeście lista korzeni, w configu maszyny allowlista `dashboard.plans.roots`; bez obu nic się nie zmienia
   ([manifest](manifest.md#sekcja-dashboard), [configuration](configuration.md#pozostałe-klucze)). **Rdzeń 2.11.x nie zna klucza `plans`:** `dashboard serve` w projekcie z manifestem zawierającym `dashboard.plans`
   kończy się tam BLOCKED z nazwą klucza (`doctor` ostrzega), więc dopisz go dopiero, gdy wszystkie maszyny projektu mają 2.12.0.
-- Nowe moduły płaskie w pakiecie `workflow`: `plan_worktree_link`, `dashboard_plan_sources`, `dashboard_plans_api` ([architecture](architecture.md)).
+- Maska sekretów używa opcjonalnego modułu `skillsync_native`, gdy jest zainstalowany (dotąd tylko skaner wycieków). Wynik maski jest ten sam bez modułu i ze sprawnym modułem, ale moduł, który przejdzie kontrole i pominie linię, zostawiłby
+  w niej sekret: instaluj tylko koło ze sprawdzoną sumą. `SKILLSYNC_NATIVE=0` wyłącza moduł w obu miejscach, a `1` wymaga go tylko w skanerze ([security](security.md)).
+- Nowe moduły płaskie w pakiecie `workflow`: `plan_worktree_link`, `dashboard_plan_sources`, `dashboard_plans_api`, a w jądrze `mask_sieve` ([architecture](architecture.md)).
 - Nazwy, które `cli` re-eksportuje z `projectcfg` i `hooksync` (33 aliasy, np. `expand_skills`, `claude_enabled`), działają do 2.13.x włącznie; usunięcie najwcześniej w 2.14.0. Skrypty i wtyczki importujące je z `skillsync_workflow.cli` przejdź na `skillsync_workflow.projectcfg` albo `skillsync_workflow.hooksync` ([architecture](architecture.md)).
 
 1. Zatrzymaj procesy na starym kodzie: usługę watch (`skillsync-ctl stop`, Linux) i serwery (`skillsync servers stop --all`).
