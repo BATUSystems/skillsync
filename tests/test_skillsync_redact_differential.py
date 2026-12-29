@@ -302,7 +302,7 @@ class SieveMutantsAreSeen(unittest.TestCase):
                 self.assertGreater(self.differences(lambda text, secrets, change=change: sieved(text, secrets, **change)), 0)
 
     def test_the_patterns_behind_the_sieves_are_the_ones_the_sieves_were_written_for(self):
-        """A sieve states what every match of its pattern holds. A changed pattern fails here: check its sieve in `common._mask_text`,
+        """A sieve states what every match of its pattern holds. A changed pattern fails here: check its sieve in the stages of `common._run_stages`,
         extend the corpus, then change the reference."""
         for name in ('URL_CREDENTIALS', 'AUTHORIZATION', 'AUTHORIZATION_DIGEST', 'BEARER', 'SECRET_KEY_VALUE'):
             with self.subTest(pattern=name):
