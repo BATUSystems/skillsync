@@ -109,16 +109,19 @@ class DecideTests(unittest.TestCase):
 
 
 class PlanTests(unittest.TestCase):
-    def test_full_matrix_is_the_seventeen_cells_with_shards_per_system(self):
+    def test_full_matrix_is_the_thirteen_cells_with_shards_per_system(self):
         cells = ci_plan.full_cells()
-        self.assertEqual(len(cells), 17)
+        # CORE-2130-CI-MACOS: the set is written out, not read from a constant of the plan (more macOS jobs wait for a runner until GitHub cancels them)
+        self.assertEqual({cell for cell in cells if cell[0] == 'macos-latest'}, {('macos-latest', '3.13', 'copy'), ('macos-latest', '3.12', 'symlink')})
+        self.assertEqual(len(cells), 13)
         self.assertNotIn(('windows-latest', '3.12', 'symlink'), cells)
-        self.assertNotIn(('macos-latest', '3.14', 'copy'), cells)
         self.assertIn(('ubuntu-latest', '3.14', 'symlink'), cells)
         result = ci_plan.plan('push', 'main', set(), '', 'HEAD', ROOT)
         self.assertEqual(result['tier'], 'full')
         include = result['matrix']['include']
-        self.assertEqual(len(include), sum(ci_plan.SHARDS_BY_OS[c[0]] for c in cells))
+        shards = ci_plan.SHARDS_BY_OS
+        self.assertEqual(len(include), 8 * shards['ubuntu-latest'] + 3 * shards['windows-latest'] + 2 * shards['macos-latest'])
+        self.assertEqual(len(include), 47)
         self.assertEqual(result['modules'], [])
         for item in include:
             self.assertEqual(item['shards'], ci_plan.SHARDS_BY_OS[item['os']])

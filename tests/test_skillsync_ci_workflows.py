@@ -136,15 +136,16 @@ def problems_matrix(ci, cells=None):
     if "fromJSON(needs.plan.outputs.matrix)" not in "".join(str(matrix).split()):
         errs.append(f"matrix not taken from the plan output: {matrix}")
     cells = ci_plan.full_cells() if cells is None else cells
-    if len(cells) != 17:
-        errs.append(f"liczba kombinacji {len(cells)} != 17")
+    if len(cells) != 13:
+        errs.append(f"liczba kombinacji {len(cells)} != 13")
     if any(c[0] == "windows-latest" and c[2] == "symlink" for c in cells):
         errs.append("kombinacja windows x symlink nie jest wykluczona")
     keys = {(c[0], str(c[1]), c[2]) for c in cells}
-    # The full matrix keeps every combination; which of them block is decided by `informational` of the plan (the test below), not by this set.
-    want = ({(o, p, m) for o in ("ubuntu-latest", "macos-latest") for p in ("3.11", "3.12", "3.13") for m in ("symlink", "copy")}
+    # The full matrix: every combination of Ubuntu, Windows in the copy mode without 3.14, and two macOS cells (CORE-2130-CI-MACOS: the runner limit).
+    # Which of them block is decided by `informational` of the plan (the test below), not by this set.
+    want = ({("ubuntu-latest", p, m) for p in ("3.11", "3.12", "3.13", "3.14") for m in ("symlink", "copy")}
             | {("windows-latest", p, "copy") for p in ("3.11", "3.12", "3.13")}
-            | {("ubuntu-latest", "3.14", m) for m in ("symlink", "copy")})
+            | {("macos-latest", "3.13", "copy"), ("macos-latest", "3.12", "symlink")})
     if keys != want:
         errs.append(f"zbiór kombinacji różni się od oczekiwanego: brak {sorted(want - keys)}, nadmiar {sorted(keys - want)}")
     if not set(ci_plan.release_cells()) <= set(cells) or len(ci_plan.release_cells()) != 6:
@@ -594,8 +595,8 @@ class MutationTests(unittest.TestCase):
     def mut(self):
         return copy.deepcopy(self.ci), copy.deepcopy(self.smoke)
 
-    def test_expand_matrix_has_seventeen(self):
-        self.assertEqual(len(ci_plan.full_cells()), 17)
+    def test_the_full_matrix_has_thirteen_cells(self):
+        self.assertEqual(len(ci_plan.full_cells()), 13)
         self.assertEqual(len(expand_matrix({"os": ["a", "b"], "mode": ["x"], "exclude": [{"os": "b"}], "include": [{"os": "c"}]})), 2)
 
     def test_the_informational_cells_come_from_the_plan_and_the_expression_is_exact(self):
@@ -611,8 +612,20 @@ class MutationTests(unittest.TestCase):
 
     def test_drop_matrix_combination(self):
         ci, _ = self.mut()
-        cells = [c for c in ci_plan.full_cells() if c != ("macos-latest", "3.12", "copy")]
+        self.assertEqual(problems_matrix(ci, ci_plan.full_cells()), [])
+        cells = [c for c in ci_plan.full_cells() if c != ("macos-latest", "3.12", "symlink")]
+        self.assertEqual(len(cells), len(ci_plan.full_cells()) - 1)
         self.assertTrue(problems_matrix(ci, cells))
+
+    def test_a_third_or_another_macos_cell_is_a_problem(self):
+        ci, _ = self.mut()
+        cells = ci_plan.full_cells()
+        self.assertEqual(problems_matrix(ci, cells), [])
+        self.assertTrue(problems_matrix(ci, cells + [("macos-latest", "3.11", "symlink")]))
+        swapped = [("macos-latest", "3.12", "copy") if c == ("macos-latest", "3.12", "symlink") else c for c in cells]
+        self.assertNotEqual(swapped, cells)
+        self.assertEqual(len(swapped), len(cells))      # the same number of cells: only the set tells them apart
+        self.assertTrue(any("zbiór kombinacji" in error for error in problems_matrix(ci, swapped)))
 
     def test_remove_windows_exclusion(self):
         ci, _ = self.mut()
