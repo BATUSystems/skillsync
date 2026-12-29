@@ -3,7 +3,7 @@
 # 13 komórek, w tym dwie macOS), `release` (PR z gałęzi release/*, etykieta ci:full, zmiana rdzenia generatora/CI: wszystkie moduły, 6 komórek: Ubuntu 4, jedna macOS, jedna Windows), `selected` (moduły
 # z scripts/merge_modules.py na 4 komórkach) albo `docs` (tylko dokumenty). Komórki `full` i `release` są dzielone na shardy zależnie od systemu
 # (ubuntu 4, windows 3, macos 3; scripts/ci_shards.py): darmowa organizacja ma ok. 20 równoległych jobów, w tym ok. 5 macOS, dlatego `release` i `selected` mają
-# jedną komórkę macOS (3.13, copy, blokująca); `full` dodaje macOS 3.12 symlink oraz Windows 3.11 i 3.12 (informacyjnie), a przed READY biegnie pełny bieg
+# jedną komórkę macOS (3.13, copy, blokująca); `full` dodaje Ubuntu 3.12 i 3.13 (oba tryby) oraz informacyjne macOS 3.12 symlink i Windows 3.11 i 3.12, a przed READY biegnie pełny bieg
 # lokalny na maszynach macOS (3.11, oba tryby) i Windows właściciela; macOS 3.12 copy i 3.13 symlink nie biegną nigdzie. Które komórki nie blokują, mówi plan (`informational` w macierzy). Wymaganym checkiem rulesetu jest
 # zadanie zbiorcze `tests`, nie pojedyncze `test (...)`: nazwy zadań testowych zależą od poziomu i shardu.
 # Skipy testów są sprawdzane według tests/skip-baseline.json (klucz <system>/<tryb>) przez scripts/check_skips.py.
