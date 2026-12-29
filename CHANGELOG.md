@@ -61,6 +61,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - The dashboard server process masked environment secrets in its log only partly: exception texts of routes, the embedded prototype app (including internal-error tracebacks), the tracebacks the HTTP servers of the process (page, team identity TLS and prototype origin sockets) print for an exception that left the handling of a request, and the start warning of `dashboard serve` reached stderr unmasked; these lines of the running server are now masked at their outlets (the residual risks are in docs/security.md).
 - A plan whose only phase is fully `[x]` is no longer folded to its header: the steps are visible instead of an apparently empty list (a plan with several phases still folds the closed ones).
 
+### Security
+
+- **Two gaps of the secret mask closed (CORE-2120-MASK-GAPS).** `redact` now masks an `Authorization` value in quotes (`Authorization: "v"`, `{"Authorization": "Basic v"}`, also as `\"` in serialized JSON) and the parameters of a `Digest` header, and a token of a known GitHub or GitLab shape glued to a letter or a digit before it (`x3ghp_…`) or to a literal escape in a log (`\033`, `\e`) when its body is as long as a real token (`gh[pousr]_` 30+, `github_pat_` 40+, `glpat-` 20+ characters); a short body glued to a word stays plain text. Present since 2.11.1.
+
 ## [2.11.1] - 2026-12-29
 
 ### Breaking
