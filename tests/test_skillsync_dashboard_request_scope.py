@@ -27,31 +27,29 @@ from skillsync_workflow.dashboard import core as engine  # noqa: E402
 from skillsync_workflow.dashboard import http as srv  # noqa: E402
 from skillsync_workflow.testing import test_events  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
+from secret_env import clean_environ  # noqa: E402
 
 SLUG = "demo"
 SECRET_NAME = "SKILLSYNC_TEST_K12_TOKEN"   # a name that says it holds a secret
 OTHER_PLAN = "docs/plans/2025-11-01-szkic.md"   # not the plan the status shows without `?p=`
 
 
-def drop_environment_secrets() -> None:
-    """Removes from `os.environ` every variable the mask counts as a secret (the caller holds `mock.patch.dict(os.environ)`), so that a failing case
-    never prints a real secret of the machine. Only a number is reported."""
-    secrets = set(common._environment_secrets())
-    for name in [name for name, value in os.environ.items() if value in secrets]:
-        del os.environ[name]
+def clean_environment(case: unittest.TestCase) -> None:
+    """Replaces `os.environ` for the case by the clean environment of `tests/secret_env.py`, so that a failing case never prints a real secret
+    of the machine, and checks that the mask counts no secret in it. Only a number is reported."""
+    environment = clean_environ()
+    environment.start()
+    case.addCleanup(environment.stop)
     left = len(common._environment_secrets())
     if left:
-        raise AssertionError(f"{left} secrets of the environment could not be removed")
+        raise AssertionError(f"{left} secrets of the environment are left in the clean environment")
 
 
 class RequestScopeCase(base.HttpCase):
     """The server of `HttpCase` over the demo project with one prototype."""
 
     def setUp(self) -> None:
-        environment = mock.patch.dict(os.environ)
-        environment.start()
-        self.addCleanup(environment.stop)
-        drop_environment_secrets()   # before the server starts: only the made-up secrets of a case are in the environment
+        clean_environment(self)   # before the server starts: only the made-up secrets of a case are in the environment
         # assembled at run time, so that no literal looks like a key to a secret scan
         self.secret = "".join(("Vq7m", "Xk2p", "Lw9t"))
         super().setUp()
@@ -151,7 +149,7 @@ class KeptPrototypeTitleTests(RequestScopeCase):
         """`(title of the answer, the answer as text)` of the second request: the first one filled the memory of the titles."""
         overview = mock.patch.object(engine, "prototype_overview", wraps=engine.prototype_overview)
         kept = mock.patch.object(srv, "PROTO_CACHE_S", 3600)   # the window of the memory must not close on a slow machine
-        with mock.patch.dict(os.environ), overview as read, kept:
+        with clean_environ(), overview as read, kept:
             os.environ.pop(SECRET_NAME, None)
             status, before = self.ask(signed=signed)
             self.assertEqual(status, 200, before)
@@ -673,10 +671,10 @@ class OneMaskPerDocumentAndRequestTests(ScopeCase):
             local.request = True
             serve(handler)
 
-        def counted_mask(text, secrets):
+        def counted_mask(text, secrets, sieve=True):
             if getattr(local, "request", False) and big(text):
                 counts["mask"] += 1
-            return mask(text, secrets)
+            return mask(text, secrets, sieve=sieve)
 
         def counted_source(text):
             if getattr(local, "request", False) and big(text):

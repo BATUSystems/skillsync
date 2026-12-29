@@ -24,7 +24,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tests import test_skillsync_dashboard_server as base  # noqa: E402
-from tests.test_skillsync_dashboard_request_scope import drop_environment_secrets  # noqa: E402
+from tests.test_skillsync_dashboard_request_scope import clean_environment  # noqa: E402
 from skillsync_workflow import common, dashboard_worktrees  # noqa: E402
 from skillsync_workflow.dashboard import core as engine  # noqa: E402
 from skillsync_workflow.dashboard import http as srv  # noqa: E402
@@ -157,10 +157,7 @@ def serve_and_ask(variant: str, view: str, root: str, second: str, work: str) ->
 class AnswerWithoutTheScopeIsTheSameTests(unittest.TestCase):
     def setUp(self) -> None:
         base.guard_real_state(self)
-        environment = mock.patch.dict(os.environ)
-        environment.start()
-        self.addCleanup(environment.stop)
-        drop_environment_secrets()   # the child processes get this environment: a failure prints no real secret
+        clean_environment(self)   # the child processes get this environment: a failure prints no real secret
         self.tmp = Path(tempfile.mkdtemp(prefix="status-scope-diff-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.root = make_case_project(self.tmp)
