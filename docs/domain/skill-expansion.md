@@ -13,7 +13,7 @@ alias `agentflow` → `feature` (gdy `feature` istnieje w bibliotece) i — gdy 
 Dlaczego: jeden skill-wejście (`feature`) ma zasilać cały pakiet workflow bez wypisywania go w każdym manifeście; alias zapewnia ciągłość po zmianie nazwy `agentflow` → `feature`.
 
 Wyjątki i przykłady:
-- **Dwie implementacje**: `skillsync_workflow/projectcfg.py:expand_skills` (wejście: `LayerSet` albo katalog `skills` owinięty w `LayerSet`, `projectcfg.py:124-128`; `tags` jako argument) i `skillsync_workflow/common.py:expand_project_skills` (wejście: `LayerSet`; `tags` z configu maszyny, `common.py:1180-1181`). Obie wymagają `SKILL.md` dla nazw (`projectcfg.py:124-128` przez `layers.py:1082-1087`; `common.py:1184`).
+- **Dwie implementacje**: `skillsync_workflow/projectcfg.py:expand_skills` (wejście: `LayerSet` albo katalog `skills` owinięty w `LayerSet`, `projectcfg.py:124-128`; `tags` jako argument) i `skillsync_workflow/common.py:expand_project_skills` (wejście: `LayerSet`; `tags` z configu maszyny, `common.py:1180-1181`). Obie budują zbiór dostępnych skilli (wzorce, aliasy, towarzysze) tylko z katalogów z `SKILL.md` (`projectcfg.py:124-128` przez `layers.py:1082-1087`; `common.py:1184`); nazwy wpisane jawnie przechodzą bez tego warunku.
   Stałe (`WORKFLOW_SKILL`, `LEGACY_WORKFLOW_SKILL`, `WORKFLOW_COMPANIONS`, `REMOVED_SKILL_ALIASES`) są zduplikowane w obu plikach. Zmiana reguł = obie implementacje; zgodność pilnują `SharedConstantsTests` i `ExpandSkillsTests`.
 - Tagi pochodzą z `~/.config/skillsync/config.yaml` (per maszyna), nie z biblioteki.
 - Profile (`workflow.skill_profiles.selected`, domyślnie `core`, `testing`; dawny `delivery` wchłonął `workflow-extended`) dodają skille do jawnej listy; `selected: []` to opt-out. Profil z nieistniejącym skillem → błąd.
