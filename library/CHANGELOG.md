@@ -16,6 +16,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
+- Skill `workflow` (`references/review.md`, PL and EN): a manual check with a person or a session on another machine takes the UI place and the expected effect from the code (`file:line`); a condition that depends on the person goes in the first line of a separate short message (retro 2026-12-29-cursor-return-layout-pin/P1).
 - Skill `workflow` (`references/test-run.md`, PL and EN): the `command` field of the `start` event is masked and cut to 1000 characters; a long module list of a step goes to a file in the run directory, not rebuilt from the event (retro 2026-12-28-core-2111-pem-boundary/P1).
 - Skill `workflow` (`references/release.md`, PL and EN): in multi-session work a card meets the decided-version condition before the final loop with an entry under “Unreleased”, without a number and without its own version question (retro 2026-12-29-core-2120-route-log-mask/P1).
 - Skill `feature` (`references/workdir.md`, PL and EN): before `git worktree remove`, copy every entry of `.skillsync/runs/` missing from the main checkout, not only the run being cleaned up (retro 2026-12-28-core-2120-m4/P1).
