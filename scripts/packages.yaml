@@ -73,6 +73,7 @@ packages:
       - linkage
       - maintenance
       - project_context
+      - projectcfg        # machine config, layers of a project, expanded skills; moved from `cli` in 2.12.0
       - setup_wizard
       - tools_check
       - tools_index

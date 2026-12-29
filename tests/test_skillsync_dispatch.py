@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from layers_helpers import LayersCase, yaml_text  # noqa: E402
-from skillsync_workflow import common as workflow_common, layers as workflow_layers, project_context  # noqa: E402
+from skillsync_workflow import common as workflow_common, layers as workflow_layers, project_context, projectcfg  # noqa: E402
 from skillsync_workflow.dispatch import validate_dispatch  # noqa: E402
 from tests.test_skillsync import TempProjectMixin, skillsync  # noqa: E402
 from tests.test_skillsync_workflow import WorkflowFixture  # noqa: E402
@@ -60,7 +60,7 @@ class ExpandSkillsTests(TempProjectMixin, unittest.TestCase):
             write_skill(self.library_dir, name)
 
     def expand(self, specs, tags=None):
-        return skillsync.expand_skills(specs, self.library_dir / "skills", tags or {})
+        return projectcfg.expand_skills(specs, self.library_dir / "skills", tags or {})
 
     def one_layer(self):
         """The library as the one-layer `LayerSet` the script builds from its `Path` form (2.3: the package
@@ -84,7 +84,7 @@ class ExpandSkillsTests(TempProjectMixin, unittest.TestCase):
         self.library_with("acli", "other")
         manifest = {"skills": ["go-jira", "ac*"]}
         self.assertEqual(workflow_common.expand_project_skills(manifest, self.one_layer()),
-                         skillsync.expand_skills(["go-jira", "ac*"], self.library_dir / "skills", {}))
+                         projectcfg.expand_skills(["go-jira", "ac*"], self.library_dir / "skills", {}))
         self.assertEqual(workflow_common.expand_project_skills(manifest, self.one_layer()), ["acli"])
 
     def test_go_jira_is_kept_when_acli_is_not_available(self):
@@ -94,7 +94,7 @@ class ExpandSkillsTests(TempProjectMixin, unittest.TestCase):
     def both_expanders(self, specs):
         script = self.expand(specs)
         package = workflow_common.expand_project_skills({"skills": list(specs)}, self.one_layer())
-        self.assertEqual(script, package)  # (e) parity of cli.py and common.py on the same input
+        self.assertEqual(script, package)  # (e) parity of projectcfg.py and common.py on the same input
         return script
 
     def test_status_board_expands_to_dashboard_when_only_dashboard_is_available(self):
@@ -139,7 +139,7 @@ class ExpandSkillsTests(TempProjectMixin, unittest.TestCase):
         self.library_with("feature", *COMPANIONS)
         manifest = {"skills": ["agentflow"]}
         self.assertEqual(workflow_common.expand_project_skills(manifest, self.one_layer()),
-                         skillsync.expand_skills(["agentflow"], self.library_dir / "skills", {}))
+                         projectcfg.expand_skills(["agentflow"], self.library_dir / "skills", {}))
 
     def test_transitional_fallback_keeps_legacy_library_working(self):
         self.library_with("agentflow", "workflow", "dispatch")
@@ -169,7 +169,7 @@ class ExpandSkillsTests(TempProjectMixin, unittest.TestCase):
         (self.library_dir / "workflow" / "skill-profiles.yaml").write_text(
             yaml.safe_dump({"version": 1, "profiles": {"workflow-extended": EXTENDED}}), encoding="utf-8")
         manifest = {"skills": ["feature"], "workflow": {"skill_profiles": {"selected": ["workflow-extended"]}}}
-        expanded = skillsync.expand_skills(["feature"], self.library_dir / "skills", {}, manifest)
+        expanded = projectcfg.expand_skills(["feature"], self.library_dir / "skills", {}, manifest)
         self.assertIn("dispatch", expanded)
         self.assertIn("task-claim", expanded)
         self.assertEqual(expanded[0], "feature")
@@ -209,7 +209,7 @@ class ExpandSkillsOnLayersTests(LayersCase):
 
     def both(self, manifest):
         tags = {"grp": ["org-skill", "agentflow"]}
-        script = skillsync.expand_skills(manifest.get("skills", []), self.layerset, tags, manifest)
+        script = projectcfg.expand_skills(manifest.get("skills", []), self.layerset, tags, manifest)
         package = workflow_common.expand_project_skills(manifest, self.layerset)
         return script, package
 
@@ -239,7 +239,7 @@ class ExpandSkillsOnLayersTests(LayersCase):
         (org / "workflow" / "skill-profiles.d" / "org.yaml").write_text(
             yaml_text({"profiles": {"extended": ["ghost"]}}), encoding="utf-8")
         with self.assertRaises(ValueError):
-            skillsync.expand_skills(["feature"], self.layerset, {}, self.manifest)
+            projectcfg.expand_skills(["feature"], self.layerset, {}, self.manifest)
         with self.assertRaises(ValueError):
             workflow_common.expand_project_skills(self.manifest, self.layerset)
 
@@ -249,7 +249,7 @@ class ExpandSkillsOnLayersTests(LayersCase):
                 with self.subTest(name=name, via=via):
                     spec, tags = (name, {}) if via == "name" else ("@bad", {"bad": [name]})
                     with self.assertRaises(ValueError) as script:
-                        skillsync.expand_skills([spec], self.layerset, tags)
+                        projectcfg.expand_skills([spec], self.layerset, tags)
                     with unittest.mock.patch.object(workflow_common, "read_yaml", return_value={"tags": tags}):
                         with self.assertRaises(ValueError) as package:
                             workflow_common.expand_project_skills({"skills": [spec]}, self.layerset)
@@ -279,8 +279,8 @@ class ExpandSkillsOnLayersTests(LayersCase):
         manifest = {"skills": ["agentflow", "glob-*"], "workflow": {"skill_profiles": {"selected": ["extended"]}}}
         single = workflow_layers.resolve_layers(None, layers=[f"core={library}"],
                                                 config=workflow_layers.load_machine_config(), cwd=self.work)
-        expected = skillsync.expand_skills(manifest["skills"], single, {}, manifest)
-        self.assertEqual(skillsync.expand_skills(manifest["skills"], library / "skills", {}, manifest), expected)
+        expected = projectcfg.expand_skills(manifest["skills"], single, {}, manifest)
+        self.assertEqual(projectcfg.expand_skills(manifest["skills"], library / "skills", {}, manifest), expected)
         with self.assertRaises(TypeError):  # 2.3: workflow modules take only a resolved LayerSet (K1)
             workflow_common.expand_project_skills(manifest, library)
         self.assertEqual(workflow_common.expand_project_skills(manifest, single), expected)

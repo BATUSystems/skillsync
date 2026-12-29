@@ -100,7 +100,8 @@ class MergeModules(unittest.TestCase):
         """180-O: these tests run `skillsync link` through a subprocess and name no product file, so only this rule selects them."""
         for changed in ('library/hooks/guard-commands.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/selfcmd.py',
                         'library/skills/x/SKILL.md', 'library/instructions/_base.md',
-                        'skillsync_workflow/machine_config.py', 'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py'):
+                        'skillsync_workflow/machine_config.py', 'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py',
+                        'skillsync_workflow/projectcfg.py'):
             with self.subTest(changed=changed):
                 repo = Repo(self)
                 repo.write(BASE)

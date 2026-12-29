@@ -37,7 +37,7 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
   expected     any file of `skillsync_workflow/` changed and the test reads `expected*` fixtures (their content mirrors the product output);
   unparsable   the test file does not parse - selected for safety;
   artefact     a file that feeds the artefacts `skillsync link` generates changed (ARTEFACT_SOURCES: the generator `cli.py`/`layers.py`/`guardhook.py`, the modules
-               on the path of `link` (`machine_config`, `locks`, `project_context`) and the helpers it uses for file bytes and the task command, the library hooks, instructions, skills, agents): the tests that run `link` through
+               on the path of `link` (`machine_config`, `locks`, `project_context`, `projectcfg`) and the helpers it uses for file bytes and the task command, the library hooks, instructions, skills, agents): the tests that run `link` through
                a subprocess and compare its output (ARTEFACT_TESTS: a baseline, tracked links) name no product file, so no other rule sees them;
   engine       the engine of the prototypes or its copy in the fixtures changed (ENGINE_SOURCES): the test that compares the copy with the library source
                (ENGINE_TESTS); it only compares when `SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE` is set, so selecting it without the variable prints a warning on stderr;
@@ -152,7 +152,7 @@ GUARDS = ('test_skillsync_repo_hygiene', 'test_skillsync_packaging', 'test_skill
 # they name no product file, so the import/path/literal rules see them only by accident.
 ARTEFACT_SOURCES = ('skillsync_workflow/cli.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/common.py',
                     'skillsync_workflow/selfcmd.py', 'skillsync_workflow/fsutil.py', 'skillsync_workflow/pathfmt.py', 'skillsync_workflow/machine_config.py',
-                    'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py', 'library/hooks/',
+                    'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py', 'skillsync_workflow/projectcfg.py', 'library/hooks/',
                     'library/instructions/', 'library/skills/', 'library/agents/')
 ARTEFACT_TESTS = ('test_skillsync_layers_equivalence', 'test_skillsync_worktree_links')
 # The engine of the prototypes: its copy in the fixtures must equal the library source, and the freshness test compares them only when it is told where the source is.
@@ -209,7 +209,7 @@ PLACEHOLDER = re.compile(r'\{[^{}]*\}')
 # without `tests/skip-baseline.json` (only the guard of skips reads it, and that one is in GUARDS); ci_plan imports this script, so the list
 # cannot be imported from there, and a test keeps both equal.
 UNCERTAIN_PATHS = ('skillsync_workflow/cli.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/machine_config.py',
-                   'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py', 'library/hooks/',
+                   'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py', 'skillsync_workflow/projectcfg.py', 'library/hooks/',
                    '.github/workflows/', 'tests/ci-durations.json', MAP_PATH, 'scripts/merge_modules.py',
                    'scripts/ci_plan.py', 'scripts/ci_shards.py', 'scripts/ci_run_modules.py', 'pyproject.toml')
 # The paths the owner scope can analyse; a change of any other path (the launchers, other files at the root) is uncertain.
