@@ -477,10 +477,11 @@ class RealRepository(unittest.TestCase):
         self.assertEqual([item for item in self.report['compat'] if item['from_package'] == 'kernel'], [])
 
     def test_the_kernel_is_strict_and_the_list_of_exceptions_is_closed(self):
-        """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone. `prototypes` and `dashboard` are
-        strict (CORE-2110-M3 Q4, K2); the list is empty: `quality` -> `dashboard.identity` (Q6) is gone, `doctor` asks the registry of
+        """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone. Every package is strict
+        (CORE-2130 A2, K1); the list is empty: `quality` -> `dashboard.identity` (Q6) is gone, `doctor` asks the registry of
         providers instead (CORE-2130 A2, D8)."""
-        self.assertEqual(self.package_map['strict'], ['kernel', 'security', 'testing', 'prototypes', 'dashboard'])
+        self.assertEqual(self.package_map['strict'],
+                         ['kernel', 'security', 'generator', 'workflow', 'testing', 'prototypes', 'dashboard', 'cli'])
         self.assertNotIn(SECURITY_EXCEPTION, self.package_map['compat'])
         self.assertEqual(self.package_map['compat'], [])
         self.assertEqual(self.report['compat'], [])
@@ -506,10 +507,18 @@ class RealRepository(unittest.TestCase):
         self.assertEqual((security['modules'], security['component_modules']), (4, 0))
 
     def test_testing_is_the_subpackage_and_nothing_else(self):
-        testing = next(package for package in self.package_map['packages'] if package['id'] == 'testing')
-        self.assertEqual(testing['modules'], ['testing', 'testing.*'])
+        """Nothing outside the subpackage; three modules of it are named by `workflow` (CORE-2130 A2, D12, D14), and only those."""
+        modules = {package['id']: package['modules'] for package in self.package_map['packages']}
+        self.assertEqual(modules['testing'], ['testing', 'testing.*'])
+        named = {identifier: sorted(name for name in names if name.split('.')[0] == 'testing')
+                 for identifier, names in modules.items() if identifier != 'testing'}
+        self.assertEqual({identifier: names for identifier, names in named.items() if names},
+                         {'workflow': ['testing.test_adapters.karma_line', 'testing.test_events', 'testing.test_gate']})
+        for name in named['workflow']:
+            self.assertTrue((ROOT / PACKAGE / f"{name.replace('.', '/')}.py").is_file(), name)
         files = list((ROOT / PACKAGE / 'testing').rglob('*.py'))
-        self.assertEqual(next(item['modules'] for item in self.report['packages'] if item['id'] == 'testing'), len(files))
+        self.assertEqual(next(item['modules'] for item in self.report['packages'] if item['id'] == 'testing'),
+                         len(files) - len(named['workflow']))
 
     def test_common_does_not_import_project_context(self):
         tree = ast.parse((ROOT / PACKAGE / 'common.py').read_text(encoding='utf-8'))
@@ -597,7 +606,7 @@ class MutatedCopy(unittest.TestCase):
                                    ('in a function', '\n\ndef _mutation():\n    from .. import dashboard\n', ' lazily')):
             with self.subTest(form=form):
                 self.module('testing/test_gate').write_text(original + text, encoding='utf-8')
-                self.failed(f'strict package testing: testing.test_gate imports dashboard (dashboard){lazily}')
+                self.failed(f'strict package workflow: testing.test_gate imports dashboard (dashboard){lazily}')
 
     def test_test_run_has_no_exception(self):
         self.append('testing/test_run', '\n\ndef _mutation():\n    from .. import dashboard, prototype\n')
@@ -646,21 +655,23 @@ class MutatedCopy(unittest.TestCase):
             self.module(name).write_text(original, encoding='utf-8')
 
     def test_an_import_of_dashboard_identity_in_quality_is_a_violating_edge(self):
-        """CORE-2130 A2: no exception covers `quality` -> `dashboard.identity` any more. `workflow` is not `strict` yet, so the edge is
-        reported in `violations` without failing the script."""
+        """CORE-2130 A2: no exception covers `quality` -> `dashboard.identity` any more, and `workflow` is `strict`: the edge is reported in
+        `violations` and fails the script."""
         original = self.module('quality').read_text(encoding='utf-8')
 
-        def edges():
-            done = self.run_copy()
-            self.assertEqual(done.returncode, 0, done.stderr)
-            return [item for item in json.loads(done.stdout)['violations'] if (item['from'], item['to']) == ('quality', 'dashboard.identity')]
+        def edges(report):
+            return [item for item in report['violations'] if (item['from'], item['to']) == ('quality', 'dashboard.identity')]
 
-        self.assertEqual(edges(), [])
+        done = self.run_copy()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(edges(json.loads(done.stdout)), [])
         for form, text, lazy in (('plain', '\nfrom .dashboard import identity\n', False),
                                  ('in a function', '\n\ndef _mutation():\n    from .dashboard import identity\n', True)):
             with self.subTest(form=form):
                 self.module('quality').write_text(original + text, encoding='utf-8')
-                self.assertEqual(edges(), [{**QUALITY_IDENTITY, 'lazy': lazy}])
+                report = self.failed('strict package workflow: quality imports dashboard.identity (dashboard)' + (' lazily' if lazy else ''))
+                self.assertEqual(edges(report), [{**QUALITY_IDENTITY, 'lazy': lazy}])
+                self.assertEqual((report['strict_violation_count'], report['compat']), (1, []))
 
     def test_a_compat_entry_without_an_edge_fails(self):
         """K2 (b): the old entry of `security.leakguard` is no longer a free pass; an entry without an edge is an error of the script."""
