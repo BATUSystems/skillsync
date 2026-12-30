@@ -400,6 +400,9 @@ class MachineKeyWarningsInDoctorAndStatus(unittest.TestCase):
         return Fixture
 
     def setUp(self):
+        from skillsync_workflow import cli, contrib
+        self.addCleanup(contrib.restore, contrib.snapshot())   # `quality.doctor` is called directly: register as `cli.main` does
+        cli.register_providers()
         self.fx = self.fixture()()
         self.fx.setUp()
         self.addCleanup(self.fx.doCleanups)

@@ -31,6 +31,7 @@ Wyjątki w handlerach kończą się `skillsync: <komunikat>` i exit 2 (także br
 
 `readiness` (także `--run-id`): `PASS` → 0, `BLOCKED` → 2 z listą `issues`; zapis `readiness.md` nie zmienia kodu. Niepoprawny `--run-id`
 albo dowiązanie w `.skillsync`, `.skillsync/runs` lub katalogu przebiegu → `BLOCKED` z `reason`, exit 2, bez pliku.
+Gdy warunek dostawcy jest spełniony, a dostawcy brak (`gate_provider_missing`), `doctor` daje ustalenie `error` (status FAIL, `quality.py:1446-1448`); `readiness` daje bramkę BLOCKED z `error: gate_provider_missing` (`quality.py:1863-1865`).
 `status` i ostrzeżenia `preImplement.warning` oraz `warnings` z `plan|spec approve` nie są statusami operacji i nie zmieniają kodu wyjścia. Ostrzeżenie po `NEEDS_CHANGES`/`BLOCKED` zdejmuje nowy raport z linią `Zastępuje: <stary raport>` (zob. `workflow-details` §8).
 
 `PASS` w `retro` znaczy tylko, że raport powstał; `NOT_RUN` znaczy brak danych (`no_data`, pusty magazyn), nie sukces.

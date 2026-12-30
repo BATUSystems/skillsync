@@ -33,8 +33,8 @@ siebie i pakiety wyżej na liście; import pakietu niżej to krawędź łamiąca
 | `kernel` | `common`, `locks`, `machine_config`, `secret_words`, `i18n`, `limits`, `storage`, `doctext`, `gitread`, `netaddr`, `__init__` | wspólne narzędzia, blokady plików, ścieżka configu maszyny, odczyt dokumentów i gita projektu, adresy maszyny, `__version__`; nie importuje wyższych pakietów |
 | `security` | `security.leakguard`, `security.attribution`, `security.winacl` (fizycznie `skillsync_workflow/security/`) | API strażnika wycieków, atrybucje stopek narzędzi AI, uprawnienia Windows; importuje tylko jądro |
 | `generator` | `layers`, `linkage`, `catalog`, `setup_wizard`, `guardhook`, `leakguard_cli` | warstwy, `link`, katalog skilli, wpisy haków i reguły ustawień hosta, polecenia `leakcheck` i `leakguard` |
-| `workflow` | `quality`, `status`, `spec_*`, `plan_*` (w tym `plan_text`, `plan_docs`), `waiting`, `runs`, `dispatch`, `dashboard_listen`, `dashboard_worktrees`, `dashboard_history`, `tool_detect`, `gate_lines`, `contrib` | `route`, `doctor`, statusy, przebiegi, czytanie planów i checkpointów, ustawienia i historia Kokpitu, rozpoznawanie komendy testów, linie bramki prototypu, rejestr dostawców `doctor` i `readiness` |
-| `testing` | `testing.test_run`, `testing.test_gate`, `testing.test_events`, `testing.test_reports`, `testing.test_adapters.*` (fizycznie `skillsync_workflow/testing/`) | `test-run`, bramka testów i adaptery narzędzi testowych |
+| `workflow` | `quality`, `status`, `spec_*`, `plan_*` (w tym `plan_text`, `plan_docs`), `waiting`, `runs`, `dispatch`, `dashboard_listen`, `dashboard_worktrees`, `dashboard_history`, `tool_detect`, `gate_lines`, `contrib`, `testing.test_gate`, `testing.test_events`, `testing.test_adapters.karma_line` | `route`, `doctor`, statusy, przebiegi, czytanie planów i checkpointów, ustawienia i historia Kokpitu, rozpoznawanie komendy testów, linie bramki prototypu, rejestr dostawców `doctor` i `readiness`; trzy moduły fizycznie w `testing/`, ale należą do `workflow` (wyjątek, zob. niżej) |
+| `testing` | `testing.test_run`, `testing.test_reports`, `testing.test_adapters.*` (bez trzech modułów wymienionych w `workflow`; fizycznie `skillsync_workflow/testing/`) | `test-run` i adaptery narzędzi testowych |
 | `prototypes` | `prototype`, `prototype_server` | prototypy i serwer komentarzy |
 | `dashboard` | `dashboard.core`, `dashboard.http`, `dashboard.identity`, `dashboard.servers`, `dashboard.*` (fizycznie `skillsync_workflow/dashboard/`) | Kokpit, tożsamość właściciela i serwery |
 | `cli` | `cli`, `cli_help`, `__main__` | wejście poleceń; `register_subcommands`, `register_providers` (zgłasza dostawców `doctor` i `readiness` pakietów `prototypes` i `dashboard`) |
@@ -48,7 +48,8 @@ Lista wyjątków `compat` jest pusta (`compat: []`); test przypina listę. Czytn
 
 Każdy moduł należy do dokładnie jednego pakietu. Wzorce są fnmatch (np. `dashboard.*`, `testing.*`, `milestone*`); pakiet `testing` to `testing` i `testing.*`. Moduł
 bez pakietu albo w dwóch to błąd testu `test_skillsync_import_graph` (kod 1), który działa też, gdy PR tylko dodaje moduł. Nazwa wpisana dosłownie w jednym pakiecie
-wygrywa ze wzorcem innego; dwa dosłowne wpisy albo same wzorce w dwóch pakietach to moduł w dwóch pakietach. Import względny modułu, którego nie ma, to też kod 1
+wygrywa ze wzorcem innego; dwa dosłowne wpisy albo same wzorce w dwóch pakietach to moduł w dwóch pakietach. Wyjątek od wzorca `testing.*`:
+`testing.test_gate`, `testing.test_events` i `testing.test_adapters.karma_line` leżą w `skillsync_workflow/testing/`, ale ich dosłowne wpisy w `scripts/packages.yaml` przypisują je do `workflow`. Import względny modułu, którego nie ma, to też kod 1
 (pole raportu `missing_imports`).
 
 ## Mapa wiedzy pakietu
