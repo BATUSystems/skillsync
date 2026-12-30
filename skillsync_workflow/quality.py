@@ -16,6 +16,7 @@ import threading
 import time
 import tomllib
 import traceback
+import types
 import uuid
 import sys
 import yaml
@@ -36,12 +37,14 @@ from .specs import specs_findings, specs_info
 from .tool_detect import detect_tool
 from . import tools_route
 from . import claude_manifest
+from . import contrib
+from . import gate_lines
 from . import linkage
 from . import knowledge_budget
 from . import knowledge_checks
 from . import oserrors
 from .delivery_mode import delivery_info, validate_delivery_mode
-from .dashboard_listen import validate_dashboard
+from .dashboard_listen import team_requested, validate_dashboard
 from .dispatch import validate_dispatch
 from .status import MAX_PLAN_BYTES, PLAN_SUMMARY, git_blob_sha, plan_gate_violations, plan_header, SPEC_FULL, SPEC_LINE, _STATUS, is_spec_path, plan_summary, plan_text_needs_human, status_word, unknown_status_warning
 
@@ -1433,19 +1436,23 @@ def doctor(root, manifest, library):
         finding('warning', '.github/.skillsync.yaml', message)
     for severity, message in claude_manifest.findings(manifest):
         finding(severity, '.github/.skillsync.yaml', message)
-    prototype_errors, prototype_warnings = [], []
-    if manifest.get('prototype') is not None:   # `validate_prototype(None, ...)` is ([], []); the prototype engine is a heavy import
-        from .prototype import validate_prototype
-        prototype_errors, prototype_warnings = validate_prototype(manifest.get('prototype'), root)
-    for message in prototype_errors:
-        finding('error', '.github/.skillsync.yaml', message)
-    for message in prototype_warnings:
-        finding('warning', '.github/.skillsync.yaml', message)
-    # without a section only the default root counts (the prototype engine is a heavy import); `chat_doctor_findings` resolves the real root
-    if not prototype_errors and (manifest.get('prototype') is not None or (Path(root) / 'docs' / 'prototypes').is_dir()):
-        from .prototype import chat_doctor_findings   # the state of the acceptance by a word in the chat, old engine copies (CORE-2101-ACCEPTWORD)
-        for level, message in chat_doctor_findings(root, manifest):
-            finding(level, '.github/.skillsync.yaml', message)
+    # providers of higher packages (CORE-2130 A2, D8): the conditions are decided here, without their imports
+    ctx = types.SimpleNamespace(root=root, manifest=manifest, language=language, layerset=layerset, machine_path=machine_path,
+                                # the owner identity (CORE-NOPASS K7): only where its store exists beside the machine config
+                                identity_store=os.path.lexists(os.path.join(os.path.dirname(os.path.abspath(machine_path)), 'identity')),
+                                team=team_requested(manifest))   # the team identity (CORE-NOPASS B4): only for a project that asks for it
+
+    def provided(package):
+        collect = contrib.provider('doctor', package)
+        if collect is None:
+            finding('error', '.github/.skillsync.yaml', f'gate_provider_missing: doctor provider of package {package} is not registered')
+            return
+        for level, path, reason in collect(ctx):
+            finding(level, path, reason)
+
+    # without a section only the default root counts; the provider resolves the real root
+    if manifest.get('prototype') is not None or (Path(root) / 'docs' / 'prototypes').is_dir():
+        provided('prototypes')
     codex_defaults = layerset.merged_file('codex.yaml').data
     codex_local = manifest.get('codex') if isinstance(manifest.get('codex'), dict) else {}
     def enabled(engine, default):
@@ -1724,16 +1731,8 @@ def doctor(root, manifest, library):
         finding('warning', plan_path, reason)
     for plan_path, reason in plan_format_findings(root):   # CORE-2400-PLANNEW: the same function as the gate of "GO implement"; a warning, never an error
         finding('warning', plan_path, reason)
-    # the owner identity (CORE-NOPASS K7): only where its store exists beside the machine config; `identity` is a heavy import
-    if os.path.lexists(os.path.join(os.path.dirname(os.path.abspath(machine_path)), 'identity')):
-        from .dashboard import identity   # lazy: the one `compat` edge of the package map, quality -> identity (CORE-2110-M3 Q6)
-        for level, path, reason in identity.identity_findings(language):
-            finding(level, path, reason)
-    from .dashboard_listen import team_requested   # the team identity (CORE-NOPASS B4): notes only for a project that asks for it in its manifest
-    if team_requested(manifest):
-        from .dashboard import identity   # the same lazy `compat` edge as above
-        for level, path, reason in identity.team_findings(language, manifest, layerset, machine_path):
-            finding(level, path, reason)
+    if ctx.identity_store or ctx.team:
+        provided('dashboard')
     return {'status': 'FAIL' if any(f['level'] == 'error' for f in findings) else 'PASS', 'findings': findings, 'budgets': sizes, 'knowledge': knowledge_report}
 
 
@@ -1857,15 +1856,18 @@ def readiness(root, manifest, library, files, plan=None, risk=None):
             issues.append('Unresolved TODO/TBD in plan')
         if spec and re.search(r'(?i)\b(?:TODO|TBD)\b', spec_text):
             issues.append('Unresolved TODO/TBD in spec')
-        from . import prototype as prototype_module  # lazy: the gate lives with the prototype commands
         from .plan_phases import parse_plan_phases
         phase_info = parse_plan_phases(text)
         ui_phases = phase_info['ui_phases']
-        if prototype_module.plan_has_gate_lines(text) or ui_phases:
-            try:
-                gate = prototype_module.prototype_gate(root, manifest, plan=plan)
-            except (prototype_module.PrototypeError, ValueError, OSError) as error:
-                gate = {'status': 'BLOCKED', 'error': 'gate_failed', 'reason': str(error)}
+        if gate_lines.plan_has_gate_lines(text) or ui_phases:
+            collect = contrib.provider('readiness', 'prototypes')   # the gate lives with the prototype commands
+            if collect is None:
+                gate = {'status': 'BLOCKED', 'error': 'gate_provider_missing', 'reason': 'readiness provider of package prototypes is not registered'}
+            else:
+                try:
+                    gate = collect(root, manifest, plan)
+                except (ValueError, OSError) as error:   # `PrototypeError` is a `ValueError`
+                    gate = {'status': 'BLOCKED', 'error': 'gate_failed', 'reason': str(error)}
             if gate['status'] == 'FAIL' and ui_phases:
                 gate_ui_waiting = True
             elif gate['status'] == 'FAIL':
@@ -1897,7 +1899,7 @@ def readiness(root, manifest, library, files, plan=None, risk=None):
         status_warning = unknown_status_warning(text)
         if status_warning:
             gate_warnings.append(status_warning)
-        from . import plan_text   # lazy, like prototype above
+        from . import plan_text   # lazy: only a readiness with a plan reads it
         step_gaps = plan_text.plan_step_gaps(text)
         if step_gaps:
             shown = '; '.join(item['fragment'] for item in step_gaps[:3]) + (f'; and {len(step_gaps) - 3} more' if len(step_gaps) > 3 else '')

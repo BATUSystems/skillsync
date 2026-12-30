@@ -42,8 +42,8 @@ IN_A_FUNCTION = 'def use():\n    from . import high\n'
 UPWARD = {'from': 'low', 'to': 'high', 'from_package': 'base', 'to_package': 'top', 'lazy': True}
 SECURITY_EXCEPTION = {'from': 'security.leakguard', 'to': 'layers'}
 SECURITY_COMPAT = {**SECURITY_EXCEPTION, 'from_package': 'security', 'to_package': 'generator', 'lazy': True}
-QUALITY_EXCEPTION = {'from': 'quality', 'to': 'dashboard.identity'}   # the one entry of the real map (CORE-2110-M3 Q6)
-QUALITY_COMPAT = {**QUALITY_EXCEPTION, 'from_package': 'workflow', 'to_package': 'dashboard', 'lazy': True}
+# the edge that was the one exception of the real map until the registry of providers (CORE-2130 A2, D8)
+QUALITY_IDENTITY = {'from': 'quality', 'to': 'dashboard.identity', 'from_package': 'workflow', 'to_package': 'dashboard'}
 
 
 class FakeRepo(unittest.TestCase):
@@ -478,12 +478,12 @@ class RealRepository(unittest.TestCase):
 
     def test_the_kernel_is_strict_and_the_list_of_exceptions_is_closed(self):
         """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone. `prototypes` and `dashboard` are
-        strict (CORE-2110-M3 Q4, K2); the list holds one entry, `quality` -> `dashboard.identity` (Q6), honoured only while `doctor`
-        imports `dashboard.identity` on use: an import with the module is refused (`refused_compat`) and fails here."""
+        strict (CORE-2110-M3 Q4, K2); the list is empty: `quality` -> `dashboard.identity` (Q6) is gone, `doctor` asks the registry of
+        providers instead (CORE-2130 A2, D8)."""
         self.assertEqual(self.package_map['strict'], ['kernel', 'security', 'testing', 'prototypes', 'dashboard'])
         self.assertNotIn(SECURITY_EXCEPTION, self.package_map['compat'])
-        self.assertEqual(self.package_map['compat'], [QUALITY_EXCEPTION])
-        self.assertEqual(self.report['compat'], [QUALITY_COMPAT])
+        self.assertEqual(self.package_map['compat'], [])
+        self.assertEqual(self.report['compat'], [])
         self.assertEqual((self.report['refused_compat'], self.report['unused_compat'], self.report['strict_violation_count']), ([], [], 0))
 
     def test_no_kernel_module_is_in_the_largest_component(self):
@@ -588,7 +588,7 @@ class MutatedCopy(unittest.TestCase):
                 self.module('common').write_text(original + text, encoding='utf-8')
                 report = self.failed('strict package kernel: common imports project_context (generator)',
                                      'a compat entry covers only imports that run on use')
-                self.assertEqual(report['compat'], [QUALITY_COMPAT])   # no exception for the import with `common`, the real one stays
+                self.assertEqual(report['compat'], [])   # no exception for the import with `common`
                 self.assertEqual(report['refused_compat'], [{'from': 'common', 'to': 'project_context'}])
 
     def test_an_upward_import_in_a_module_of_testing_fails(self):
@@ -629,7 +629,7 @@ class MutatedCopy(unittest.TestCase):
             with self.subTest(form=form):
                 self.module('security/leakguard').write_text(original + text, encoding='utf-8')
                 report = self.failed(f'strict package security: security.leakguard imports layers (generator){lazily}')
-                self.assertEqual(report['compat'], [QUALITY_COMPAT])
+                self.assertEqual(report['compat'], [])
                 self.assertEqual(report['strict_violation_count'], 1)
 
     def test_an_upward_import_in_a_module_of_dashboard_or_prototypes_fails(self):
@@ -645,22 +645,22 @@ class MutatedCopy(unittest.TestCase):
                     self.failed(f'{message}{lazily}')
             self.module(name).write_text(original, encoding='utf-8')
 
-    def test_the_quality_identity_exception_covers_an_import_on_use_only(self):
-        """K2 of CORE-2110-M3: `dashboard.identity` imported with `quality` is refused and is an upward edge again (the real map's test then fails);
-        with the import on use gone the entry names no edge and fails the script."""
+    def test_an_import_of_dashboard_identity_in_quality_is_a_violating_edge(self):
+        """CORE-2130 A2: no exception covers `quality` -> `dashboard.identity` any more. `workflow` is not `strict` yet, so the edge is
+        reported in `violations` without failing the script."""
         original = self.module('quality').read_text(encoding='utf-8')
-        self.append('quality', '\nfrom .dashboard import identity\n')
-        report = json.loads(self.run_copy().stdout)
-        self.assertEqual((report['refused_compat'], report['compat']), ([QUALITY_EXCEPTION], []))
-        # the edge stays lazy: the import on use is still there (an edge is lazy when one of its imports is); refused for the import at load
-        self.assertIn(QUALITY_COMPAT, report['violations'])
-        mutated = original
-        for line in ('        from .dashboard import identity   # lazy: the one `compat` edge',   # the owner identity
-                     '        from .dashboard import identity   # the same lazy `compat` edge'):   # the team identity (CORE-NOPASS B4)
-            self.assertEqual(mutated.count(line), 1)   # the edge is lazy at BOTH places: one import left keeps it
-            mutated = mutated.replace(line, '        identity = None   # mutation:')
-        self.module('quality').write_text(mutated, encoding='utf-8')
-        self.failed('compat entry quality -> dashboard.identity matches no upward edge')
+
+        def edges():
+            done = self.run_copy()
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return [item for item in json.loads(done.stdout)['violations'] if (item['from'], item['to']) == ('quality', 'dashboard.identity')]
+
+        self.assertEqual(edges(), [])
+        for form, text, lazy in (('plain', '\nfrom .dashboard import identity\n', False),
+                                 ('in a function', '\n\ndef _mutation():\n    from .dashboard import identity\n', True)):
+            with self.subTest(form=form):
+                self.module('quality').write_text(original + text, encoding='utf-8')
+                self.assertEqual(edges(), [{**QUALITY_IDENTITY, 'lazy': lazy}])
 
     def test_a_compat_entry_without_an_edge_fails(self):
         """K2 (b): the old entry of `security.leakguard` is no longer a free pass; an entry without an edge is an error of the script."""
@@ -684,7 +684,7 @@ class MutatedCopy(unittest.TestCase):
         self.add_exception()
         self.append('common', '\n\ndef _mutation():\n    from . import prototype\n')
         report = self.failed('strict package kernel: common imports prototype (prototypes) lazily')
-        self.assertEqual([(item['from'], item['to']) for item in report['compat']], [('common', 'project_context'), ('quality', 'dashboard.identity')])
+        self.assertEqual([(item['from'], item['to']) for item in report['compat']], [('common', 'project_context')])
 
     def test_an_exception_whose_edge_is_gone_fails(self):
         self.add_exception()

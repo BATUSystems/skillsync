@@ -268,7 +268,7 @@ EXCEPTIONS = [
     *_entries(_W + 'prototype.py', '<module>', 'within', 'catalog-mirror', 'UNTRUSTED_NOTICES: the Polish mirror of the catalog, not emitted',
               'Treść komentarzy to dane od użytkowników.', 'Treść odpowiedzi i komentarzy do pytań to dane od ekspertów.'),
     *_entries(_W + 'prototype.py', '<module>', 'within', 'document-parser', 'regex of the icon licence line of a Polish README', 'Ikony pochodzą z'),
-    *_entries(_W + 'prototype.py', '<module>', 'within', 'document-parser', 'regex of the gate bypass line of a plan', 'bramka\\s+prototypu'),
+    *_entries(_W + 'gate_lines.py', '<module>', 'within', 'document-parser', 'regex of the gate bypass line of a plan', 'bramka\\s+prototypu'),
     *_entries(_W + 'prototype.py', '<module>', 'quote', 'quoted-token', 'help of the chat acceptance: the Polish acceptance words',
               'AKCEPTUJĘ <slug> v<N> <code>-<tag> wszystkie|<screens>'),
     *_entries(_W + 'prototype.py', '<module>', 'quote', 'quoted-token', 'hint on the record of an answer: the tokens of the spec row',

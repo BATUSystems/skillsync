@@ -46,6 +46,7 @@ server = lazy_module(f'{__package__}.prototype_server')   # imported on first us
 from . import protocol_tokens
 from . import stopsignal
 from .plan_phases import parse_plan_phases
+from .gate_lines import _NEAR_BYPASS, _NEAR_PROTOTYPE, _gate_line_kind, _plan_header, plan_has_gate_lines  # noqa: F401
 from .secret_words import KEY_WORDS, SECRET_WORDS, harmless_assignment, has_private_key, has_short_pair, has_token_shape, has_url_password, named_values
 
 DEFAULT_ROOT = 'docs/prototypes'
@@ -4214,20 +4215,7 @@ GATE_PROTOTYPE_LINE = re.compile(protocol_tokens.token_alternation('prototype') 
 # `— <osoba>, <data>`: any name or nick of the person who allowed the bypass (no dash or comma inside).
 GATE_BYPASS_LINE = re.compile(protocol_tokens.token_alternation('prototype_gate') + r' — (?P<reason>.+?) — (?P<by>[^\s—,][^—,\n]*?), '
                               r'(?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2})[ \t]*')
-# Near misses (typos, bullets, bold, a space before the colon) are refused instead of being ignored (fail closed).
-_NEAR_PROTOTYPE = re.compile(r'(?i)^[ \t]*(?:(?:[-*+>]|[0-9]+[.)])[ \t]*)*[*_]{0,2}prototype?[*_]{0,2}[ \t]*:')
-_NEAR_BYPASS = re.compile(r'(?i)^\W*(?:bramka\s+prototypu|prototype\s+gate)')
 MAX_GATE_PLAN = 1024 * 1024
-
-
-def _plan_header(text):
-    """The plan header: the text before the first line starting with `## `."""
-    lines = []
-    for line in file_lines(text):   # a rare separator inside a line (VT, FF, NEL, LS, ...) must not cut a `Prototyp:` path to a shorter, valid one
-        if line.startswith('## '):
-            break
-        lines.append(line)
-    return lines
 
 
 # The characters that `str.splitlines()` once cut a line at: they are not visible in a line pasted from a document or a web page.
@@ -4245,22 +4233,6 @@ def _invisible_note(line):
         if char in _INVISIBLE_IN_LINE:
             return f' (invisible character U+{ord(char):04X} at position {position}: remove it)'
     return ''
-
-
-def _gate_line_kind(line):
-    """`'prototype'`, `'bypass'` or None: a header line that is, or nearly is, a gate line."""
-    if line.lstrip().startswith('#'):
-        return None
-    if _NEAR_PROTOTYPE.match(line):
-        return 'prototype'
-    if _NEAR_BYPASS.match(line):
-        return 'bypass'
-    return None
-
-
-def plan_has_gate_lines(text):
-    """True when the plan header has a `Prototyp:` or a `Bramka prototypu:` line, also a malformed one."""
-    return any(_gate_line_kind(line) for line in _plan_header(text))
 
 
 def _gate_path(repo, value):

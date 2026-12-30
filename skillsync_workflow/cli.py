@@ -4764,8 +4764,47 @@ def _complete_tree(subparsers, own_order, registered) -> None:
     choices.update(items)
 
 
+# ── Providers of `doctor` and `readiness` (CORE-2130 A2, D8): `quality` may not import these packages, so `cli` hands them over ──
+
+def _doctor_prototypes(ctx) -> list:
+    """The findings of the manifest section `prototype`, then those of the prototypes themselves (only with a valid section)."""
+    from . import prototype
+    errors, warnings = [], []
+    if ctx.manifest.get("prototype") is not None:   # `validate_prototype(None, ...)` is ([], [])
+        errors, warnings = prototype.validate_prototype(ctx.manifest.get("prototype"), ctx.root)
+    found = [("error", message) for message in errors] + [("warning", message) for message in warnings]
+    if not errors:
+        found += prototype.chat_doctor_findings(ctx.root, ctx.manifest)   # acceptance by a word in the chat, old engine copies (CORE-2101-ACCEPTWORD)
+    return [(level, ".github/.skillsync.yaml", message) for level, message in found]
+
+
+def _readiness_prototypes(root, manifest, plan) -> dict:
+    from . import prototype
+    return prototype.prototype_gate(root, manifest, plan=plan)
+
+
+def _doctor_dashboard(ctx) -> list:
+    """The lines of the owner identity, then those of the team identity."""
+    from .dashboard import identity
+    found = []
+    if ctx.identity_store:
+        found += identity.identity_findings(ctx.language)
+    if ctx.team:
+        found += identity.team_findings(ctx.language, ctx.manifest, ctx.layerset, ctx.machine_path)
+    return found
+
+
+def register_providers() -> None:
+    """Idempotent. Called by `main`, never on import; code that calls `quality` directly calls it too."""
+    from . import contrib
+    contrib.register("doctor", "prototypes", _doctor_prototypes)
+    contrib.register("readiness", "prototypes", _readiness_prototypes)
+    contrib.register("doctor", "dashboard", _doctor_dashboard)
+
+
 def main() -> None:
     from skillsync_workflow import __version__
+    register_providers()
     parser = _TopParser(prog="skillsync")
     parser.add_argument("--version", action="version", version=f"skillsync {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)

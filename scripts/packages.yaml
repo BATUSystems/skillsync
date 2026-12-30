@@ -12,8 +12,7 @@
 # is the measurement rounded up to 8 KiB). A new module needs no entry here; a record with its path in `paths` of the index covers it.
 version: 1
 strict: [kernel, security, testing, prototypes, dashboard]
-compat:   # one exception (CORE-2110-M3 Q6): `doctor` reads the owner identity, imported on use only
-  - {from: quality, to: dashboard.identity}
+compat: []
 packages:
   - id: kernel
     modules:
@@ -95,6 +94,7 @@ packages:
       - backlog_cli
       - ceremony
       - claims
+      - contrib           # the registry of the providers of `doctor` and `readiness`; `cli` fills it (2.13.0)
       - dashboard_history     # plan status changes and their history (`status` → `abandon_plan`); a flat file in `workflow` since M3
       - dashboard_listen      # the `dashboard` settings, validated outside the status page too (`milestone_source`, `quality`); since M3
       - dashboard_worktrees   # worktree settings of the status page, read by `milestone_source`; since M3
@@ -108,6 +108,7 @@ packages:
       - environment
       - escalation
       - feedback
+      - gate_lines        # detection of the prototype gate lines of a plan header, shared with `prototype` (2.13.0)
       - hostmetrics
       - knowledge
       - knowledge_budget

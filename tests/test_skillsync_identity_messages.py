@@ -21,7 +21,7 @@ for _entry in (str(ROOT), str(ROOT / "tests")):
 
 from skillsync_workflow.dashboard import http as srv  # noqa: E402
 from skillsync_workflow.dashboard import token as dashboard_token  # noqa: E402
-from skillsync_workflow import i18n, quality  # noqa: E402
+from skillsync_workflow import cli, contrib, i18n, quality  # noqa: E402
 from skillsync_workflow.dashboard import identity
 from tests.test_skillsync_identity_pairing import PairingCase  # noqa: E402
 from tests.test_skillsync_workflow import WorkflowFixture  # noqa: E402
@@ -131,6 +131,11 @@ class DoctorReadsOnly(unittest.TestCase):
 class Doctor(WorkflowFixture):
     """`skillsync doctor` on the isolated machine of the fixture: the identity store lies beside its machine config."""
 
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(contrib.restore, contrib.snapshot())   # `quality.doctor` is called directly: register as `cli.main` does
+        cli.register_providers()
+
     def identity_findings(self) -> list:
         report = quality.doctor(self.root, self.manifest, self.layerset())
         directory = (self.base / 'identity').as_posix()
@@ -154,6 +159,11 @@ class DoctorPositiveControl(WorkflowFixture):
     """CORE-2130 A2, K4: an empty list of identity lines must mean "nothing to say", not "nobody was asked"."""
     identity_findings = Doctor.identity_findings
     layerset = Doctor.layerset
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(contrib.restore, contrib.snapshot())
+        cli.register_providers()
 
     def test_the_same_helper_sees_a_line_that_is_there(self):
         identity.IdentityStore(self.base / 'identity').enable()

@@ -1371,7 +1371,9 @@ class ReadinessPrototypeGate(WorkflowFixture):
     def test_a_gate_exception_becomes_a_blocked_issue(self):
         from unittest import mock
         from skillsync_workflow import prototype as prototype_module
-        from skillsync_workflow import quality
+        from skillsync_workflow import cli, contrib, quality
+        self.addCleanup(contrib.restore, contrib.snapshot())   # `quality.readiness` is called directly: register as `cli.main` does
+        cli.register_providers()
         self.prototype('alpha', accepted=True)
         self.plan(header=['Prototyp: docs/prototypes/alpha'])
         args = (str(self.root), self.manifest, self.layerset(), ['helper.py'])

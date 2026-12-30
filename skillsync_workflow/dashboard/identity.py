@@ -824,14 +824,14 @@ def _running_pages():
 
 
 def identity_findings(language):
-    """The owner identity lines of `skillsync doctor` (`doctor_findings`); `quality.doctor` imports this module on use (the `compat`
-    entry of `scripts/packages.yaml`). Moved from `dashboard` in M3."""
+    """The owner identity lines of `skillsync doctor` (`doctor_findings`); `quality.doctor` reaches them through the `doctor` provider of
+    the package `dashboard`, which `cli.register_providers` registers (`contrib`). Moved from `dashboard` in M3."""
     return doctor_findings(language)
 
 
 def team_findings(language, manifest, layer_set, machine_path):
     """The team identity lines of `skillsync doctor` (`team_doctor.findings`): only for a project that asks for it in its manifest (B4).
-    Reached through this module so `quality` keeps its one `compat` edge."""
+    Reached through the same `doctor` provider as `identity_findings`, so `quality` imports no module of `dashboard`."""
     from . import team_doctor
     return team_doctor.findings(language, manifest, layer_set, machine_path)
 
