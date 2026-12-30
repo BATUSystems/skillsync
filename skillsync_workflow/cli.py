@@ -4740,6 +4740,19 @@ def cmd_identity_team(args) -> int:
     return registry.cmd_team(args)
 
 
+def register_subcommands(subparsers, only=None, skip=None):
+    """Register the workflow commands of `COMMAND_MODULES` (data of the package root, D9). `only` is a command name: just the module that
+    provides it is imported (the rest of the tree is not needed to run one command); None registers everything (`--help`, `completion`, an
+    unknown command). `skip` is a command whose module is already registered (completing the tree after an error). The module names are
+    built from the package name `skillsync_workflow`, never from `__name__` (here that would be `skillsync_workflow.cli.<module>`)."""
+    from importlib import import_module
+    from skillsync_workflow import COMMAND_MODULE, COMMAND_MODULES
+    for name, _commands in COMMAND_MODULES:
+        if skip is not None and COMMAND_MODULE.get(skip) == name:
+            continue
+        if only is None or COMMAND_MODULE.get(only) == name:
+            import_module(f"skillsync_workflow.{name}").register(subparsers)
+
 class _TopParser(argparse.ArgumentParser):
     """The root parser. When only one command was registered (parse first, import later), an error of the root parser
     (`unrecognized arguments`, an invalid command) first completes the tree, so its usage line lists every command as before."""
@@ -4754,7 +4767,7 @@ class _TopParser(argparse.ArgumentParser):
 
 def _complete_tree(subparsers, own_order, registered) -> None:
     """Register the workflow modules that were left out and restore the order of the full tree (own commands first)."""
-    from skillsync_workflow import COMMAND_MODULES, register_subcommands
+    from skillsync_workflow import COMMAND_MODULES
     register_subcommands(subparsers, skip=registered)
     choices = subparsers.choices
     ordered = list(own_order) + [command for _module, commands in COMMAND_MODULES for command in commands]
@@ -5081,7 +5094,7 @@ def main() -> None:
     own_commands = set(own_order)
     lean = first is not None and (first in own_commands or first == "--version")
     try:
-        from skillsync_workflow import COMMAND_MODULE, FULL_TREE_COMMANDS, register_subcommands
+        from skillsync_workflow import COMMAND_MODULE, FULL_TREE_COMMANDS
         if lean:
             parser.complete_tree = lambda: _complete_tree(subparsers, own_order, None)   # no workflow module is needed to run it
         elif first in COMMAND_MODULE and first not in FULL_TREE_COMMANDS:

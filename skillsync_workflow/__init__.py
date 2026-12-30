@@ -102,15 +102,3 @@ COMMAND_MODULES = (
 # Commands that read the whole parser tree while they run: `completion` renders it, `setup` installs the completion in-process.
 FULL_TREE_COMMANDS = ("completion", "setup")
 COMMAND_MODULE = {command: module for module, commands in COMMAND_MODULES for command in commands}
-
-
-def register_subcommands(subparsers, only=None, skip=None):
-    """Register the workflow commands. `only` is a command name: just the module that provides it is imported (the rest of the
-    tree is not needed to run one command); None registers everything (`--help`, `completion`, an unknown command). `skip` is a command
-    whose module is already registered (completing the tree after an error)."""
-    from importlib import import_module
-    for name, _commands in COMMAND_MODULES:
-        if skip is not None and COMMAND_MODULE.get(skip) == name:
-            continue
-        if only is None or COMMAND_MODULE.get(only) == name:
-            import_module(f"{__name__}.{name}").register(subparsers)
