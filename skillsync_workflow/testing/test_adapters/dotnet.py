@@ -51,7 +51,7 @@ def to_id(name):
     return f'{group}::{name}', name, group
 
 
-# ---- `vstest.console.exe`: the ONE reader of the program and its arguments (the table of the tools, `accepts`, `find_reports`, the hook has its own mirror) ----
+# ---- `vstest.console.exe`: the ONE reader of its arguments (`accepts`, `find_reports`; the hook has its own mirror) ----
 # The arguments are read here, next to the adapter that reads the output of the program; the program itself is recognized by `tool_detect` (`expand_cmd`, `VSTEST_PROGRAM`).
 VSTEST_INFO = frozenset({'listtests', 'lt', 'listfullyqualifiedtests', 'lfqt', 'listdiscoverers', 'listexecutors', 'listloggers', 'listsettingsproviders', 'help', '?'})
 # options whose value may stand in the NEXT word (`/Logger "trx;..."`, `/ResultsDirectory C:\out`); every other option has its value after `:` or `=`, or none

@@ -3,7 +3,7 @@ title: "`test-run`: kolejność rozpoznawania narzędzia (`detect_tool`), reguł
 tags: [skillsync, test-run, detect-tool, karma, counts, hooks, exit-codes, kody-wyjscia]
 paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/tool_detect.py', 'skillsync_workflow/data/test_tools.json', 'skillsync_workflow/testing/test_adapters/karma_line.py', 'skillsync_workflow/quality.py', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'skillsync_workflow/testing/test_adapters/dotnet.py', 'tests/test_skillsync_vstest_console.py', 'tests/test_skillsync_guard_tests.py']
 source: 'odczyt skillsync_workflow/testing/test_run.py (`detect_tool`, `unwrap_command`, `cmd_metachar_notice`, `_hidden_failures` ok. :59-86), tests/test_skillsync_test_run_hardening.py (klasa `HiddenFailures`), testing/test_adapters/karma_line.py (`parse_line`, `Tally`), skillsync_workflow/tool_detect.py (`expand_cmd`, `program_name`, `VSTEST_PROGRAM`, `detect_tool`), testing/test_adapters/dotnet.py (`vstest_command`, `vstest_options`), quality.py (`_vstest_summary`, `_test_counts`), testing/test_run.py (`find_reports`, `_vstest_report_places`), library/hooks/guard-tests.py (`tool_of`, `_vstest`, `program_target`), skillsync_workflow/testing/test_run.py (`resolve_run`, `_run_names`, końcówka `_command`)'
-verified: 2026-11-25
+verified: 2026-12-30
 ---
 Grupa rozpoznawania (`detect_tool`, `unwrap_command`, `tool_table`, `program_name`, `expand_cmd`, ścieżka `TOOLS_FILE`) leży w `skillsync_workflow/tool_detect.py`
 (pakiet `workflow`, tylko biblioteka standardowa); `testing.test_run`, adaptery `dotnet` i `node_test` oraz `quality` ją importują, a `testing.test_run.detect_tool`

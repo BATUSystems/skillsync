@@ -101,7 +101,7 @@ Warunek wyzwolenia liczy `quality`, bez importu pakietu:
 - `dashboard` (`doctor`): istnieje magazyn tożsamości obok configu maszyny albo manifest prosi o zespół (`quality.py:1442-1443`, `:1734`);
 - `prototypes` (`readiness`): plan ma linię bramki (`gate_lines.plan_has_gate_lines`) albo fazy UI (`quality.py:1862`).
 
-Fail closed: gdy warunek jest spełniony, a dostawcy nie ma, `doctor` zgłasza błąd `gate_provider_missing` (`quality.py:1446-1448`), a `readiness` daje bramkę BLOCKED z `error: gate_provider_missing` i linią w `issues` (`quality.py:1863-1865`, `:1876-1877`). Brak dostawcy bez spełnionego warunku nic nie zmienia. Wyjątki: `readiness` z `ValueError` albo `OSError` daje BLOCKED z `gate_failed` (`quality.py:1869-1870`); w bloku poleceń `route`, `doctor`, `readiness` i `review` wyjątki `OSError`, `ValueError`, `TypeError`, `KeyError`, `yaml.YAMLError` i `subprocess.SubprocessError` kończą raport BLOCKED z `reason`; inne wyjątki nie są zamieniane na raport (`quality.py:2090-2091`).
+Fail closed: gdy warunek jest spełniony, a dostawcy nie ma, `doctor` zgłasza błąd `gate_provider_missing` (`quality.py:1446-1448`), a `readiness` daje bramkę BLOCKED z `error: gate_provider_missing` i linią w `issues` (`quality.py:1863-1865`, `:1876-1877`). Brak dostawcy bez spełnionego warunku nic nie zmienia. Wyjątki: `readiness` z `ValueError` albo `OSError` daje BLOCKED z `gate_failed` (`quality.py:1869-1870`); w bloku poleceń `route`, `validate`, `doctor`, `readiness` i `review` wyjątki `OSError`, `ValueError`, `TypeError`, `KeyError`, `yaml.YAMLError` i `subprocess.SubprocessError` kończą raport BLOCKED z `reason`; inne wyjątki nie są zamieniane na raport (`quality.py:2090-2091`).
 
 ### Moduły `gate_lines` i `tool_detect`
 
