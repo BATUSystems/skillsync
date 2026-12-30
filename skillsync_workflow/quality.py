@@ -33,6 +33,7 @@ from . import skill_frontmatter
 from .ceremony import ceremony_info, validate_ceremony
 from .escalation import validate_escalation
 from .specs import specs_findings, specs_info
+from .tool_detect import detect_tool
 from . import tools_route
 from . import claude_manifest
 from . import linkage
@@ -475,7 +476,6 @@ def run_validation(root, checks, *, log_dir=None, observer=None):
                 with os.fdopen(fd, 'w', encoding='utf-8') as handle:
                     handle.write(_redact(output))
                 result.update(exit_code=code, log=posix(log))
-                from .testing.test_run import detect_tool   # lazy: `test_run` imports this module
                 result['tests_run'], result['tests_skipped'] = _test_counts(output, detect_tool(check.get('argv') or check.get('command')))
                 if timeout:
                     result['reason'] = 'Timeout; process group terminated'

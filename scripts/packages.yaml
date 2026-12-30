@@ -128,6 +128,7 @@ packages:
       - status
       - stopsignal
       - supersedes
+      - tool_detect       # recognition of a test command (`data/test_tools.json`); imports only the standard library
       - tracker_http
       - waiting           # what a session waits for and the expert questions; moved from `dashboard` in M3
     knowledge:

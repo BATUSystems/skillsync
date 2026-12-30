@@ -3158,7 +3158,7 @@ def remove_guard_script(project_dir: Path, dry_run: bool = False) -> None:
 
 def copy_test_files(project_dir: Path, config: dict, dry_run: bool = False) -> bool:
     """The test commands part of the hook: the classifier (library, core layer) and the table of the tools (a copy of the package data, the one source of
-    `test_run.detect_tool`) next to the hook script. False when something is missing: the part then stays silent (the hook reads nothing it cannot find)."""
+    `tool_detect.detect_tool`) next to the hook script. False when something is missing: the part then stays silent (the hook reads nothing it cannot find)."""
     found = config_layers(config).resolve("hooks/guard-tests.py")
     table = Path(__file__).resolve().parent / "data" / "test_tools.json"
     if found is None or not table.is_file():

@@ -255,6 +255,11 @@ STALE_NAMES = {
     # not even aliases: `cli` no longer imports them.
     ('cli', 'conditional_skill_alias'): 'projectcfg',
     ('cli', 'CONDITIONAL_SKILL_ALIASES'): 'common',
+    # CORE-2130 A2.3 (D13): the recognition of a test command moved to `tool_detect`; `test_run` no longer holds these names.
+    ('testing.test_run', '_is_windows'): 'tool_detect',
+    ('testing.test_run', '_TABLE'): 'tool_detect',
+    ('testing.test_run', 'TOOLS_FILE'): 'tool_detect',
+    ('testing.test_run', '_split'): 'tool_detect',
 }
 # A plain read is stale too where the name is gone from the module; the names of `maintenance` and the delegate stay readable.
 STALE_READS = {key for key in STALE_NAMES if key[0] in ('common', 'prototype_server')}

@@ -2,8 +2,8 @@
 
 A standalone, stdlib-only module that `guard-commands.py` loads from its own directory (the hook script is copied into `.claude/hooks/` and cannot import
 the package). It has no table of its own: the tools, the module words and the SYNTAX OF THE WRAPPERS (`npx`, `timeout`, `env`, ...) are the data of
-`test-tools.json` (a copy of `skillsync_workflow/data/test_tools.json`, written next to the hook by `skillsync link`), the same file `test_run.detect_tool`
-reads; the interpreter below mirrors `test_run._unwrap_once`/`_skip_flags` (a test of the core compares the two on a table of commands). The RULES (wide, point,
+`test-tools.json` (a copy of `skillsync_workflow/data/test_tools.json`, written next to the hook by `skillsync link`), the same file `tool_detect.detect_tool`
+reads; the interpreter below mirrors `tool_detect._unwrap_once`/`tool_detect._skip_flags` (a test of the core compares the two on a table of commands). The RULES (wide, point,
 exempt, the example) depend on the sub-command and the flags and live here, as code.
 
 Every function takes the words of ONE command (an argv list) and never raises: a table that cannot be read, a command that is not understood, anything
@@ -36,7 +36,7 @@ def load_table(path):
 
 
 def base(word):
-    """The lower-case name of a command word without directories, quotes, `.exe|.cmd|.bat` and `@version` (as `test_run._base`)."""
+    """The lower-case name of a command word without directories, quotes, `.exe|.cmd|.bat` and `@version` (as `tool_detect._base`)."""
     name = str(word).strip('\'"').replace('\\', '/').rsplit('/', 1)[-1].lower()
     name = re.sub(r'\.(exe|cmd|bat)$', '', name.strip('\'"'))
     return re.sub(r'(?<=.)@[^@/]*$', '', name)
@@ -44,7 +44,7 @@ def base(word):
 
 def expand_cmd(words):
     """`cmd /c "vstest.console.exe X.dll /Logger:trx"` (the whole command in ONE quoted word): the words of that third word are split in place (mirror of
-    `test_adapters.dotnet.expand_cmd`, narrow on purpose: the first word is `cmd`, the second `/c` or `/k`, the third contains a space and is not itself the path of
+    `tool_detect.expand_cmd`, narrow on purpose: the first word is `cmd`, the second `/c` or `/k`, the third contains a space and is not itself the path of
     `vstest.console`). POSIX quoting and a literal backslash (a Windows command); an open quote leaves the words as they were."""
     words = [str(w) for w in words]
     if len(words) >= 3 and base(words[0]) == 'cmd' and words[1].lower() in ('/c', '/k') and re.search(r'\s', words[2].strip()) and base(words[2]) != 'vstest.console':
@@ -86,7 +86,7 @@ def _skip_flags(words, boolean, valued, end_at_double_dash=True, stop=None, nume
 
 
 def _split_string(rest, spec, boolean, valued):
-    """`env -S 'A=1 cmd'` (the optional `split_flags` of a wrapper), as `test_run._split_string`: the words with the value split like a shell line and the arguments
+    """`env -S 'A=1 cmd'` (the optional `split_flags` of a wrapper), as `tool_detect._split_string`: the words with the value split like a shell line and the arguments
     behind it appended; `False` when there is no such flag; `None` when the value cannot be split safely (`$` or an open quote)."""
     flags = set(spec['split_flags'])
     for j, word in enumerate(rest):
@@ -151,7 +151,7 @@ def _unwrap_once(argv, table):
 
 
 def unwrap(words, table):
-    """The words behind the wrappers of the table (as `test_run.unwrap_command`)."""
+    """The words behind the wrappers of the table (as `tool_detect.unwrap_command`)."""
     argv = [str(w) for w in words]
     current = argv
     for _ in range(table['layers']):
@@ -170,7 +170,7 @@ def _is_host(word):
 
 
 def tool_of(words, table):
-    """The tool id of a command (as `test_run.detect_tool`: the first word behind the wrappers, `-m` behind a Python host, the first three words, a module word that
+    """The tool id of a command (as `tool_detect.detect_tool`: the first word behind the wrappers, `-m` behind a Python host, the first three words, a module word that
     is a tool anywhere), `'unknown'` when none."""
     argv = expand_cmd(words)
     names = [base(word) for word in argv]
