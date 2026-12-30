@@ -1,8 +1,8 @@
 ---
 title: "Pakiety rdzenia, mapa wiedzy i budżety per pakiet"
 tags: [skillsync, packages, boundaries, knowledge, route, budgets, import-graph]
-source: "scripts/packages.yaml, scripts/import_graph.py (`build_report`, `knowledge_report`, `violations`), tests/test_skillsync_package_knowledge.py, tests/test_skillsync_import_graph.py, stan 2026-12-22 (po M3)"
-verified: 2026-12-22
+source: "scripts/packages.yaml, scripts/import_graph.py (`build_report`, `knowledge_report`, `violations`), skillsync_workflow/cli.py (`register_providers`, `register_subcommands`), skillsync_workflow/contrib.py, tests/test_skillsync_package_knowledge.py, tests/test_skillsync_import_graph.py, stan 2026-12-30"
+verified: 2026-12-30
 ---
 # Pakiety rdzenia, mapa wiedzy i budżety per pakiet
 
@@ -33,13 +33,13 @@ siebie i pakiety wyżej na liście; import pakietu niżej to krawędź łamiąca
 | `kernel` | `common`, `locks`, `machine_config`, `secret_words`, `i18n`, `limits`, `storage`, `doctext`, `gitread`, `netaddr`, `__init__` | wspólne narzędzia, blokady plików, ścieżka configu maszyny, odczyt dokumentów i gita projektu, adresy maszyny, `__version__`; nie importuje wyższych pakietów |
 | `security` | `security.leakguard`, `security.attribution`, `security.winacl` (fizycznie `skillsync_workflow/security/`) | API strażnika wycieków, atrybucje stopek narzędzi AI, uprawnienia Windows; importuje tylko jądro |
 | `generator` | `layers`, `linkage`, `catalog`, `setup_wizard`, `guardhook`, `leakguard_cli` | warstwy, `link`, katalog skilli, wpisy haków i reguły ustawień hosta, polecenia `leakcheck` i `leakguard` |
-| `workflow` | `quality`, `status`, `spec_*`, `plan_*` (w tym `plan_text`, `plan_docs`), `waiting`, `runs`, `dispatch`, `dashboard_listen`, `dashboard_worktrees`, `dashboard_history`, `tool_detect` | `route`, `doctor`, statusy, przebiegi, czytanie planów i checkpointów, ustawienia i historia Kokpitu |
+| `workflow` | `quality`, `status`, `spec_*`, `plan_*` (w tym `plan_text`, `plan_docs`), `waiting`, `runs`, `dispatch`, `dashboard_listen`, `dashboard_worktrees`, `dashboard_history`, `tool_detect`, `gate_lines`, `contrib` | `route`, `doctor`, statusy, przebiegi, czytanie planów i checkpointów, ustawienia i historia Kokpitu, rozpoznawanie komendy testów, linie bramki prototypu, rejestr dostawców `doctor` i `readiness` |
 | `testing` | `testing.test_run`, `testing.test_gate`, `testing.test_events`, `testing.test_reports`, `testing.test_adapters.*` (fizycznie `skillsync_workflow/testing/`) | `test-run`, bramka testów i adaptery narzędzi testowych |
 | `prototypes` | `prototype`, `prototype_server` | prototypy i serwer komentarzy |
 | `dashboard` | `dashboard.core`, `dashboard.http`, `dashboard.identity`, `dashboard.servers`, `dashboard.*` (fizycznie `skillsync_workflow/dashboard/`) | Kokpit, tożsamość właściciela i serwery |
-| `cli` | `cli`, `cli_help`, `__main__` | wejście poleceń |
+| `cli` | `cli`, `cli_help`, `__main__` | wejście poleceń; `register_subcommands`, `register_providers` (zgłasza dostawców `doctor` i `readiness` pakietów `prototypes` i `dashboard`) |
 
-Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) to dziś `kernel`, `security`, `testing`, `prototypes` i `dashboard`. Jądro nie ma krawędzi w górę.
+Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) to wszystkie osiem pakietów: `kernel`, `security`, `generator`, `workflow`, `testing`, `prototypes`, `dashboard` i `cli`. Jądro nie ma krawędzi w górę.
 Lista wyjątków `compat` jest pusta (`compat: []`); test przypina listę. Czytniki
 `checkpoints.md` leżą w jądrze (`checkpoint_log`). Zasady i kroki przy zmianie jądra:
 [development](../development.md#jądro-bez-zależności-w-górę-strict).

@@ -362,7 +362,7 @@ Moduł nie wymaga wpisu w `knowledge`; wiedzę o nim dostarcza rekord z `paths` 
 
 Pola:
 
-- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś `[kernel, security, testing]`, zob. „Jądro bez zależności w górę”.
+- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś wszystkie osiem pakietów z mapy: `[kernel, security, generator, workflow, testing, prototypes, dashboard, cli]`, zob. „Jądro bez zależności w górę”.
 - `compat`: zamknięta lista wyjątków, po jednym na krawędź w górę; zob. „Wyjątki zgodności (`compat`)”.
 - `knowledge.sample`: moduł, dla którego test sprawdza `route` (największy moduł pakietu według linii).
 - `knowledge.expect`: rekordy, które `route --files <sample>` musi zwrócić.
@@ -399,11 +399,29 @@ odczytem rulesetu (`gh api repos/<owner>/<repo>/rulesets`), nie zakładaj tego. 
 Nowe wpisy w `GUARDS` (`scripts/merge_modules.py`): `test_skillsync_import_graph` (kompletność mapy, każdy moduł w jednym pakiecie) i
 `test_skillsync_package_knowledge` (`route` dla `sample` każdego pakietu). Oba biegną przy każdym scalaniu, także gdy zmiana tylko dodaje moduł.
 
+### Nowy moduł i dostawcy `doctor`/`readiness`
+
+Nowy moduł `skillsync_workflow`:
+
+1. Dopisz jego nazwę (względną, bez prefiksu) do pakietu w `scripts/packages.yaml`. Dokładna nazwa wygrywa ze wzorcem innego pakietu, więc
+   moduł wpisany dosłownie do niższego pakietu nie trafi do wyższego przez wzorzec.
+2. Uruchom `python3 scripts/import_graph.py`; wynik musi być kodem `0`, a `missing_imports` pusta.
+3. Moduł niższego pakietu nie importuje wyższego. Jeśli jego ustalenia mają trafić do `doctor` albo `readiness`, zgłasza je dostawca
+   z rejestru `skillsync_workflow/contrib.py`: `cli.register_providers()` rejestruje funkcję (`contrib.register(rodzaj, pakiet, fn)`),
+   a warunek wyzwolenia liczy `quality` bez importu. Opis: [architecture](architecture.md#rejestr-dostawców-doctor-i-readiness).
+
+Testy, które wołają `quality.doctor` albo `quality.readiness` wprost, rejestrują dostawców jawnie:
+
+- na początku wywołaj `cli.register_providers()`;
+- test zmieniający rejestr zapisuje `state = contrib.snapshot()` i przywraca `contrib.restore(state)` po teście (np. przez `addCleanup`), żeby rejestracja z innego testu w tym samym procesie nie zmieniała wyniku;
+- test „bez rejestracji” czyści rejestr (`contrib.reset()`) i sprawdza, że bramka daje BLOCKED z `gate_provider_missing` (a `doctor` błąd), a nie PASS;
+- asercja pustej listy ustaleń ma kontrolę pozytywną, żeby nie przechodziła próżno.
+
 ### Jądro bez zależności w górę (`strict`)
 
-Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `checkpoint_log`, `common`, `filestate`, `fsutil`, `i18n`, `lazymod`,
-`limits`, `locks`, `machine_config`, `oserrors`, `pathfmt`, `protocol_tokens`, `secret_words`, `selfcmd`, `skill_frontmatter`,
-`storage`. Moduł jądra nie importuje modułu z wyższego pakietu, ani na poziomie modułu, ani leniwie. Jądro nie ma wyjątków `compat`.
+Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `checkpoint_log`, `common`, `delivery_mode`, `doc_open`,
+`doctext`, `filestate`, `fsutil`, `gitread`, `i18n`, `lazymod`, `limits`, `linesieve`, `locks`, `machine_config`, `mask_sieve`, `netaddr`,
+`oserrors`, `pathfmt`, `protocol_tokens`, `secret_words`, `selfcmd`, `skill_frontmatter`, `storage`. Moduł jądra nie importuje modułu z wyższego pakietu, ani na poziomie modułu, ani leniwie. Jądro nie ma wyjątków `compat`.
 
 - Kontrola: `python3 scripts/import_graph.py` kończy się kodem `1`, gdy jądro ma krawędź w górę (także leniwą). Testy
   `tests/test_skillsync_import_graph.py` mutują kopię repo: import wyższego pakietu w module jądra oraz import

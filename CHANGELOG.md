@@ -28,6 +28,13 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `skillsync_workflow/tool_detect.py` (package `workflow`, standard library only); `testing.test_run.detect_tool` keeps working.
 - For developers: `register_subcommands` moved from the package root to `skillsync_workflow.cli`; `COMMAND_MODULES` stays data in
   `skillsync_workflow/__init__.py`, which imports no module of the package. `skillsync --help` lists the same commands in the same order.
+- For developers: `doctor` and `readiness` take the findings of the `prototypes` and `dashboard` packages from a provider registry (`skillsync_workflow/contrib.py`,
+  filled by `cli.register_providers`), so `quality` no longer imports them. A provider is needed only when its condition holds (a prototype section or the
+  `docs/prototypes` directory, a plan with a gate line or UI phases, an identity store, a team request); a missing provider then fails closed: `doctor`
+  reports `gate_provider_missing` as an error, `readiness` gives a BLOCKED gate with `error: gate_provider_missing`. Gate line detection lives in
+  `skillsync_workflow/gate_lines.py` (package `workflow`). The output of `doctor` and `readiness` does not change.
+- For developers: `scripts/packages.yaml` puts all eight packages in `strict` (`kernel`, `security`, `generator`, `workflow`, `testing`, `prototypes`,
+  `dashboard`, `cli`) and leaves `compat` empty; `scripts/import_graph.py` exits with code 1 on an upward edge of any of them, lazy ones included.
 
 ## [2.12.0] - 2026-12-30
 
