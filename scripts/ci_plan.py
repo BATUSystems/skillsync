@@ -51,7 +51,8 @@ FULL_LABEL = 'ci:full'
 FULL_BRANCH_PREFIX = 'release/'
 # generator and link core: a change there can break anything, so it gets the whole suite (ARTEFACT_SOURCES of merge_modules, narrowed to the core)
 ARTEFACT_CORE = ('skillsync_workflow/cli.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/machine_config.py',
-                 'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py', 'library/hooks/')
+                 'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py', 'skillsync_workflow/projectcfg.py',
+                 'skillsync_workflow/hooksync.py', 'library/hooks/')
 FULL_PATHS = ARTEFACT_CORE + ('.github/workflows/', 'tests/skip-baseline.json', 'tests/ci-durations.json', merge_modules.MAP_PATH, 'scripts/merge_modules.py',
                               'scripts/ci_plan.py', 'scripts/ci_shards.py', 'scripts/ci_run_modules.py', 'pyproject.toml')
 SYSTEMS = ('ubuntu-latest', 'windows-latest', 'macos-latest')

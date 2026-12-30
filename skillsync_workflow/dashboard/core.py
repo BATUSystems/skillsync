@@ -76,7 +76,7 @@ REF_NAME_RE = re.compile(r'^(?!-)[\w.][\w./-]{0,120}$')
 PLAN_PR_RE = re.compile(r'^PR:\s*#(?P<num>\d+)\s*\(link:\s*(?P<url>https://[^\s)]+)\)\s*$', re.MULTILINE)
 APPROVE_KINDS = {'spec': 'GO plan', 'plan': 'GO implement', 'cp': 'CP', 'ready': 'READY'}
 
-PLAN_ROW_INTERNAL = ('mtime', 'complete', 'runAlive', 'activity', 'milestoneLine')  # used to choose a plan (and `milestoneLine` for the milestone checks), not part of the contract
+PLAN_ROW_INTERNAL = ('mtime', 'complete', 'runAlive', 'activity', 'milestoneLine', 'directoryLine', 'branchLine')  # used to choose a plan (`milestoneLine` for the milestone checks, `directoryLine`/`branchLine` for the link plan -> worktree), not part of the contract
 SPEC_DONE = {'approved', 'implemented', 'done', 'accepted'}
 PLAN_APPROVED = {'approved', 'in_progress', 'done', 'implemented'}
 
@@ -1895,7 +1895,7 @@ def build_metrics(root, run_id, plan=None):
 # --------------------------------------------------------------------------- CLI
 
 def _cmd_show(args):
-    with secrets_scope():   # one command that ends; the server calls `build_status` and `finalize_show` itself and reads the environment fresh
+    with secrets_scope():   # one command that ends; the server opens its own scope for one `/api/status` request (`Handler._status_answer`)
         manifest_for_mask = {}
         html = False
         try:

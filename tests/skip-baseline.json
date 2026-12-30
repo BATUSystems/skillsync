@@ -393,7 +393,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -703,7 +703,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -1001,7 +1001,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -1311,7 +1311,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -2722,6 +2722,14 @@
     "category": "posix-only"
    },
    {
+    "id": "test_skillsync_smart_selection.SelectorFallback.test_exit_when_the_files_from_file_cannot_be_created",
+    "category": "no-mode-enforcement"
+   },
+   {
+    "id": "test_skillsync_smart_selection.SelectorFallback.test_exit_when_the_program_cannot_be_executed",
+    "category": "no-mode-enforcement"
+   },
+   {
     "id": "test_skillsync_spec_snapshot.CheckTests.test_symlinked_kind_directory_in_target_is_unavailable",
     "category": "needs-symlinks"
    },
@@ -2791,6 +2799,22 @@
    },
    {
     "id": "test_skillsync_test_run_hardening.Sigterm.test_sigterm_ends_the_command_writes_end_and_frees_the_lock",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_test_run_selected.Narrowed.test_sigterm_during_the_selector_ends_its_tree_and_blocks",
+    "category": "no-mode-enforcement"
+   },
+   {
+    "id": "test_skillsync_test_run_selected.StepLock.test_control_the_probe_sees_the_lock_of_a_plain_command",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_test_run_selected.StepLock.test_the_narrowed_command_runs_under_the_lock_of_the_step",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_test_run_selected.StepLock.test_the_resources_of_the_narrowed_check_are_locked_too",
     "category": "posix-only"
    },
    {
@@ -2954,7 +2978,7 @@
     "category": "no-os-symlinks"
    },
    {
-    "id": "unittest.loader.ModuleSkipped.test_skillsync_install_sh",
+    "id": "setUpModule:test_skillsync_install_sh",
     "category": "posix-only"
    },
    {
@@ -3242,7 +3266,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -4416,7 +4440,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -4910,7 +4934,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -5444,7 +5468,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {
@@ -5978,7 +6002,7 @@
     "category": "e2e-chrome"
    },
    {
-    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_bar",
+    "id": "test_skillsync_milestone_page_e2e.MilestonePageBrowserTests.test_single_tab_plan_list",
     "category": "e2e-chrome"
    },
    {

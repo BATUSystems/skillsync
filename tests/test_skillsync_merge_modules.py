@@ -100,7 +100,8 @@ class MergeModules(unittest.TestCase):
         """180-O: these tests run `skillsync link` through a subprocess and name no product file, so only this rule selects them."""
         for changed in ('library/hooks/guard-commands.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/selfcmd.py',
                         'library/skills/x/SKILL.md', 'library/instructions/_base.md',
-                        'skillsync_workflow/machine_config.py', 'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py'):
+                        'skillsync_workflow/machine_config.py', 'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py',
+                        'skillsync_workflow/projectcfg.py', 'skillsync_workflow/hooksync.py'):
             with self.subTest(changed=changed):
                 repo = Repo(self)
                 repo.write(BASE)
@@ -208,6 +209,36 @@ class MergeModules(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertNotIn('tests.test_skillsync_skill_argument_hint', modules(result))
         self.assertNotIn('tests.test_skillsync_core_en', modules(result))
+
+    def test_a_change_of_a_skill_a_role_or_a_layer_yaml_selects_the_size_budget_test(self):
+        # the budget test checks the size of the skills and roles of `library/` and `layers/core-en/` against the ratchets and names no changed file
+        cases = (('library/skills/skillsync/SKILL.md', 'edit'), ('library/agents/x.md', 'edit'), ('layers/core-en/agents/x.md', 'edit'),
+                 ('layers/core-en/skills/x/SKILL.md', 'edit'), ('library/layer.yaml', 'edit'), ('layers/core-en/layer.yaml', 'edit'),
+                 ('library/agents/x.md', 'delete'))
+        for changed, how in cases:
+            with self.subTest(changed=changed, how=how):
+                repo = Repo(self)
+                repo.write(BASE)
+                repo.write({'tests/test_skillsync_library_budget.py': "def test():\n    pass\n", changed: 'one\n'})
+                base = repo.commit('base')
+                if how == 'delete':
+                    descend(repo.dir, changed).unlink()
+                else:
+                    repo.write({changed: 'two\n'})
+                repo.commit('change')
+                code, result, err = repo.select(base)
+                self.assertEqual(code, 0, err)
+                found = modules(result)
+                self.assertTrue(any(reason.startswith(f'budget: {changed}') for reason in found.get('tests.test_skillsync_library_budget', [])), found)
+
+    def test_a_change_outside_the_skills_and_roles_leaves_the_size_budget_test_out(self):
+        self.repo.write({'tests/test_skillsync_library_budget.py': "def test():\n    pass\n"})
+        base = self.repo.commit('budget test')
+        self.repo.write({'docs/x.md': 'a\n', 'library/instructions/x.md': 'a\n', 'layers/core-en/hooks/x.md': 'a\n'})
+        self.repo.commit('change')
+        code, result, err = self.repo.select(base)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn('tests.test_skillsync_library_budget', modules(result))
 
     def test_changed_status_reaches_test_through_another_module(self):
         self.repo.write({'skillsync_workflow/status.py': 'VALUE = 2\n'})

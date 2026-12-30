@@ -66,6 +66,8 @@ The working branch is the current branch of the main checkout, any one, also `de
 
 ## Worktree cleanup
 
+- `git worktree remove` deletes ignored files, so also the `.skillsync/runs/` of other runs (another package, the planner). Before removing, list all entries of that directory and copy to the main checkout every one that is not there,
+  not only the run of the work being cleaned up. A copy with different content or a live run of another session = STOP and ask.
 - A worktree in which `skillsync link` ran has untracked generated files, so `git worktree remove` without `--force` refuses,
   and the guard hook blocks `--force` without an exception approved by the owner. Plan the cleanup as a step requiring consent
   (before closing the run): before asking, check that `git status --short` in the worktree shows only generated files,

@@ -1,14 +1,16 @@
-"""The optional native line sieve of the leak scanner (CORE-2900-R1, step S3).
+"""The optional native line sieve of the leak scanner and of the masking of secrets (`mask_sieve`).
 
 `skillsync_native.sieve(text, spec)` returns the 0-based numbers of the lines (as `str.splitlines()` numbers them) that MAY hold a match: a line
 passes when it contains one of the literals (ASCII, case-insensitive). The sieve is an optimisation and never decides: `re` still decides on
 every line that passes, so a literal must be a substring of EVERY match of the rule it stands for (the caller proves it). This module adds the
 two things the native side leaves to Python: every line with a non-ASCII character passes (so no folding of Unicode letters can slip a hit
-through the sieve), and the answer of the native module is validated before it is trusted.
+through the sieve), and the answer of the native module is validated before it is trusted. A caller may turn the first one off
+(`LineSieve.candidates(..., non_ascii=False)`); the folding of Unicode letters is then its own duty. The answer is validated either way.
 
 `SKILLSYNC_NATIVE`: not set or empty (auto): the sieve is used when the module is installed and fits, and any failure falls back silently to the
 full scan (the same result). `0`: never used. `1`: the module is required: a missing module, a wrong `ABI_VERSION`, an exception of `sieve()`
-an answer that fails the validation or a wrong answer to the known probe text is a `SieveError` (the caller reports it as BLOCKED), never a silent fall back. Any other value is a
+an answer that fails the validation or a wrong answer to the known probe text is a `SieveError` (the scanner reports it as BLOCKED; the masking counts it and
+finds the lines in Python), never a silent fall back. Any other value is a
 `SieveError` too. `1` binds a sieve that is built: a scan that cannot be sieved at all (a pattern of a project or of a target has no
 `prefilter`, so there are no literals) runs in full whatever the value, and a scan of commits only never builds one. The module is imported only
 here, lazily, in `_load`; it imports nothing of the package (kernel module).
@@ -113,9 +115,13 @@ class LineSieve:
         self._native = None
         return None
 
-    def candidates(self, text, lines):
+    def candidates(self, text, lines, *, non_ascii=True):
         """The sorted numbers of the lines of `text` (= `lines`, `text.splitlines()`) that must be scanned, or None for "scan every line"
-        (a text the native side cannot take, as one with a lone surrogate)."""
+        (a text the native side cannot take, as one with a lone surrogate).
+
+        `non_ascii=True`: every line with a non-ASCII character is among them. `non_ascii=False`: only the lines the native side found, which
+        folds the case of ASCII letters alone. The caller then answers for the letters outside ASCII: before it trusts the answer it must rule
+        out every text with a letter that `re` with `(?i)` takes for an ASCII letter (U+0130, U+0131, U+017F, the Kelvin sign U+212A)."""
         if not lines:
             return []
         if self._native is None:
@@ -141,7 +147,7 @@ class LineSieve:
             if type(number) is not int or not previous < number < count:
                 return self._failed('the native sieve returned an invalid answer')
             previous = number
-        if text.isascii():
+        if non_ascii is False or text.isascii():   # nothing but a plain False turns the lines outside ASCII off
             return found
         extra = [number for number, line in enumerate(lines) if not line.isascii()]
         return sorted(set(found).union(extra)) if extra else found

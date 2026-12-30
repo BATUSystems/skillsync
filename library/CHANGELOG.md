@@ -8,6 +8,36 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - None.
 
+## [2.12.0] - 2026-12-30
+
+### Breaking
+
+- None.
+
+### Added
+
+- **Test selector of the owner of a change (CORE-2120-TESTSCOPE).** The project key `workflow.testing.selector` (`argv`, `narrows`, `run_argv`, `profiles`, `timeout`, `run_timeout`) names an external command that narrows one test check to the `tests.*` modules of the change. `smart-test --run` (profile `quick`) and the `[T]` step use it. A failure of the selector (exit code, timeout, invalid output, `FAIL`, an empty or uncertain list, an unknown module) runs the check in full and records the reason: the report field `selector` (`fallback_reason`); the narrowed check gets `narrowed` and `module_count`. Described in `skills/smart-test/SKILL.md` and `skills/workflow/references/configuration.md` (PL and EN).
+- **`test-run --selected`** runs the one test check of the quick test selection (`--base REV`, `--layer ID=PATH`), narrowed by the selector when it applies. The `start` event gets the field `selection`; the module list with its reasons goes to `<attempt>.selection.json` beside the events. `--selected` cannot be combined with `-- <command>` or `--import` (BLOCKED, exit code 2). Described in `skills/workflow/references/test-run.md` (PL and EN).
+- **`scripts/merge_modules.py --scope owner`** (with `--worktree`, `--files-from`): the tests that own a change, with the reasons `direct`, `command` and `dynamic` (a test that loads a changed module by a name computed at run time; no `uncertain`). An uncertain result tells the caller to run the whole suite.
+
+### Changed
+
+- Skill `pre-implement` (PL and EN): after four consecutive gates of the same spec or plan without `READY`, a fifth one starts only after asking the user, with what keeps coming back and the options (retro 2026-12-28-core-2120-rmask/P1).
+- Skill `workflow` (`references/review.md`, PL and EN): a manual check with a person or a session on another machine takes the UI place and the expected effect from the code (`file:line`); a condition that depends on the person goes in the first line of a separate short message (retro 2026-12-29-cursor-return-layout-pin/P1).
+- Skill `workflow` (`references/test-run.md`, PL and EN): the `command` field of the `start` event is masked and cut to 1000 characters; a long module list of a step goes to a file in the run directory, not rebuilt from the event (retro 2026-12-28-core-2111-pem-boundary/P1).
+- Skill `workflow` (`references/release.md`, PL and EN): in multi-session work a card meets the decided-version condition before the final loop with an entry under “Unreleased”, without a number and without its own version question (retro 2026-12-29-core-2120-route-log-mask/P1).
+- Skill `agent-runtime-pitfalls` (PL and EN): the bash forms `${x,,}`/`${x^^}` give `bad substitution` in zsh; write `${x:l}`/`${x:u}` or `tr` (retro 2026-12-29-auto-update-filename/P1).
+- Skill `feature` (`references/workdir.md`, PL and EN): before `git worktree remove`, copy every entry of `.skillsync/runs/` missing from the main checkout, not only the run being cleaned up (retro 2026-12-28-core-2120-m4/P1).
+- Instruction `BATUSystems-Skillsync.md`: the two places of the skill expansion rules point to `skillsync_workflow/projectcfg.py:expand_skills` (CORE-2120-M4).
+- **Core project settings:** the selector is configured, and the timeout of the `skillsync-unit` check is 19500 s (was 180 s). A full fallback of the `[T]` step needs `test-run --timeout 19500`.
+- **Skills and roles (PL and EN):** `smart-test`, `workflow/references/test-run.md`, `workflow/references/configuration.md`, `skillsync`; agents `test-runner` and `implementer` run the `[T]` step through `test-run --selected`.
+- **Local manifests:** `workflow.testing` and `workflow.validation` in a local manifest replace the core lists (`workflow.testing`: `rules`, `wide_paths`; `workflow.validation`: `checks`); the `selector` map stays. Only in checkouts of the skillsync repository, whose core settings configure the selector (`library/workflow/projects/BATUSystems-Skillsync.yaml`), remove both keys after the upgrade (see `docs/development.md`); other projects keep them, because there they are the project's own lists.
+- `skills/workflow/references/test-run.md` (PL and EN): a shared full run for several runs (for example a release candidate in a separate run on the same
+  machine) is not attached with `--import` and does not bypass the `[T]` gate: the package step keeps its own `test-run`, and the plan “Result” references
+  the shared run (run id, steps and the commit sha the runs were made on).
+- `skills/skillsync/SKILL.md` (PL and EN): the `plan approve|archive|unarchive|abandon` row shows `--manifest FILE` (a plans repository without a manifest; the same flag
+  in `spec approve`, details in the generator's `docs/cli.md`; CORE-2120-SPEC-APPROVE-MANIFEST).
+
 ## [2.11.1] - 2026-12-29
 
 ### Breaking

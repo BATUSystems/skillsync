@@ -273,7 +273,7 @@ class StatusAndApprovals(Assertions, WorkflowFixture):
     def test_plan_and_spec_approve(self):
         for kind, folder in (('plan', 'plans'), ('spec', 'specs')):
             self.write(f'docs/{folder}/p.md', '# X\n\nStatus: draft\n')
-            args = self.args(doc=f'docs/{folder}/p.md', doc_kind=kind, doc_action='approve', expect_sha=None, layers=None)
+            args = self.args(doc=f'docs/{folder}/p.md', doc_kind=kind, doc_action='approve', expect_sha=None, layers=None, manifest=None)
             with self.subTest(kind=kind), mock.patch.object(status, 'set_doc_status', side_effect=denied(SECRET)):
                 code, report = emitted(lambda: status._cmd_doc(args))
                 self.assertEqual((code, report['status']), (2, 'BLOCKED'), report)

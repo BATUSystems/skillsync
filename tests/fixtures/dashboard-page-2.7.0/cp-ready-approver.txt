@@ -490,9 +490,9 @@ div.dashboard-root.has-to-top
                 "wszystkie kroki zaznaczone"
           div#staleWarn.stale-warn hidden="" role="status"
           div#phases.phases.is-list
-            section.phase.s-done.is-folded
+            section.phase.s-done
               div.phase-h aria-level="2" role="heading"
-                div.phase-head aria-expanded="false" data-phase-toggle="Faza 1: Wydanie" role="button" tabindex="0"
+                div.phase-head
                   div
                     div.lbl
                       "Faza 1"

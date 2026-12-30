@@ -1,4 +1,4 @@
-//! Optional native module of skillsync: the line sieve of the leak guard (CORE-2900-R1).
+//! Optional native module of skillsync: the line sieve of the leak guard and of the masking of secrets.
 //!
 //! `sieve(text, spec)` returns the 0-based numbers of the lines (numbered like Python's `str.splitlines()`) that MAY
 //! contain a match. A line passes when `pass_all` is set, or it contains one of the literals (ASCII case-insensitive),

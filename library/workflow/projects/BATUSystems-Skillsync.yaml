@@ -16,7 +16,7 @@ validation:
     - quick
     - final
     required: true
-    timeout: 180
+    timeout: 19500   # 2 x the longest known full Linux run (9706 s, 15306 tests, 2026-12-04); a fallback runs every module
     resources:
     - skillsync-unittest
     allow_skips: true
@@ -35,13 +35,39 @@ validation:
 testing:
   wide_paths:
   - skillsync
-  - skillsync_workflow/**
   - .github/.skillsync.yaml
   rules:
   - paths:
-    - tests/test_skillsync*.py
     - skillsync*
     - skillsync_workflow/**
-    - docs/plans/**
+    - scripts/**
+    - tests/**
+    - docs/**
+    - '*.md'
+    - library/**
+    - layers/**
+    - skillsync-ctl
+    - skillsync-windows.ps1
     checks:
     - skillsync-unit
+  selector:
+    argv:
+    - python3
+    - scripts/merge_modules.py
+    - --scope
+    - owner
+    - --worktree
+    - '--base={base}'
+    - --files-from
+    - '{files_from}'
+    - --json
+    narrows: skillsync-unit
+    run_argv:
+    - python3
+    - scripts/ci_run_modules.py
+    - --tests-dir
+    - tests
+    run_timeout: 1800
+    profiles:
+    - quick
+    timeout: 180

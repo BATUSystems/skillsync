@@ -123,6 +123,11 @@ def short_pairs(text):
         yield found.start(), begin, value.end()
 
 
+def short_pair_patterns():
+    """Every pattern `short_pairs` reads, also through its helpers, for the pin of its rule in `mask_sieve` (a test derives the same set)."""
+    return (_SHORT_KEY, _VALUE, _NEXT_KEY, _PATH_VALUE, _SPACED_EQUALS, _CODE_START, _WORD, _REPORT_NAME, _CAMEL_PART)
+
+
 def has_short_pair(text, minimum):
     """True when `text` holds a `pat` / `pwd` pair whose value (without its quotes) has at least `minimum` characters."""
     return any(len(text[begin:end].strip('\x22\x27')) >= minimum for _start, begin, end in short_pairs(text))
@@ -181,12 +186,38 @@ def has_private_key(text):
 PRIVATE_KEY_WINDOW = 65536   # a private key block is masked up to its END line, or at most this far from its header (a block that is cut off)
 
 
-def mask_private_key_blocks(text, mask='[REDACTED]'):
+# The stages of the masking (CORE-2120-RMASK). The text of `common._mask_text` goes through named stages one after another. A `trace` is None (nothing
+# is recorded and the patterns run as plain `sub`) or a list that receives `(name, input, spans)` for every stage, in the order of the stages, also for
+# one that did not run (empty `spans`). `spans` are the `(start, end)` of what the stage replaced, sorted and disjoint, in the coordinates of its own
+# `input`; outside them the input of the next stage is the same text.
+
+def traced(trace, name, text):
+    """The list that receives the spans of the stage `name`, whose input is `text`; None when nothing is recorded."""
+    if trace is None:
+        return None
+    spans = []
+    trace.append((name, text, spans))
+    return spans
+
+
+def substituted(pattern, replacement, text, spans):
+    """`pattern.sub(replacement, text)`; a list `spans` also receives the span of every match, in the coordinates of `text`."""
+    if spans is None:
+        return pattern.sub(replacement, text)
+
+    def replace(found):
+        spans.append(found.span())
+        return replacement(found) if callable(replacement) else found.expand(replacement)
+    return pattern.sub(replace, text)
+
+
+def mask_private_key_blocks(text, mask='[REDACTED]', spans=None):
     """`text` with every block `-----BEGIN ... PRIVATE KEY...-----` up to the closing `-----END ...-----` masked as a whole. A block without an END
     line within `PRIVATE_KEY_WINDOW` characters of its header is masked up to that limit (or to the end of the text). A block ends at the latest
     where the header of the next private key block starts: a block cut off before its END line (or before the dashes that close it) must not swallow
     that header, and the next block is masked from its own header. Any other `-----BEGIN` (a certificate, a bare one in a comment, a broken header)
-    cuts nothing (CORE-2111-PEM). Linear: one pass over the headers, a fixed number of `find` per header over parts that do not overlap."""
+    cuts nothing (CORE-2111-PEM). Linear: one pass over the headers, a fixed number of `find` per header over parts that do not overlap.
+    A list `spans` receives the `(start, end)` of every block."""
     if '-----BEGIN' not in text:
         return text
     heads = [found for found in _PRIVATE_KEY.finditer(text) if 'PRIVATE KEY' in found.group(1)]
@@ -200,6 +231,8 @@ def mask_private_key_blocks(text, mask='[REDACTED]'):
             closing = text.find('-----', end_line + 8, limit)
             end = closing + 5 if closing >= 0 else limit
         pieces += [text[done:found.start()], mask]
+        if spans is not None:
+            spans.append((found.start(), end))
         done = end
     return ''.join(pieces) + text[done:] if pieces else text
 
@@ -211,12 +244,16 @@ def mask_private_key_blocks(text, mask='[REDACTED]'):
 # such as `sk-SK-ViktoriaNeural` is not a token).
 # A token may follow an escape of serialized text (`\\n`, `\\u0027`, `%20`), whose last character is a letter or a digit: the plain boundary
 # would not let it start there. Every branch of a lookbehind has a fixed width. A terminal colour sequence (CSI) has no fixed width: see `mask_token_shapes`.
-_ESCAPES = r'(?<=\\[nrtfv])|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})'
+_ESCAPES = r'(?<=\\[nrtfvae])|(?<=\\[0-7]{3})|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})'
 _LEFT = r'(?:(?<![A-Za-z0-9])|' + _ESCAPES + ')'
 TOKEN_SHAPES = (
-    (('ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'), re.compile(_LEFT + r'gh[pousr]_[A-Za-z0-9_-]{8,}')),
-    (('github_pat_',), re.compile(_LEFT + r'github_pat_[A-Za-z0-9_-]{8,}')),
-    (('glpat-',), re.compile(_LEFT + r'glpat-[A-Za-z0-9_-]{8,}')),
+    # MASK-GAPS: the second branch of the first three takes the same prefix glued to a letter or a digit before it (`x3ghp_...`), where a real token is
+    # longer than the minimum above (36 characters of GitHub, 82 of the fine-grained one, 20 of GitLab; the thresholds 30 / 40 are a margin below the first two, the 20 of GitLab is the length itself):
+    # a short body glued to a word stays plain text (the measurement of MASK-5). The body has no `_` for GitHub (`ghp_ghp_...` is no quadratic retry) and one
+    # branch makes one pass over the text, not two.
+    (('ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'), re.compile(_LEFT + r'gh[pousr]_[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{30,}')),
+    (('github_pat_',), re.compile(_LEFT + r'github_pat_[A-Za-z0-9_-]{8,}|github_pat_[A-Za-z0-9_]{40,}')),
+    (('glpat-',), re.compile(_LEFT + r'glpat-[A-Za-z0-9_-]{8,}|glpat-[A-Za-z0-9_-]{20,}')),
     (('xoxa-', 'xoxb-', 'xoxp-', 'xoxr-', 'xoxs-'), re.compile(_LEFT + r'xox[abprs]-[A-Za-z0-9_-]{8,}')),
     (('sk-ant-', 'sk-proj-', 'sk-svcacct-'), re.compile(_LEFT + r'sk-(?:ant|proj|svcacct)-[A-Za-z0-9_-]{8,}')),
     (('sk-',), re.compile(_LEFT + r'sk-[A-Za-z0-9]{20,}')),
@@ -253,28 +290,62 @@ _CSI_MARKS = ('\x1b[', '\\x1b[', '\\x1B[', '\\u001b[', '\\u001B[', '\\033[', '\\
 _SEPARATOR_RANGES = (range(0xE000, 0xF900), range(0xF0000, 0xFFFFE))   # private use characters
 
 
-def _mask_shapes(text, mask):
+def _mask_shapes(text, mask, trace=None, round_name=''):
+    """One round of the stages of the token shapes (`shape:<first literal>`, `TOKEN_SHAPES` is their catalogue) and of the private key blocks (`pem`).
+    A further step here must be in `shape_stages` too: the window sieve (`mask_sieve`) runs that list, not this function."""
     for literals, pattern in TOKEN_SHAPES:
+        spans = None if trace is None else traced(trace, round_name + 'shape:' + literals[0], text)
         if any(literal in text for literal in literals):
-            text = pattern.sub(mask, text)
-    return mask_private_key_blocks(text, mask)
+            text = substituted(pattern, mask, text, spans)
+    return mask_private_key_blocks(text, mask, None if trace is None else traced(trace, round_name + 'pem', text))
 
 
-def mask_token_shapes(text, mask='[REDACTED]'):
+def shape_stages(mask='[REDACTED]'):
+    """The stages of one round of `_mask_shapes` as `(name, run, sources)` for the window sieve (`mask_sieve`): `run(text, spans)` masks `text`;
+    `sources` are what the stage reads. The last one, `pem`, is for the whole text only."""
+    shapes = [('shape:' + literals[0], lambda text, spans, pattern=pattern: substituted(pattern, mask, text, spans), (literals, pattern))
+              for literals, pattern in TOKEN_SHAPES]
+    return [*shapes, ('pem', lambda text, spans: mask_private_key_blocks(text, mask, spans), (_PRIVATE_KEY,))]
+
+
+def _skipped_round(text, trace):
+    """The stages of the second round, recorded as not run."""
+    names = ['separate', *('shape:' + literals[0] for literals, _pattern in TOKEN_SHAPES), 'pem', 'join']
+    trace.extend(('csi:' + name, text, []) for name in names)
+
+
+def mask_token_shapes(text, mask='[REDACTED]', trace=None):
     """`text` with every token of a known shape (`TOKEN_SHAPES`) and every private key block masked, whatever name stands before it.
 
     A colour sequence (`ESC[01;31m`, `ESC[38;5;208m`, `ESC[K`) ends in a letter, so a token right behind it would fail the left boundary, and the
     sequence has no fixed width for a lookbehind. The plain masking runs first (it also catches a token that a sequence of its own letters would
     swallow, `ESC[` + `ghp_...`). Then, in a text that holds a sequence, a character that is no part of the text is put behind each sequence for a
     second masking and taken out again afterwards. Not covered: `ESC(B`, the sequences of other kinds than CSI, the one-byte CSI (`\\x9b`), a sequence without its final letter,
-    and a text that holds every private use character (the second pass is skipped, only the plain one runs)."""
-    text = _mask_shapes(text, mask)
+    and a text that holds every private use character (the second pass is skipped, only the plain one runs).
+
+    A `trace` (see `traced`) receives the stages of the first round, then `csi:separate` (empty spans: the places where the separator is put in),
+    the stages of the second round (`csi:shape:...`, `csi:pem`) and `csi:join` (the separators that are taken out). THE COORDINATES OF THE STAGES OF
+    THE SECOND ROUND AND OF `csi:join` ARE THOSE OF THE TEXT WITH THE SEPARATORS IN IT, which is longer than the text before and after the round."""
+    text = _mask_shapes(text, mask, trace)
+    separator = None
     if any(mark in text for mark in _CSI_MARKS):
         used = set(text)
         separator = next((char for chars in _SEPARATOR_RANGES for char in map(chr, chars) if char not in used), None)
-        if separator is not None:
-            return _mask_shapes(_CSI.sub(lambda found: found.group() + separator, text), mask).replace(separator, '')
-    return text
+    if separator is None:
+        if trace is not None:
+            _skipped_round(text, trace)
+        return text
+    places = traced(trace, 'csi:separate', text)
+
+    def separate(found):
+        if places is not None:
+            places.append((found.end(), found.end()))
+        return found.group() + separator
+    masked = _mask_shapes(_CSI.sub(separate, text), mask, trace, 'csi:')
+    spans = traced(trace, 'csi:join', masked)
+    if spans is not None:
+        spans.extend((at, at + 1) for at, char in enumerate(masked) if char == separator)
+    return masked.replace(separator, '')
 
 
 def has_jwt(text):

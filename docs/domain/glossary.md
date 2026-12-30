@@ -4,7 +4,7 @@ tags: [terminology, skillsync, layers, leakguard, workflow, prototype]
 source: "Spec i plan zadania (poza rdzeniem; Terminologia domenowa, K1–K15, Kontrakty); AGENTS.md (podumysły); skillsync_workflow/layers.py (`match_rule`, `LayerSet`); spec CORE-2100-MILESTONE"
 verified: 2026-12-01
 ---
-Glosariusz: krótkie znaczenia pojęć projektu Skillsync. Szczegółowe reguły są w rekordach tematycznych
+Krótkie znaczenia pojęć projektu. Szczegółowe reguły są w rekordach tematycznych
 (odsyłacze w nawiasach). Każda definicja ma źródło i datę potwierdzenia. Nazwa klasy w kodzie sama nie potwierdza
 znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 
@@ -126,9 +126,15 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
   `docs/**`, `README`, `LICENSE`, `NOTICE`). Atrybucje nie są blokowane.
 - **Źródło:** spec A, K8 i D40, 2026-11-05.
 
+Sito okien maski: [security](../security.md).
+
 ## Granice kodu
 
 Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca, wyjątek zgodności (`compat`): [pakiety](pakiety-i-mapa-wiedzy.md); [budżet rozmiaru pliku warstwy](library-budgets.md).
+
+## Testy
+
+Zakres właściciela, selektor testów, bramka przed scaleniem: [poziomy testów](poziomy-testow-i-zakres-wlasciciela.md).
 
 ## Instalacja
 
@@ -192,10 +198,9 @@ Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca, wyjątek zgodno�
 
 ## Milestone'y
 
-### milestone, paczka milestone'a, checkout źródłowy
+### milestone, paczka milestone'a
 - **Znaczenie:** plik `docs/milestones/M<n>-*.md` prowadzony przez sesję koordynującą; paczka `P<k>` to wiersz tabeli `Paczki` (kolumna `Odbiór`).
 - **Nie oznacza:** paczki dyspozycji (`packages[]` stanu `dispatch`) ani kroku „Odbiór” planu; `Zamknięcie: D<k> <data>` milestone'a to nie `Zamknięcie:` planu.
-- **Checkout źródłowy:** katalog z milestone'ami i planem wydań (główny checkout albo `--source`); kopie w worktree są ignorowane.
 - **Źródło:** spec CORE-2100-MILESTONE, 2026-11-30. [milestones](milestones.md).
 
 ## Dashboard i zgody

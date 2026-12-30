@@ -7,9 +7,13 @@ live counters where the output prints them (Karma "Executed N of M"), the list o
 command is the exit code of `test-run` when the command failed (FAIL), and 0 when the run is a PASS. A command that exited 0 without the proof of
 passing tests (status BLOCKED, or no recorded status at all) gives exit code 2, as `validate` does; 124 is a timeout and 127 a missing program.
 An explicit `--run <id>` needs a trace of the run in `.skillsync/runs/` (a directory or a `<id>.json` record), else it is refused (BLOCKED, 2).
+
+`test-run <project> --selected [--base REV] [--layer ID=PATH ...]` takes the command from the plan of `smart-test --profile quick` instead: the one
+test check of the plan, narrowed by `workflow.testing.selector` when the selector is active and succeeds, else in full (`selection.fallback_reason`).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -26,8 +30,9 @@ import weakref
 from pathlib import Path
 
 from ..checkpoint_log import ids_in_progress, parse_checkpoints
-from ..common import read_project
+from ..common import read_project, redact
 from ..fsutil import isabs
+from ..machine_config import add_layer_argument
 from ..quality import _ANSI_SEQ, _cargo_totals, _test_counts, _vstest_summary, evidence_reason, karma_unexecuted_reason, run_validation
 from ..runs import _slug
 from . import test_events as events
@@ -39,6 +44,7 @@ from . import test_reports
 
 REPORT_SINCE_SLACK_S = 2.0
 MAX_REPORT_FILES = 200
+TEST_KINDS = ('test', 'tests', 'integration', 'e2e')
 
 def _failure_count(output, tool=None):
     """Failed tests named by the summary of the common tools (unittest `FAILED (failures=2, errors=1)`, pytest `3 failed`, Karma `(N FAILED)` of a valid `Executed N of M` line, for `tool == 'vstest'` also the
@@ -521,7 +527,11 @@ class TestRecorder:
     """Observer of `quality.run_validation` that records one attempt of a step (`started`, `line`, `finished`)."""
     __test__ = False   # not a test case for unittest/pytest discovery
 
-    def __init__(self, root, run_id, step, step_source, mask=False, junit=(), passthrough=False, allow_no_count=None, allow_skips=False, adapter=None, count_advice=None):
+    def __init__(self, root, run_id, step, step_source, mask=False, junit=(), passthrough=False, allow_no_count=None, allow_skips=False, adapter=None, count_advice=None,
+                 selection=None, selection_modules=None, allow_skips_source=None, selected_tree=None):
+        self.selected_tree = selected_tree   # the tree a narrowed selection was made for (`--selected`), compared with the tree at the start
+        self.selection, self.selection_modules = selection, selection_modules   # `--selected`: the `selection` field of `start` and, for a narrowed run, the list
+        self.allow_skips_source = allow_skips_source   # `cli` or `config`; only `--selected` records it
         self.root, self.run_id, self.step, self.step_source = Path(root), run_id, step, step_source
         self.mask, self.junit, self.passthrough = mask, list(junit), passthrough
         self.allow_no_count, self.allow_skips = allow_no_count, bool(allow_skips)
@@ -540,6 +550,7 @@ class TestRecorder:
 
     def started(self, check):
         self.path, self.number = events.new_attempt(self.root, self.run_id, self.step)
+        selection = self._selection_field()   # before the writer: a list that cannot be written leaves no `end` without a `start`
         self.writer = events.EventWriter(self.path, mask=self.mask)   # a failure here (disk, permissions) reaches `run_validation`: the command does not start
         command = check.get('command') or ' '.join(shlex.quote(a) for a in check.get('display') or check.get('argv') or [])   # `display`: the command of the user, before `resolve_executable`
         self.started_wall = time.time()
@@ -549,14 +560,34 @@ class TestRecorder:
             self.tree_start = test_gate.work_tree_id(self.root, objects=self.objects_dir)   # the content the tests START on (the gate compares it with the end)
         except Exception:   # noqa: BLE001 - never lose the run over the fingerprint
             self.tree_start = None
+        if self.selected_tree and self.tree_start and self.selected_tree != self.tree_start:
+            print('test-run: warning: files changed while the tests were being selected: the narrowed run may not cover these changes; run the step again', file=sys.stderr)
         self.writer.start(treeStart=self.tree_start, run=self.run_id, step=self.step, stepSource=self.step_source, attempt=self.number, command=command,
                           tool=detect_tool(check.get('argv') or check.get('command')), pid=os.getpid(), levels='command',
                           **({'allowNoCount': events.clean_text(self.allow_no_count, 300, mask=True)} if self.allow_no_count else {}),
-                          **({'allowSkips': True} if self.allow_skips else {}), **({'adapter': self.adapter.name, 'live': self.adapter.live} if self.adapter is not None else {}))
+                          **({'allowSkips': True} if self.allow_skips else {}),
+                          **({'allowSkipsSource': self.allow_skips_source} if self.allow_skips and self.allow_skips_source else {}),
+                          **({'selection': selection} if selection is not None else {}), **({'adapter': self.adapter.name, 'live': self.adapter.live} if self.adapter is not None else {}))
         if self.adapter is not None:
             argv = check.get('argv') or shlex.split(check.get('command') or '')
             self.ctx = test_adapters.AdapterContext(argv, check['cwd'], self.root, self.writer, tool=detect_tool(argv), argv_core=unwrap_command(argv))
             self._adapter_call(lambda: self.adapter.begin(self.ctx))
+
+    def _selection_field(self):
+        """The `selection` field of `start` (None without `--selected`). For a narrowed run the full list of modules and reasons goes to
+        `<attempt>.selection.json` beside the events (`O_EXCL`, no link followed); the event carries only its path."""
+        if self.selection is None:
+            return None
+        field = dict(self.selection)
+        if self.selection_modules is not None:
+            path = self.path.with_name(f'{self.number}.selection.json')
+            modules = [{'name': module['name'], 'reasons': [redact(reason) for reason in module['reasons']]} for module in self.selection_modules]
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+            with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+                json.dump({'modules': modules}, handle, ensure_ascii=True, indent=2)
+                handle.write('\n')
+            field['list'] = path.relative_to(self.root).as_posix()
+        return field
 
     def _adapter_call(self, fn):
         """Calls the adapter; any exception drops the adapter for the rest of the run (the counters of the summary and the report remain)."""
@@ -788,6 +819,18 @@ class _Interruptible:
 
 
 def _command(args):
+    selected = getattr(args, 'selected', False)
+    command = list(args.command or [])
+    if command[:1] == ['--']:
+        command = command[1:]
+    if selected and (command or getattr(args, 'import_file', None)):
+        print('BLOCKED: --selected takes the command from the test selection: it cannot be used with `-- <command>` or --import', file=sys.stderr)
+        return 2
+    if not selected and (getattr(args, 'base', None) is not None or getattr(args, 'layers', None)):
+        print('BLOCKED: --base and --layer work only with --selected', file=sys.stderr)
+        return 2
+    if selected:
+        return _selected(args)
     if getattr(args, 'import_file', None):
         try:
             root, _ = read_project(args.path, getattr(args, 'manifest', None))
@@ -805,39 +848,52 @@ def _command(args):
         return 0
     try:
         root, manifest = read_project(args.path, getattr(args, 'manifest', None))
-        command = list(args.command or [])
-        if command[:1] == ['--']:
-            command = command[1:]
         if not command:
             raise ValueError('test-run needs a command after `--`')
-        run_id, problem = resolve_run(root, args.run)
-        if problem:
-            print(f'BLOCKED: {problem}', file=sys.stderr)
-            return 2
-        step, source = resolve_step(root, run_id, args.step)
-        if source == 'ambiguous':
-            print('BLOCKED: several steps are in progress in the checkpoints: pass --step <id> (and --run <id>)', file=sys.stderr)
-            return 2
-        adapter = test_adapters.resolve(args.format, command, detect_tool(command))
-        notice = adapter_notice(args.format, command, detect_tool(command), adapter, args.junit or [])
-        if notice:
-            print(notice, file=sys.stderr)
-        # only the automatic choice has a notice; without an adapter, for `node`, it says which --format or reporter gives a counter
-        advice = notice.removeprefix('test-run: ') if notice and adapter is None and detect_tool(command) == 'node' else None
-        recorder = TestRecorder(root, run_id, step, source, mask=events.mask_setting(manifest), junit=args.junit or [], passthrough=True,
-                                 allow_no_count=args.allow_no_count, allow_skips=args.allow_skips, adapter=adapter,
-                                 count_advice=advice)
+        run_id, step, source = _attempt_target(root, args)
+        return _run_step(args, root, manifest, run_id, step, source, command)
+    except (OSError, ValueError) as error:
+        print(f'BLOCKED: {error}', file=sys.stderr)
+        return 2
+
+
+def _attempt_target(root, args):
+    """`(run id, step, step source)` of the attempt; `ValueError` when the run or the step cannot be told."""
+    run_id, problem = resolve_run(root, args.run)
+    if problem:
+        raise ValueError(problem)
+    step, source = resolve_step(root, run_id, args.step)
+    if source == 'ambiguous':
+        raise ValueError('several steps are in progress in the checkpoints: pass --step <id> (and --run <id>)')
+    return run_id, step, source
+
+
+def _run_step(args, root, manifest, run_id, step, source, command, *, display=None, cwd=None, env=None, resources=(), requirements=None, **recording):
+    """Run `command` (an argv list or a trusted shell string) as the recorded attempt of the step and give the exit code of `test-run`."""
+    shell = isinstance(command, str)
+    words = _split(command) if shell else command
+    adapter = test_adapters.resolve(args.format, words, detect_tool(command))
+    notice = adapter_notice(args.format, words, detect_tool(command), adapter, args.junit or [])
+    if notice:
+        print(notice, file=sys.stderr)
+    # only the automatic choice has a notice; without an adapter, for `node`, it says which --format or reporter gives a counter
+    advice = notice.removeprefix('test-run: ') if notice and adapter is None and detect_tool(command) == 'node' else None
+    recording.setdefault('allow_skips', args.allow_skips)
+    recorder = TestRecorder(root, run_id, step, source, mask=events.mask_setting(manifest), junit=args.junit or [], passthrough=True,
+                            allow_no_count=args.allow_no_count, adapter=adapter, count_advice=advice, **recording)
+    if shell:
+        invocation = {'command': command}
+    else:
         resolved = resolve_executable(command)
         warning = cmd_metachar_notice(resolved)
         if warning:
             print(warning, file=sys.stderr)
-        check = {'id': 'test-run', 'argv': resolved, 'display': list(command), 'cwd': str(root), 'kind': 'build', 'timeout': float(args.timeout), 'required': True, '_env': {'PYTHONUNBUFFERED': '1', **(adapter.env() if adapter is not None else {})},
-                 'resources': ['test-run:' + str(Path(root).resolve()) + ':' + (step or events.NO_STEP)]}
-        with _Interruptible():
-            report = run_validation(root, [check], observer=recorder)
-    except (OSError, ValueError) as error:
-        print(f'BLOCKED: {error}', file=sys.stderr)
-        return 2
+        invocation = {'argv': resolved, 'display': list(command if display is None else display)}
+    check = {'id': 'test-run', **invocation, **(requirements or {}), 'cwd': cwd or str(root), 'kind': 'build', 'timeout': float(args.timeout), 'required': True,
+             '_env': {'PYTHONUNBUFFERED': '1', **(env or {}), **(adapter.env() if adapter is not None else {})},
+             'resources': ['test-run:' + str(Path(root).resolve()) + ':' + (step or events.NO_STEP), *resources]}
+    with _Interruptible():
+        report = run_validation(root, [check], observer=recorder)
     result = (report.get('results') or [{}])[0]
     code = result.get('exit_code')
     last = recorder.last or {}
@@ -853,6 +909,87 @@ def _command(args):
         print(f"test-run: exit code 2: the command exited 0, but the run is {last.get('status') or 'without a recorded status'} (no proof of passing tests); see the line above", file=sys.stderr)
         return 2
     return code
+
+
+def _test_checks(plan):
+    return [check for check in plan.get('checks', []) if check.get('kind', 'test') in TEST_KINDS]
+
+
+def _selected_check(plan, base):
+    """The one test check of the plan of `--selected`; `ValueError` with the reason when the plan is not usable."""
+    checks = _test_checks(plan)
+    reasons = [str(item.get('reason')) for item in plan.get('reasons', [])]
+    if 'no-changes-no-test-evidence' in reasons:
+        raise ValueError('no check to run: ' + ('no changes since --base' if base else 'no local changes; pass --base <commit before the step>'))
+    blocked = plan.get('status') == 'BLOCKED'
+    if len(checks) != 1 and (not blocked or (not checks and reasons[-1:] == ['no-usable-test-command'])):
+        found = ', '.join(str(check.get('id')) for check in checks) or 'none'
+        raise ValueError(f'--selected needs exactly one test check in the plan, found {len(checks)} ({found}); give the command after `--`')
+    if blocked:
+        details = [item for item in reasons if item != 'rule'] + [str(item) for item in plan.get('warnings', [])]
+        raise ValueError('the test selection is BLOCKED: ' + ('; '.join(details) or 'no reason given'))
+    return checks[0]
+
+
+def _selected(args):
+    """`test-run --selected`: every BLOCKED of this path comes before `TestRecorder.started`, so it leaves no events."""
+    # lazy: only this path needs the selection (`tests/test_skillsync_import_budget.py`)
+    from .. import selection
+    from ..project_context import load_layer_project
+    running = False
+    try:
+        if args.base is not None and not args.base.strip():
+            raise ValueError('--base is empty: give a revision, or leave the flag out for the local changes')
+        root, manifest, library = load_layer_project(args.path, getattr(args, 'layers', None), manifest_file=getattr(args, 'manifest', None))
+        run_id, step, source = _attempt_target(root, args)
+        try:
+            tree_before = test_gate.work_tree_id(root)   # before the selection reads the changes
+        except Exception:   # noqa: BLE001 - only a warning depends on it
+            tree_before = None
+        plan = selection.plan_selection(root, manifest, library, base=args.base, profile='quick')
+        check = _selected_check(plan, args.base)
+        env = check.get('_env') or {}
+        if not isinstance(env, dict) or not all(isinstance(item, str) for pair in env.items() for item in pair):
+            raise ValueError(f"check {check['id']}: _env must be a mapping of strings")
+        selected = {'narrowed': False, 'count': None, 'fallback_reason': 'inactive', 'digest': None, 'list': None, 'log': None}
+        modules = display = None
+        state = plan.get('selector')
+        if state and state['status'] == 'NOT_RUN' and state['narrows'] == check['id']:
+            with _Interruptible():
+                plan, state = selection.execute_selector(root, plan, manifest, library, log_dir=events.step_directory(root, run_id, step))
+            check = _test_checks(plan)[0]
+            if state.get('log'):
+                selected['log'] = Path(state['log']).relative_to(Path(root).resolve()).as_posix()
+            if state['status'] == 'PASS':
+                modules = state['modules']
+                names = sorted(module['name'] for module in modules)
+                selected.update(narrowed=True, count=len(names), fallback_reason=None,
+                                digest=hashlib.sha256(''.join(name + '\n' for name in names).encode('utf-8')).hexdigest())
+                display = check['argv'][:-len(modules)] + [f'<{len(modules)} modules>']   # the names are in the list file, not in the event
+            else:
+                selected['fallback_reason'] = state['fallback_reason']
+        if selected['fallback_reason'] == 'inactive':
+            why = 'no selector configured' if not state else state.get('reason') or f"the selector narrows another check ({state['narrows']})"
+        else:
+            why = state.get('detail') if state else None
+        detail = f': {why}' if why else ''
+        if state and state.get('log_error'):
+            print(f"test-run: the log of the selector was not written: {state['log_error']}", file=sys.stderr)
+        print(f"test-run: check {check['id']} narrowed to {selected['count']} test modules" if selected['narrowed']
+              else f"test-run: full run of check {check['id']} (fallback_reason: {selected['fallback_reason']}{detail})", file=sys.stderr)
+        configured_skips = check.get('allow_skips') is True
+        running = True
+        return _run_step(args, root, manifest, run_id, step, source, check.get('argv') or check['command'], display=display, cwd=check['cwd'], env=env,
+                         resources=check.get('resources') or (),
+                         requirements={key: check[key] for key in ('requires_env', 'requires_executables', 'executables') if key in check},
+                         allow_skips=args.allow_skips or configured_skips, allow_skips_source='cli' if args.allow_skips else 'config' if configured_skips else None,
+                         selection=selected, selection_modules=modules, selected_tree=tree_before if selected['narrowed'] else None)
+    except KeyboardInterrupt:
+        print('BLOCKED: interrupted while the check was being started or recorded' if running else 'BLOCKED: interrupted before the tests started', file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as error:
+        print(f'BLOCKED: {redact(str(error))}', file=sys.stderr)
+        return 2
 
 
 def split_command(argv):
@@ -875,12 +1012,18 @@ def register(subparsers):
                     'report. The output of the command is passed through unchanged. The exit code is that of the '
                     'command, but 0 only when the run is a PASS with a positive count of executed tests (a command '
                     'that exited 0 without proof of passing tests gives 2). Writes the events under '
-                    '.skillsync/runs/<run-id>/. With --import it only stores an events file made on another machine.')
+                    '.skillsync/runs/<run-id>/. With --selected the command is the one test check of the quick test '
+                    'selection for the changed files, narrowed by workflow.testing.selector when it applies. With --import '
+                    'it only stores an events file made on another machine.')
     parser.add_argument('path', help='project directory (use . for the current one)')
     parser.add_argument('--manifest', metavar='FILE',
                         help='project manifest outside the repository (e.g. a public core without .github/.skillsync.yaml); the project root stays <path>')
     parser.add_argument('--run', help='run id (a directory .skillsync/runs/<id>/ or a record <id>.json must exist); default: the only run of the project')
     parser.add_argument('--step', help='plan step id (default: the only step "w toku" in the checkpoints)')
+    parser.add_argument('--selected', action='store_true',
+                        help='run the one test check of the quick test selection, narrowed by the selector when it applies (instead of -- <command>)')
+    parser.add_argument('--base', help='with --selected: the base revision of the changes (default: the local changes)')
+    add_layer_argument(parser)
     parser.add_argument('--junit', action='append', help='JUnit XML or TRX report file or directory written by the command (default places: dotnet, Maven, Gradle)')
     parser.add_argument('--allow-no-count', metavar='REASON', help='accept a passing command whose number of executed tests is unknown (the reason is recorded and shown)')
     parser.add_argument('--allow-skips', action='store_true', help='accept skipped tests (recorded)')

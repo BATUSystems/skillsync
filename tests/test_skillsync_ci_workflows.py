@@ -266,7 +266,7 @@ def problems_contracts(ci, smoke):
     if not any("scripts/ci_run_modules.py" in line and "$DURATIONS" in line and "$names" in line for line in unit.splitlines()):
         errs.append("test: the runner line must run the shard ($names) through scripts/ci_run_modules.py and carry $DURATIONS (the slowest tests in every log)")
     if "-m unittest" in unit:
-        errs.append("test: `python -m unittest <names>` crashes on a module-level SkipTest (install.sh on Windows); use scripts/ci_run_modules.py")
+        errs.append("test: `python -m unittest <names>` crashes on a SkipTest raised at import time; use scripts/ci_run_modules.py")
     unit_env = next((s.get("env", {}) for s in steps_of(test) if s.get("name") == "Unit tests"), {})
     if "github.workspace" not in str(unit_env.get("PYTHONPATH", "")) or "plan.outputs.modules" not in str(unit_env.get("PLAN_MODULES", "")):
         errs.append("test: Unit tests needs PYTHONPATH=<workspace>/tests (as `discover -s tests`) and PLAN_MODULES from the plan")

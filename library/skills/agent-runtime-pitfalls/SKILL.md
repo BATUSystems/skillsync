@@ -347,10 +347,10 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
 
 ## zsh: modyfikatory parametrów i tło
 
-- W zsh `$S:Q1` to nie „zawartość `S` plus `:Q1`”: `:Q` jest modyfikatorem (zdejmuje cytowanie), więc
-  `--origin $S:Q1` daje błędną wartość. Zapisuj `"${S}:Q1"`.
-- Polecenie w tle (`question wait` i podobne) kończy się stopką `[exited with code 0]` w pliku wyjścia.
-  To znacznik narzędzia, nie wyjście komendy: nie parsuj jej jako JSON ani nie szukaj jej w raporcie.
+- W zsh `$S:Q1` to `$S` z modyfikatorem `:Q` (zdejmuje cytowanie), nie `S` plus `:Q1`: pisz `"${S}:Q1"`.
+  Bashowe `${x,,}`/`${x^^}` dają `bad substitution`: pisz `${x:l}`/`${x:u}` albo `tr`.
+- Stopka `[exited with code 0]` w pliku wyjścia polecenia w tle (`question wait` i podobne) to znacznik
+  narzędzia, nie wyjście komendy: nie parsuj jej jako JSON ani nie szukaj w raporcie.
 
 ## PDF (reportlab)
 

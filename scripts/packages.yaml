@@ -29,9 +29,10 @@ packages:
       - i18n
       - lazymod
       - limits
-      - linesieve         # the optional native line sieve of the leak scanner; imports only the standard library (lazily `skillsync_native`)
+      - linesieve         # the optional native line sieve of the leak scanner and of `mask_sieve`; imports only the standard library (lazily `skillsync_native`)
       - locks             # file locks and `retry_transient`; `prototype_server` carries a generated copy for its standalone form
       - machine_config
+      - mask_sieve        # the window sieve of `common.redact`; imports `secret_words`, `linesieve` and the standard library, never `common`
       - netaddr           # addresses of this machine (bounded name lookup); moved from `dashboard_ports` and `dashboard_http` in M3
       - oserrors
       - pathfmt
@@ -73,6 +74,7 @@ packages:
       - linkage
       - maintenance
       - project_context
+      - projectcfg        # machine config, layers of a project, expanded skills; moved from `cli` in 2.12.0
       - setup_wizard
       - tools_check
       - tools_index
@@ -96,6 +98,8 @@ packages:
       - dashboard_history     # plan status changes and their history (`status` → `abandon_plan`); a flat file in `workflow` since M3
       - dashboard_listen      # the `dashboard` settings, validated outside the status page too (`milestone_source`, `quality`); since M3
       - dashboard_worktrees   # worktree settings of the status page, read by `milestone_source`; since M3
+      - dashboard_plan_sources  # reader of the plans of another repository (`dashboard.plans`), read-only; since 2.12.0
+      - dashboard_plans_api     # list of the plans of the whole server (`/api/plans`, `/api/plan-doc`); since 2.12.0
       - delivery
       - delivery_mode
       - dispatch

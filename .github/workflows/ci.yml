@@ -176,7 +176,7 @@ jobs:
           fi
           if [ -z "$names" ]; then echo "::error::the shard $SHARD_INDEX/$SHARDS has no test modules"; exit 1; fi
           echo "shard $SHARD_INDEX of $SHARDS: $(echo "$names" | wc -l | tr -d ' ') modules"
-          # ci_run_modules.py loads the modules like `discover`: a module-level SkipTest (install.sh on Windows) is one skipped test, not a crash of the plain unittest command line.
+          # ci_run_modules.py loads the modules like `discover`: a SkipTest raised at import time is one skipped test, not a crash of the plain unittest command line.
           $PY scripts/ci_run_modules.py $DURATIONS $names 2>&1 | tee "$RUNNER_TEMP/unittest.log"
       - name: Skips against the baseline
         # Exit 0 = within the baseline or key `null` (warning until the first run of the runner is measured).

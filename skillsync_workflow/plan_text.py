@@ -2,12 +2,14 @@
 `_status_fields`), the `## Progress` steps (`STEP_RE`, `parse_progress`, `plan_progress_lines`, `plan_step_gaps`), the notes of a
 checkpoint (`carried_segments`, `report_warnings`) and the review round files. Moved in M3 (CORE-2110-M3) from `dashboard` (and the
 status line parser from `status`) so that `workflow` reads plans without importing the status page; `dashboard` and `status`
-import these names from here."""
+import these names from here. One reader of a file is here: `spec_status_findings` reads the spec a plan binds with its `Spec:` line
+(through `doctext.read_inside`, CORE-2120-SPEC-DRAFT-DOCTOR)."""
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
-from . import i18n, plan_phases
+from . import doctext, i18n, plan_phases
 from . import protocol_tokens as tokens
 from .checkpoint_log import (DONE_EN_RE, DONE_RE, ID_FIND_RE, ID_LIST_RE, IN_PROGRESS_EN_RE, IN_PROGRESS_RE, STEP_ID, _first_segment_match,
                              _keyword_match, _lead_ids, split_top_level)
@@ -114,6 +116,8 @@ def _header_key(name):
 
 HEADER_ALIASES = {_header_key(tokens.names(key)[1]): _header_key(tokens.names(key)[0]) for key in ('prototype', 'handoff')}   # English header keys read as the Polish ones
 HEADER_ALIASES[_header_key(tokens.names('run')[1])] = _header_key(tokens.names('run')[0])   # `Run: id (note)` reads like `Przebieg: id (note)`
+for _key in ('card', 'release', 'directory', 'branch'):   # `Card:`, `Release:`, `Directory:`, `Branch:` read like `Karta:`, `Wydanie:`, `Katalog:`, `Gałąź:`
+    HEADER_ALIASES[_header_key(tokens.names(_key)[1])] = _header_key(tokens.names(_key)[0])
 HEADER_ALIASES['date'] = 'data'   # not in the token map yet
 
 
@@ -468,3 +472,61 @@ def review_rounds(names, kind):
     anywhere, `.log`, `.json` and other files next to the report are not."""
     pattern = _REVIEW_ROUND[kind]
     return sum(1 for name in names if pattern.fullmatch(name) and not _DECISIONS.search(name))
+
+
+# CORE-2120-SPEC-DRAFT-DOCTOR: the status of the spec a plan binds with its `Spec:` line (`doctor`, `checkpoint --final`). Read only.
+# The `Spec:` line readers and the spec status words live here; `status` imports them (one definition for `doctor`, `status` and `quality`).
+SPEC_LINE = re.compile(r'^Spec:(.*)$', re.MULTILINE)
+SPEC_FULL = re.compile(r'^Spec:[ \t]*`?([^\s`]*)`?[ \t\r]*$')
+SPEC_STATUSES = ('draft', 'approved', 'implemented', 'superseded')
+_SPEC_CLOSED = ('implemented', 'superseded')
+_SPEC_PAST_GO = ('approved', 'implemented', 'superseded')
+SPEC_MAX_BYTES = 512 * 1024
+
+
+
+def _spec_path_ok(name):
+    """True for exactly `docs/specs/<file>.md` (not README.md): relative, `/` only, no `..`, nothing below another directory."""
+    if not name or '\\' in name or ':' in name or name.startswith('/'):
+        return False
+    parts = name.split('/')
+    return (len(parts) == 3 and parts[:2] == ['docs', 'specs'] and parts[2].endswith('.md') and parts[2] != '.md'
+            and parts[2].lower() != 'readme.md')
+
+
+
+def spec_status_findings(plan_root, label, text, closing=False):
+    """Warnings (English strings) about the spec of one plan: `spec-not-implemented` for a `done` plan whose spec is neither `implemented` nor
+    `superseded` (with `closing`: the closing of the run, whatever the plan status, for a spec still `draft`), `spec-unreadable` for a `Spec:` line
+    that is not one `docs/specs/<file>.md` path or a spec that cannot be read or has no known status. A plan without a `Spec:` line gives nothing.
+    `plan_root` is the directory above `docs/plans` of the plan (the project, or the plan repository of a plan registered outside it): the spec is
+    read below it through `doctext.read_inside` (no link on the way, a byte limit); a rejected path is never read and never echoed."""
+    lines = SPEC_LINE.findall(tokens.plan_header(text))
+    if not lines:
+        return []
+    match = _STATUS.search(text[:4000])
+    if not closing and (status_word(match) if match else '') != 'done':
+        return []
+    if len(lines) > 1:
+        return [f'Plan {label} has more than one `Spec:` line, so its spec status is not checked (spec-unreadable)']
+    value = SPEC_FULL.match('Spec:' + lines[0])
+    name = value.group(1) if value else ''
+    if not _spec_path_ok(name):
+        return [f'Plan {label}: the `Spec:` line is not one docs/specs/<file>.md path, so its spec status is not checked (spec-unreadable)']
+    try:
+        data = doctext.read_inside(plan_root, Path(plan_root).joinpath(*name.split('/')), SPEC_MAX_BYTES + 1)
+    except OSError:
+        return [f'Plan {label}: spec {name} cannot be read (missing, not a regular file or a link on the way) (spec-unreadable)']
+    if len(data) > SPEC_MAX_BYTES:
+        return [f'Plan {label}: spec {name} is larger than {SPEC_MAX_BYTES} bytes, so its status is not checked (spec-unreadable)']
+    word, _text = _status_fields(data.decode('utf-8', 'replace').replace('\r\n', '\n'), SPEC_STATUSES)
+    if word not in SPEC_STATUSES:
+        return [f'Plan {label}: spec {name} has no status line with a known spec status (spec-unreadable)']
+    if closing:
+        if word in _SPEC_PAST_GO:
+            return []
+        return [f'Plan {label}: spec {name} is still {word} (spec-not-implemented); GO plan sets `Status: approved` in the spec, '
+                'closing the plan sets `Status: implemented`']
+    if word in _SPEC_CLOSED:
+        return []
+    return [f'Plan {label} is done but its spec {name} is still {word} (spec-not-implemented); set `Status: implemented` in the spec']

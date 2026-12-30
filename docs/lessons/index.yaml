@@ -1,13 +1,21 @@
 version: 1
 lessons:
+  - path: porazka-asercji-drukuje-sekrety-srodowiska.md
+    title: "Porażka asercji na liście sekretów drukuje sekrety maszyny: testy maski w czystym środowisku, asercje bez wartości i strażnik AST"
+    tags: [skillsync, redact, secrets, tests, environment, guard, mutation, transcript, dashboard]
+    paths: ['tests/secret_env.py', 'tests/test_skillsync_secret_test_hygiene.py', 'tests/test_skillsync_redact_envcache.py', 'tests/test_skillsync_redact_differential.py', 'tests/test_skillsync_redact_secret_order.py', 'tests/test_skillsync_dashboard_request_scope.py', 'tests/test_skillsync_dashboard_request_scope_diff.py', 'skillsync_workflow/common.py', 'skillsync_workflow/dashboard/http.py', 'docs/development.md']
   - path: maska-zrodla-forma-bez-skladni-renderera.md
     title: "Maska źródła przed rendererem: szukaj sekretu w formie bez wszystkiego, co renderer może zdjąć, zamiast odtwarzać jego składnię; każdy odtworzony wyjątek zostawia następny wariant"
     tags: [skillsync, redact, secrets, markdown, dashboard, renderer, review]
     paths: ['skillsync_workflow/common.py', 'skillsync_workflow/doctext.py', 'skillsync_workflow/dashboard/http.py', 'tests/test_skillsync_markdown_source_secret.py']
   - path: maska-sekretow-ksztalty-sita-i-fail-open.md
-    title: "Maska sekretów: kształty tokenów w jednym miejscu, sita literałów zamiast regexów na całym tekście, a każda ścieżka błędu ma zostawić maskę włączoną"
+    title: "Maska sekretów: kształty tokenów w jednym miejscu, sita i okna zamiast regexów na całym tekście, a każda ścieżka błędu ma zostawić maskę włączoną"
     tags: [skillsync, redact, secrets, tokens, performance, windows, unicode, fail-open, review]
-    paths: ['skillsync_workflow/secret_words.py', 'skillsync_workflow/common.py', 'skillsync_workflow/feedback.py', 'skillsync_workflow/retro.py', 'skillsync_workflow/prototype.py', 'tests/test_skillsync_redact_shapes.py', 'tests/test_skillsync_redact_invisible.py', 'tests/test_skillsync_redact_env.py', 'tests/test_skillsync_redact_windows.py', 'tests/test_skillsync_scan_shapes.py']
+    paths: ['skillsync_workflow/secret_words.py', 'skillsync_workflow/common.py', 'skillsync_workflow/feedback.py', 'skillsync_workflow/retro.py', 'skillsync_workflow/prototype.py', 'tests/test_skillsync_redact_shapes.py', 'tests/test_skillsync_redact_invisible.py', 'tests/test_skillsync_redact_env.py', 'tests/test_skillsync_redact_windows.py', 'tests/test_skillsync_scan_shapes.py', 'tests/test_skillsync_redact_gaps.py', 'skillsync_workflow/mask_sieve.py', 'tests/test_skillsync_redact_sieve.py', 'tests/test_skillsync_redact_native.py']
+  - path: maska-logu-w-ujsciu-nie-w-wywolaniach.md
+    title: "Log maskuj w ujściu, nie w wywołaniach: nowe wywołanie `log` bez maski przecieka, a maska po cięciu tekstu może nie złapać sekretu"
+    tags: [skillsync, dashboard, logs, redact, secrets, fail-open, stderr]
+    paths: ['skillsync_workflow/dashboard/http.py', 'skillsync_workflow/dashboard/token.py', 'skillsync_workflow/status.py', 'tests/test_skillsync_dashboard_log_mask.py']
   - path: biblioteka-testow-z-kopii-nie-z-zainstalowanej-warstwy.md
     title: "SKILLSYNC_TEST_LIBRARY wskazuje kopię biblioteki, nigdy zainstalowaną warstwę: Python zapisuje tam __pycache__ i strażnik stanu w cudzym biegu pada"
     tags: [skillsync, tests, isolation, hooks, pycache, guard, process]
@@ -143,7 +151,7 @@ lessons:
   - path: duplicated-skill-expansion.md
     title: Rozwijanie skilli ma dwie implementacje
     tags: [skillsync, skills, expansion, tests]
-    paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/common.py', 'tests/test_skillsync_dispatch.py']
+    paths: ['skillsync_workflow/projectcfg.py', 'skillsync_workflow/common.py', 'tests/test_skillsync_dispatch.py']
   - path: folder-open-task-absolute-path.md
     title: Task folder-open miał twardą rozwiązaną ścieżkę skryptu i nie był odświeżany
     tags: [skillsync, vscode, tasks, relocation]
@@ -295,7 +303,7 @@ lessons:
   - path: zapis-przez-dowiazanie-wychodzi-poza-projekt.md
     title: "Zapis i usuwanie przez dowiązanie wychodzą poza projekt: except OSError połyka odmowę, copy2/chmod piszą przez link, Path / '/abs', punkty reparse"
     tags: [skillsync, link, symlink, junction, windows, boundary, security]
-    paths: ['skillsync_workflow/boundary.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync_link_boundary.py']
+    paths: ['skillsync_workflow/boundary.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/hooksync.py', 'skillsync_workflow/projectcfg.py', 'tests/test_skillsync_link_boundary.py']
   - path: parser-powloki-heredoc-w-podstawieniu.md
     title: "Parser powłoki w haku: heredoc wewnątrz $(…) i filtr wstępny na surowym tekście przepuszczają push"
     tags: [skillsync, hooks, guard, shell, parser, heredoc, publish]
@@ -303,7 +311,7 @@ lessons:
   - path: link-dopisuje-do-gitignore-bez-przepisywania.md
     title: "link przepisywał cały .gitignore projektu: dopisuj do plików użytkownika bez zmiany istniejących bajtów"
     tags: [skillsync, windows, gitignore, crlf, link]
-    paths: ['skillsync_workflow/cli.py', 'tests/test_skillsync_gitignore_eol.py']
+    paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/projectcfg.py', 'tests/test_skillsync_gitignore_eol.py']
   - path: macierz-przed-pushem-wersje-pythona-systemy-i-baseline-skipow.md
     title: "Trzy czerwone obroty CI 1.4.1: macierz przed pushem (Python 3.11, Windows 3.13, macOS, check_skips na logach wszystkich systemów)"
     tags: [skillsync, ci, windows, macos, python, tests, skips, process]
@@ -505,8 +513,8 @@ lessons:
     tags: [skillsync, python, imports, packages, refactor, tests, mock, links]
     paths: ['skillsync_workflow/fsutil.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/leakguard_cli.py', 'skillsync_workflow/security/leakguard.py', 'skillsync_workflow/boundary.py', 'tests/test_skillsync_layers_merge.py']
   - path: mapa-ladowan-zysk-i-slepe-plamy.md
-    title: "Mapa ładowań testów: zysk tylko dla modułów liściowych, a test pominięty przy nagraniu udaje, że nic nie ładuje"
-    tags: [skillsync, tests, merge-modules, smart-test, ci, runtime-map]
+    title: "Mapa ładowań testów: zysk tylko dla modułów liściowych, mapa bez odświeżania przestaje zawężać, a test pominięty przy nagraniu udaje, że nic nie ładuje"
+    tags: [skillsync, tests, merge-modules, smart-test, ci, runtime-map, freshness]
     paths: ['scripts/merge_modules.py', 'scripts/record_loads.py', 'tests/runtime-map.json', 'scripts/ci_plan.py']
   - path: rola-sesji-zalezy-od-originu.md
     title: "Zawężenie ról sesji nie może psuć kontroli, które pytają o konto (audyt, limity, zmiana hasła)"
@@ -515,7 +523,7 @@ lessons:
   - path: sito-przed-regexem-musi-byc-warunkiem-koniecznym.md
     title: "Sito przed regexem musi być warunkiem koniecznym wzorca: casefold zamiast lower, bez liter wrażliwych na wielkość w słowie sita, a test różnicowy z zamrożonym starym kodem"
     tags: [skillsync, secrets, masking, regex, performance, unicode, tests]
-    paths: ['skillsync_workflow/common.py', 'tests/test_skillsync_redact_differential.py', 'tests/test_skillsync_redact_linear.py', 'tests/perfpy_reference.py']
+    paths: ['skillsync_workflow/common.py', 'tests/test_skillsync_redact_differential.py', 'tests/test_skillsync_redact_linear.py', 'tests/perfpy_reference.py', 'skillsync_workflow/mask_sieve.py', 'tests/redact_reference.py']
   - path: libyaml-nie-jest-zamiennikiem-czystego-loadera-pyyaml.md
     title: "libyaml nie jest zamiennikiem czystego loadera PyYAML: inne wyniki na kilku konstrukcjach, segfault przy głębokim zagnieżdżeniu; czytaj przez load_yaml z bramką"
     tags: [skillsync, yaml, pyyaml, libyaml, performance, parser, recursion]
@@ -568,3 +576,7 @@ lessons:
     title: "Licznik `escalate` liczy rekordy problemu kroku, nie jedną usterkę: rundy review pod jedną nazwą kroku szybko dają `stop`"
     tags: [skillsync, workflow, escalation, checkpoint, review, orchestrator]
     paths: ['skillsync_workflow/escalation.py', 'skillsync_workflow/runs.py', 'library/skills/feature/references/claude.md', 'layers/core-en/skills/feature/references/claude.md']
+  - path: zmiana-renderera-puszczaj-straznikow-hover-aliasy-okno-zgody.md
+    title: "Zmiana renderera chipów, pakietu dashboard albo okna zgody: selekcja kroku musi zawierać strażników hover, aliasów i okna zgody"
+    tags: [skillsync, dashboard, testy, selekcja, renderer, strażniki]
+    paths: ['library/skills/dashboard/assets/dashboard-render.js', 'skillsync_workflow/dashboard/*', 'tests/test_skillsync_dashboard_hover.py', 'tests/test_skillsync_testing_aliases.py', 'tests/test_skillsync_unified_consent_window.py']

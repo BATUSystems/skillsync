@@ -10,6 +10,10 @@ klawiaturę i focus. Użyj istniejącego web-a11y-testing, jeśli jest dostępny
 Dowód podaje URL/środowisko, kroki, wynik, czas i stan kodu. Screenshot nie zastępuje interakcji.
 Brak narzędzia/środowiska to jawny NOT_RUN/BLOCKED, nie wymyślona weryfikacja.
 
+Sprawdzenie ręczne z udziałem człowieka albo sesji na innej maszynie: miejsce w UI i oczekiwany efekt bierz z kodu
+(`plik:linia`), nie z pamięci. Warunek zależny od człowieka (np. nie dotykać myszy, kliknąć teraz) podaj w pierwszej linii
+osobnej, krótkiej wiadomości, nie w środku raportu.
+
 Reviewer czyta pełny aktualny diff working/staged, nowe pliki, baseline, plan i logi; w pętli `kod` zakres diffu kolejnych
 rund ustala `feature/references/review-loop.md` (przy niskim ryzyku poprawki i dotknięte pliki).
 Zgłoszenie: severity, plik:linia, trigger, skutek i dowód. Po poprawce zamyka konkretną uwagę

@@ -131,7 +131,7 @@ class PlanChoice(unittest.TestCase):
         self.plan(CURRENT, plan_text('draft', [False], run='current-20261111'))
         self.run_dir('current-20261111')
         row = dashboard.build_status(self.root, manifest={})['plans'][0]
-        self.assertEqual(sorted(row), ['path', 'run', 'spec', 'status', 'title'])
+        self.assertEqual(sorted(row), ['path', 'run', 'spec', 'status', 'steps', 'title'])
 
 
 class ClosureReason(unittest.TestCase):

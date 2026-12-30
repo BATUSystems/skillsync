@@ -32,3 +32,6 @@ Read-only mode: do not change the plan, the spec or the code; propose changes in
 For a large change apply [plan-large](../feature/references/plan-large.md). When an ordinary plan reveals a contract or data, ask the question about a spec instead of widening the scope yourself. A small, local change is satisfied by a short note in the plan; do not create a spec when the `plan-large` gate does not require it.
 
 New consent is required only for going beyond the authorized scope. Exception: consent to implement that depends on the result of the gate (for example a repeated gate before a phase starts). Then report a `NEEDS_CHANGES` or `BLOCKED` verdict to the owner with the changes applied in the plan and wait for the answer; the phase does not start before it, also without `Critical` findings.
+
+Repeats have a limit: after four consecutive gates of the same spec or plan without `READY`, do not start a fifth one without asking the
+user; say what keeps coming back in the findings and give the options (a prototype or a measurement before the gate, a narrower scope, another gate).

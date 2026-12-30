@@ -4,7 +4,8 @@
 the full report (differential cases), it starts no process outside `linkage`, reads no specs, FRD files or claims and one run record.
 The hook falls back to the full `status` with an older CLI. Both forms read the environment secrets once per call
 (`common.secrets_scope`) and close the scope also after an error. `dashboard show`, `dashboard tests` and `backlog show` do the same; a parser
-never opens it (its caller is the command) and the server never opens the scope."""
+never opens it (its caller is the command). The server opens the scope only to build the answer to one `/api/status` request
+(`Handler._status_answer`), never around the server, a stream or a write to the socket."""
 import argparse
 import ast
 import contextlib
@@ -29,6 +30,18 @@ from skillsync_workflow.testing import test_gate  # noqa: E402
 from layers_helpers import needs_os_symlinks  # noqa: E402
 from tests.test_skillsync_dispatch import write_skill  # noqa: E402
 from tests.test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # tests/: secret_env
+from secret_env import clean_environ  # noqa: E402
+
+
+def setUpModule():
+    """MASK-TESTENV: the module runs without the secrets of the machine (`tests/secret_env.py`); its own patches of `os.environ` add to that."""
+    patcher = clean_environ()
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
 
 HOOK = Path(__file__).resolve().parents[1] / 'library' / 'hooks' / 'session-context.py'
 
@@ -294,7 +307,7 @@ class OpenPlanIsCheap(Fixture):
         with mock.patch.object(common, '_environment_secrets', wraps=common._environment_secrets) as spy:
             code, _report = self.report('--open-plan')
         self.assertEqual((code, spy.call_count), (0, 1))
-        self.assertIsNone(common._SECRETS_SCOPE.get())
+        self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
 
 
 class ActStepsNeedNoCockpit(unittest.TestCase):
@@ -429,7 +442,7 @@ class StatusReadsTheEnvironmentSecretsOnce(WorkflowFixture):
                 code, text = self.run_status()
                 self.assertEqual(code, 0, text)
                 self.assertEqual(spy.call_count, call)
-                self.assertIsNone(common._SECRETS_SCOPE.get())
+                self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
         self.assertEqual(len(json.loads(text)['plans']), 3)
         self.assertNotIn(self.secret, text)
 
@@ -438,17 +451,19 @@ class StatusReadsTheEnvironmentSecretsOnce(WorkflowFixture):
             code, text = self.run_status()
         self.assertEqual((code, json.loads(text)['status'], spy.call_count), (2, 'BLOCKED', 1), text)
         self.assertNotIn(self.secret, text)
-        self.assertIsNone(common._SECRETS_SCOPE.get())
+        self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
 
     def test_an_unexpected_error_closes_the_scope(self):
         with mock.patch.object(status, 'project_status', side_effect=RuntimeError('boom')):
             with self.assertRaises(RuntimeError):
                 self.run_status()
-        self.assertIsNone(common._SECRETS_SCOPE.get())
+        self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
 
 
 class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
-    """`dashboard show` is one command and opens the scope; the server never does, so a secret set while it runs is masked."""
+    """`dashboard show` is one command and opens the scope. The server opens it only to build the answer to one `/api/status` request
+    (`Handler._status_answer`), never around the server, a stream or a write to the socket: a secret set while it runs is masked from the
+    next request on."""
 
     def setUp(self):
         super().setUp()
@@ -472,7 +487,7 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
                 code, text = self.show()
                 self.assertEqual(code, 0, text)
                 self.assertEqual(spy.call_count, call)
-                self.assertIsNone(common._SECRETS_SCOPE.get())
+                self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
         self.assertIn('[REDACTED]', text)
         self.assertNotIn(self.secret, text)
 
@@ -493,7 +508,7 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
         with common.secrets_scope():
             os.environ['LATER_TOKEN'] = later   # restored by the `patch.dict` of `setUp`
             self.assertEqual(dashboard._secrets_mark(), outside)
-            self.assertNotIn(later, common.masking_secrets())
+            self.assertFalse(later in common.masking_secrets(), 'a secret set inside the scope is not listed')
             self.assertEqual(common.redact(later), later)
             other = []
             thread = threading.Thread(target=lambda: other.append((dashboard._secrets_mark(), common.redact(later))))
@@ -507,18 +522,18 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
             with common.secrets_scope():
                 raise RuntimeError('boom')
         os.environ['THIRD_TOKEN'] = '-'.join(('value', 'set', 'after', 'the', 'error'))
-        self.assertIn(os.environ['THIRD_TOKEN'], common.masking_secrets())
+        self.assertTrue(os.environ['THIRD_TOKEN'] in common.masking_secrets(), 'a secret set after the scope is listed')
 
     def test_a_blocked_report_and_an_unexpected_error_close_the_scope(self):
         with mock.patch.object(dashboard, 'build_status', side_effect=ValueError(self.secret)):
             code, text = self.show()
         self.assertEqual((code, json.loads(text)['status']), (2, 'BLOCKED'), text)
         self.assertNotIn(self.secret, text)
-        self.assertIsNone(common._SECRETS_SCOPE.get())
+        self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
         with mock.patch.object(dashboard, 'build_status', side_effect=RuntimeError('boom')):
             with self.assertRaises(RuntimeError):
                 self.show()
-        self.assertIsNone(common._SECRETS_SCOPE.get())
+        self.assertTrue(common._SECRETS_SCOPE.get() is None, "a scope is left open")
 
     def test_the_kept_row_of_a_document_follows_a_change_of_the_environment(self):
         later = '-'.join(('value', 'set', 'while', 'the', 'server', 'runs'))
@@ -535,22 +550,35 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
         self.assertNotIn(later, after['title'])
         self.assertIn('[REDACTED]', after['title'])
 
-    def test_only_the_one_shot_commands_open_the_scope(self):
-        """The whole package: a server that reached the scope through any name (`engine.secrets_scope`, an import alias) is seen too."""
+    def test_only_the_one_shot_commands_and_one_server_request_open_the_scope(self):
+        """The one-shot commands and the one function that builds the answer to one server request: never the server, a handler method
+        around it or a `Board`. The whole package: a scope reached through any name (`engine.secrets_scope`, an import alias) is seen too.
+        Each mention counts, so a second one is seen also inside the allowed function or in a function nested in it. No mention outside a
+        function (a module, a class body): an assignment there would give the scope a name that the list does not see."""
+        def mentions(node):
+            return (isinstance(node, ast.Name) and node.id == 'secrets_scope') or (isinstance(node, ast.Attribute) and node.attr == 'secrets_scope')
+
         package = CLI.parent / 'skillsync_workflow'
-        opened, aliases = [], []
+        opened, aliases, outside = [], [], []
         for path in sorted(package.rglob('*.py')):
             tree = ast.parse(path.read_text(encoding='utf-8'))
             aliases.extend(path.name for node in ast.walk(tree)
                            if isinstance(node, ast.alias) and node.name == 'secrets_scope' and node.asname)
-            for function in ast.walk(tree):
-                if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and function.name != 'secrets_scope':
-                    opened.extend((path.relative_to(package).as_posix(), function.name) for node in ast.walk(function)
-                                  if (isinstance(node, ast.Name) and node.id == 'secrets_scope')
-                                  or (isinstance(node, ast.Attribute) and node.attr == 'secrets_scope'))
+            functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            for function in functions:
+                if function.name != 'secrets_scope':
+                    opened.extend((path.relative_to(package).as_posix(), function.name) for node in ast.walk(function) if mentions(node))
+            inside = {id(node) for function in functions for node in ast.walk(function)}
+            outside.extend(f'{path.relative_to(package).as_posix()}:{node.lineno}' for node in ast.walk(tree)
+                           if mentions(node) and id(node) not in inside)
         self.assertEqual(aliases, [])
+        self.assertEqual(outside, [], '`secrets_scope` is named outside a function: an alias by assignment (`_scope = secrets_scope`) '
+                                      'would open the scope past the list of functions below')
+        self.assertEqual([item for item in opened if item[0] == 'dashboard/http.py'], [('dashboard/http.py', '_status_answer')],
+                         'in `dashboard/http.py` only `_status_answer` opens the scope, once: it covers the build of one answer, never a '
+                         'write to the socket, a stream or the server')
         self.assertEqual(sorted(opened), [('backlog_cli.py', 'cmd_show'), ('dashboard/core.py', '_cmd_show'), ('dashboard/core.py', '_cmd_tests'),
-                                          ('status.py', '_cmd_status')])
+                                          ('dashboard/http.py', '_status_answer'), ('status.py', '_cmd_status')])
 
 class OnlyTheKernelReadsTheEnvironmentSecrets(unittest.TestCase):
     def test_every_other_module_takes_them_from_masking_secrets(self):

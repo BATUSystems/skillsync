@@ -11,7 +11,7 @@ i wiele sesji) jest w [workflow-details.md](workflow-details.md). Wersję HTML o
 w przeglądarce buduje `python3 docs/site/build.py` do `docs/site/out/` (katalog poza gitem; opis w
 [site/README.md](site/README.md)).
 
-Stan opisu: Skillsync `v2.11.1`.
+Stan opisu: Skillsync `v2.12.0`.
 
 ## Słownik
 
@@ -218,6 +218,7 @@ Najważniejsze bramki:
   nie obejmuje pusha ani deployu;
 - zgoda na wysyłkę zgłoszenia do warstwy (`skillsync feedback`) to osobny rodzaj zgody: słowo `WYŚLIJ <sha12>` albo przycisk na Kokpicie, dla dokładnie tej treści; nie zastępuje ani nie zmienia „GO plan”, „GO implement”, „CP” i „READY”, nie obejmuje pusha, a wysyła dopiero `feedback send` (zob. [zgłoszenia zmian](domain/feedback-channel.md));
 - `Spec-sha` zapisany przy „GO plan” chroni spec: różnica przed „GO implement”, review albo `implemented` to STOP i pytanie;
+- status specu: `approved` przy „GO plan” (`spec approve`), `implemented` przy zamknięciu planu (`superseded`, gdy spec zastąpił inny); `doctor` ostrzega o planie `done` ze specem w innym stanie, a `checkpoint --final` o specu wciąż `draft` (`spec-not-implemented`; spec nieczytelny: `spec-unreadable`; tylko ostrzeżenia, [cli](cli.md#status-specu-przy-planie-done-i-przy---final));
 - `pre-implement` czyta rzeczywistych konsumentów (przy specu w akcie I, przed pętlą `spec`); `readiness` kontroluje tylko
   strukturę planu i speca (w akcie II, przed „GO implement”); z `--run-id` zapisuje `readiness.md` w przebiegu; brak raportu
   `pre-implement` przy sekcji `Kontrakty`, `Migracja` lub `Dane` daje ostrzeżenie w `status` i w wyniku „GO plan”/„GO implement”,

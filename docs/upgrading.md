@@ -32,6 +32,37 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.11.1 → 2.12.0
+
+Wydanie MINOR (sekcja **Breaking** to „None.”). Kokpit dostaje listę planów zamiast paska zakładek worktree (KOKPIT-PLANY). Formaty danych, pliki zgód, kody wyjścia
+i `skillsync status --json` bez zmian; dashboardowy `plans[]` (schema 1) ma pola dodatkowe emitowane tylko przy wartości (`worktree`, `card`, `release`, `steps`).
+
+- **Warstwy `core` i `core-en` 2.12.0 wymagają generatora 2.12.0** (`core_min: 2.12.0`; dotąd 2.10.0): role `test-runner`
+  i `implementer` uruchamiają testy przez `test-run --selected`, którego rdzeń 2.11.x nie zna. Najpierw zaktualizuj generator, potem warstwy; starszy
+  rdzeń zatrzyma `link` komunikatem `core-min-unmet`.
+- Stare nazwy importu modułów `security` (`skillsync_workflow.attribution`, `skillsync_workflow.leakguard`, `skillsync_workflow.winacl`) działają także
+  w 2.12.x; usunięte zostaną najwcześniej w 2.13.0.
+- Nowe trasy odczytu `/api/plans` i `/api/plan-doc` oraz adres strony `?p=<id>`; stare adresy `?tab=<id>`, `?tab=history` i `?tab=milestones` są przekierowywane
+  na plan, sekcję „Zakończone” i widok Milestone'y ([dashboard-contract](dashboard-contract.md)). Stary `?plan=<ścieżka>` zostaje parametrem API.
+- Nagłówki planu `Karta:`, `Wydanie:` i `Katalog:` (aliasy EN `Card:`, `Release:`, `Directory:`) wiążą plan z worktree bez `dashboard attach`.
+- Nowy klucz `dashboard.plans` (plany z innego repozytorium, tylko odczyt): w manifeście lista korzeni, w configu maszyny allowlista `dashboard.plans.roots`; bez obu nic się nie zmienia
+  ([manifest](manifest.md#sekcja-dashboard), [configuration](configuration.md#pozostałe-klucze)). **Rdzeń 2.11.x nie zna klucza `plans`:** `dashboard serve` w projekcie z manifestem zawierającym `dashboard.plans`
+  kończy się tam BLOCKED z nazwą klucza (`doctor` ostrzega), więc dopisz go dopiero, gdy wszystkie maszyny projektu mają 2.12.0.
+- Maska sekretów używa opcjonalnego modułu `skillsync_native`, gdy jest zainstalowany (dotąd tylko skaner wycieków). Wynik maski jest ten sam bez modułu i ze sprawnym modułem, ale moduł, który przejdzie kontrole i pominie linię, zostawiłby
+  w niej sekret: instaluj tylko koło ze sprawdzoną sumą. `SKILLSYNC_NATIVE=0` wyłącza moduł w obu miejscach, a `1` wymaga go tylko w skanerze ([security](security.md)).
+- Nowe moduły płaskie w pakiecie `workflow`: `plan_worktree_link`, `dashboard_plan_sources`, `dashboard_plans_api`, a w jądrze `mask_sieve` ([architecture](architecture.md)).
+- Nazwy, które `cli` re-eksportuje z `projectcfg` i `hooksync` (33 aliasy, np. `expand_skills`, `claude_enabled`), działają do 2.13.x włącznie; usunięcie najwcześniej w 2.14.0. Skrypty i wtyczki importujące je z `skillsync_workflow.cli` przejdź na `skillsync_workflow.projectcfg` albo `skillsync_workflow.hooksync` ([architecture](architecture.md)).
+- Tylko checkouty repozytorium rdzenia (selektor ustawia `library/workflow/projects/BATUSystems-Skillsync.yaml`): selektor testów właściciela zmiany (TESTSCOPE) działa tylko bez lokalnych list testów: lokalny `workflow.testing` zastępuje listy rdzenia (`rules`, `wide_paths`), a lokalny `workflow.validation` listę `checks`. Z nieusuniętym `workflow.testing` selektor zostaje `INACTIVE` (`fallback-plan`) i krok `[T]` biegnie w całości. Po aktualizacji usuń z lokalnego manifestu takiego checkoutu oba klucze ([development](development.md#migracja-lokalnych-manifestów-2120)); pozostałe klucze `workflow` zostają. Inne projekty zostawiają swoje `workflow.testing` i `workflow.validation`: to ich własne listy testów i kontroli. Pełny fallback kroku `[T]` potrzebuje `test-run --timeout 19500` (limit kontroli `skillsync-unit` w manifeście rdzenia).
+- Windows (MASK5-WIN): lista sekretów środowiska jest liczona raz na stan `os.environ` i `redact.env`. Zmienna zmieniona z pominięciem `os.environ` (`os.putenv`, `os.unsetenv`, kod natywny) trafia do maski dopiero po następnej zmianie `os.environ` ([security](security.md)).
+- Maska sekretów obejmuje więcej niż w 2.11.1 (MASK-GAPS, MASK-TESTENV): wartość `Authorization` w cudzysłowie, parametry `Digest` (także w pojedynczych cudzysłowach i bez cudzysłowu zamykającego), token znanego kształtu sklejony z poprzedzającą literą, cyfrą albo dosłownym zapisem ESC oraz wartość sekretu środowiska ze znakiem niewidocznym także w tekście bez tego znaku. Raporty JSON, Kokpit, logi i zgłoszenia `feedback` mogą więc mieć więcej `[REDACTED]`; porównania z wynikami 2.11.1 zaktualizuj. Czynności nie wymaga.
+
+1. Zatrzymaj procesy na starym kodzie: usługę watch (`skillsync-ctl stop`, Linux) i serwery (`skillsync servers stop --all`).
+2. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.12.0`, potem warstwy (`skillsync layers update core --ref v2.12.0`).
+3. `skillsync link` w projektach (skill `dashboard` ma nowe zasoby strony) i `skillsync doctor`.
+4. Uruchom ponownie zatrzymane procesy; Kokpit ładuje stronę po restarcie serwera.
+
+Cofnięcie: tag `v2.11.1`. Dane się nie zmieniają. Jedyny klucz nowy w 2.12.0 to `dashboard.plans`; przed cofnięciem usuń go z manifestu (starszy rdzeń blokuje przez niego `serve`) i z configu maszyny.
+
 ## Przejście 2.11.0 → 2.11.1
 
 Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawki generatora: plik `.p12` z `identity export` ma format przyjmowany przez Keychain

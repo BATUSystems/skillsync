@@ -11,7 +11,7 @@ entries:
   - path: artifact-ownership.md
     title: Własność artefaktów generowanych w projektach
     tags: [skillsync, artifacts, ownership, link, boundary, permissions]
-    paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/boundary.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync*.py']
+    paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/boundary.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/hooksync.py', 'skillsync_workflow/projectcfg.py', 'tests/test_skillsync*.py']
   - path: dispatch-pulse.md
     title: "Puls dyspozytora: żywy scenariusz 21.11 (pętla /loop, flaga na dispatch, powiadomienia), czego nie sprawdzono"
     tags: [skillsync, dispatch, pulse, loop, claude-code, disable-model-invocation]
@@ -31,11 +31,11 @@ entries:
   - path: skill-expansion.md
     title: Rozwijanie listy skilli (alias, towarzysze, tagi, profile)
     tags: [skillsync, skills, feature, expansion]
-    paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/common.py', 'skillsync_workflow/maintenance.py']
+    paths: ['skillsync_workflow/projectcfg.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/common.py', 'skillsync_workflow/maintenance.py', 'skillsync_workflow/catalog.py']
   - path: config-resolution.md
     title: "Rozwiązywanie configu maszyny, warstw, katalogów danych i listy projektów"
     tags: [skillsync, configuration, layers, library]
-    paths: ['skillsync_workflow/common.py', 'skillsync_workflow/machine_config.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/prototype.py', 'skillsync-windows.ps1']
+    paths: ['skillsync_workflow/projectcfg.py', 'skillsync_workflow/common.py', 'skillsync_workflow/machine_config.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/prototype.py', 'skillsync-windows.ps1']
   - path: layers.md
     title: "Warstwy generatora: core, org, personal, layer.yaml, layer_rules, LayerSet, kompozyty, _base.d, kody layers check"
     tags: [skillsync, layers, configuration, composition, isolation, push, versioning]
@@ -117,9 +117,9 @@ entries:
     tags: [skillsync, test-run, detect-tool, karma, counts, hooks, exit-codes, kody-wyjscia]
     paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/data/test_tools.json', 'skillsync_workflow/testing/test_adapters/karma_line.py', 'skillsync_workflow/quality.py', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'skillsync_workflow/testing/test_adapters/dotnet.py', 'tests/test_skillsync_vstest_console.py', 'tests/test_skillsync_guard_tests.py']
   - path: dashboard-server.md
-    title: "Serwer Kokpitu (dashboard serve): Host, Origin, X-Status-Board, CSP, allowlista, limity, zgody tylko z sesji konta approver; serwer projektu z zakładkami worktree (rejestr R1-R3, przypięcie, stan schema 2)"
-    tags: [skillsync, dashboard, server, security, approvals, workflow, worktree, tabs, multiwt, history, sessions]
-    paths: ['skillsync_workflow/dashboard/http.py', 'skillsync_workflow/dashboard/core.py', 'skillsync_workflow/checkpoint_log.py', 'skillsync_workflow/dashboard/ports.py', 'skillsync_workflow/dashboard/token.py', 'skillsync_workflow/dashboard_worktrees.py', 'skillsync_workflow/dashboard/attach.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/dashboard/identity.py', 'skillsync_workflow/dashboard/sessions.py', 'tests/test_skillsync_identity*.py', 'skillsync_workflow/status.py', 'library/skills/dashboard/assets/**', 'tests/test_skillsync_dashboard*.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_listen.py', 'skillsync_workflow/dashboard/tests.py', 'tests/test_skillsync_prototype_approver.py', 'skillsync_workflow/layers.py', 'tests/test_skillsync_main_worktree.py']
+    title: "Serwer Kokpitu (dashboard serve): Host, Origin, X-Status-Board, CSP, allowlista, limity, zgody tylko z sesji konta approver; serwer projektu z zakładkami worktree (rejestr R1-R3, przypięcie, stan schema 2); lista planów zamiast zakładek (plan → worktree, /api/plans, dashboard.plans)"
+    tags: [skillsync, dashboard, server, security, approvals, workflow, worktree, tabs, multiwt, history, sessions, plans]
+    paths: ['skillsync_workflow/dashboard/http.py', 'skillsync_workflow/dashboard/core.py', 'skillsync_workflow/checkpoint_log.py', 'skillsync_workflow/dashboard/ports.py', 'skillsync_workflow/dashboard/token.py', 'skillsync_workflow/dashboard_worktrees.py', 'skillsync_workflow/dashboard/attach.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/dashboard/identity.py', 'skillsync_workflow/dashboard/sessions.py', 'tests/test_skillsync_identity*.py', 'skillsync_workflow/status.py', 'library/skills/dashboard/assets/**', 'tests/test_skillsync_dashboard*.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_listen.py', 'skillsync_workflow/dashboard/tests.py', 'tests/test_skillsync_prototype_approver.py', 'skillsync_workflow/layers.py', 'tests/test_skillsync_main_worktree.py', 'skillsync_workflow/plan_worktree_link.py', 'skillsync_workflow/dashboard_plan_sources.py', 'skillsync_workflow/dashboard_plans_api.py', 'skillsync_workflow/dashboard/plan_run.py', 'tests/test_skillsync_plan_worktree_link.py']
   - path: team-identity.md
     title: "Tożsamość zespołu przez certyfikat klienta (mTLS): rejestr członków, CA zespołu, sesja cert, granice i odmowy"
     tags: [skillsync, dashboard, identity, tls, mtls, certificate, registry, approvals, security, doctor]
@@ -195,7 +195,7 @@ entries:
   - path: library-budgets.md
     title: "Budżety rozmiaru plików skilli i ról warstwy (budgets w layer.yaml, file-over-budget, zapadki, target-over-budget)"
     tags: [skillsync, layers, budgets, skills, agents, retro, doctor]
-    paths: ['skillsync_workflow/library_budget.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/retro_scan.py', 'library/layer.yaml', 'layers/core-en/layer.yaml', 'tests/test_skillsync_library_budget.py']
+    paths: ['skillsync_workflow/library_budget.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/retro_scan.py', 'library/layer.yaml', 'layers/core-en/layer.yaml', 'library/skills/**', 'layers/core-en/skills/**', 'library/agents/**', 'layers/core-en/agents/**', 'tests/test_skillsync_library_budget.py']
   - path: pakiety-i-mapa-wiedzy.md
     title: "Pakiety rdzenia, mapa wiedzy i budżety per pakiet (scripts/packages.yaml, import_graph.py)"
     tags: [skillsync, packages, boundaries, knowledge, route, budgets, import-graph]
@@ -204,3 +204,7 @@ entries:
     title: "Plik backlogu projektu bez trackera i plik postępu (workflow.backlog): format, reguła tylko odczytu i tylko dopisu, kotwica, reguła dnia, linia Backlog:"
     tags: [skillsync, backlog, workflow, progress, checkpoints, terminology, untrusted, feature]
     paths: ['skillsync_workflow/backlog.py', 'skillsync_workflow/backlog_cli.py', 'skillsync_workflow/quality.py', 'tests/test_skillsync_backlog*.py', 'library/skills/feature/references/ticket-intake.md', 'library/skills/feature/references/measurement.md', 'library/skills/feature/references/plan-details.md']
+  - path: poziomy-testow-i-zakres-wlasciciela.md
+    title: "Poziomy testów rdzenia (krok [T], bramka przed scaleniem, wydanie), zakres właściciela i selektor testów"
+    tags: [skillsync, test-run, smart-test, selector, merge, ci, release, testing, terminology]
+    paths: ['skillsync_workflow/selection.py', 'skillsync_workflow/testing/test_run.py', 'scripts/merge_modules.py', 'scripts/ci_plan.py', 'scripts/ci_run_modules.py', 'library/workflow/projects/BATUSystems-Skillsync.yaml', 'tests/test_skillsync_smart_selection*.py', 'tests/test_skillsync_merge_modules_owner.py', 'tests/test_skillsync_test_run*.py']

@@ -10,6 +10,10 @@ keyboard and focus. Use the existing web-a11y-testing if it is available.
 Evidence gives the URL/environment, steps, result, time and code state. A screenshot does not replace interaction.
 A missing tool/environment is an explicit NOT_RUN/BLOCKED, not an invented verification.
 
+A manual check with a person or a session on another machine: take the place in the UI and the expected effect from the code
+(`file:line`), not from memory. Give a condition that depends on the person (e.g. do not touch the mouse, click now) in the first line
+of a separate, short message, not in the middle of a report.
+
 The reviewer reads the full current working/staged diff, new files, the baseline, the plan and logs; in the `code` loop the diff scope of subsequent
 rounds is set by `feature/references/review-loop.md` (at low risk the fixes and the touched files).
 A report: severity, file:line, trigger, effect and evidence. After a fix it closes the specific finding

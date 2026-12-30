@@ -6,7 +6,11 @@
    (albo starszy bez /api/tabs) działa jak dotąd: bez paska i bez parametru `tab`. Wyjątki na serwerze z jedną zakładką: pasek przy ukrytym worktree,
    przy nieznanym `?tab=` i przy zakładce, która zniknęła spod strony (zostaje oznaczona, aż użytkownik sam wybierze inną).
    Pozycja projektu „Milestone’y” (`?tab=milestones`, widok `createMilestoneView`, CORE-2100): dane z pól milestone’ów statusu zakładki na stronie (te same w każdej
-   zakładce), widoczna tylko wtedy, gdy status je ma; pasek jest wtedy rysowany także przy jednej zakładce. Tylko pokazuje: żadnej zgody ani zapisu. */
+   zakładce), widoczna tylko wtedy, gdy status je ma; pasek jest wtedy rysowany także przy jednej zakładce. Tylko pokazuje: żadnej zgody ani zapisu.
+   Lista planów (CORE-2120-KOKPIT-PLANY): gdy serwer odpowiada na /api/plans, lewy panel (`createPlanList`, #wplans) zastępuje pasek zakładek: wybór planu ładuje status
+   zakładki jego worktree (`tab` + `plan` z listy), adres to `?p=<id>`, `?view=done` (Zakończone) albo `?view=milestones`; stare `?tab=<id|history|milestones>` jest
+   przekierowywane. Wiersz powiązania (`createPlanBind`, #wbind) mówi, dokąd idą zgody; plan bez worktree, ukryty, niejednoznaczny albo z `dashboard.plans` nie ładuje
+   postępu ani zgód (treść z /api/doc albo /api/plan-doc). Serwer bez /api/plans zostaje przy pasku zakładek jak dotąd. */
 (() => {
   "use strict";
   const store = {
@@ -17,6 +21,10 @@
   // Zgody daje zalogowana sesja originu strony (ciasteczko HttpOnly, token CSRF tylko w pamięci tej karty). Token zgód `#zgoda=` z 1.x już nie istnieje:
   // fragment jest usuwany z paska adresu (strona mówi, dlaczego), a zapamiętane stare tokeny znikają z localStorage przy starcie.
   const TAB_RE = /^(?:main|[0-9a-f]{12})$/;
+  const PLAN_RE = /^[0-9a-f]{12}$/;
+  const VIEW_DONE = "done", VIEW_MS = "milestones";   // `?view=` of the plan list: the finished plans and the milestones of the project
+  const FILTERS = ["active", "waiting", "all"];
+  const LINK_STATES = ["linked", "none", "ambiguous", "linked-hidden"];
   const HIST = "history";   // the id of the tab of finished plans in the address (`?tab=history`); it is no worktree, so it never matches TAB_RE
   const MS = "milestones";  // the project item of the milestones (`?tab=milestones`); no worktree either
   const ARCHIVE_PAGE = 100, ARCHIVE_POLL_MS = 15000, SESSION_POLL_MS = 30000;
@@ -40,17 +48,30 @@
     if (!m) return null;
     try { const v = decodeURIComponent(m[1]); return TAB_RE.test(v) || v === HIST || v === MS ? v : null; } catch { return null; }
   };
+  const readParam = (name) => {
+    const m = new RegExp("(?:^|[?&])" + name + "=([^&#]*)").exec(location.search || "");
+    if (!m) return null;
+    try { return decodeURIComponent(m[1]); } catch { return null; }
+  };
+  const readPlanId = () => { const v = readParam("p"); return v !== null && PLAN_RE.test(v) ? v : null; };
+  const readView = () => { const v = readParam("view"); return v === VIEW_DONE || v === VIEW_MS ? v : null; };
+  const restOf = (search) => String(search || "").replace(/^\?/, "").split("&").filter((part) => part && !/^(?:tab|p|view)=/.test(part));
+  const searchOf = (first, search) => { const parts = (first ? [first] : []).concat(restOf(search)); return parts.length ? "?" + parts.join("&") : ""; };
   const searchWithout = (search) => { const rest = String(search || "").replace(/^\?/, "").split("&").filter((part) => part && !/^tab=/.test(part)); return rest.length ? "?" + rest.join("&") : ""; };
   const searchWith = (search, id) => "?" + ["tab=" + id].concat(String(search || "").replace(/^\?/, "").split("&").filter((part) => part && !/^tab=/.test(part))).join("&");
   // Zakładki: `tab` to zakładka, którą pokazuje strona (żądania niosą `tab` na serwerze z więcej niż jedną zakładką albo gdy ta zakładka zniknęła), `current` to domyślna zakładka
   // serwera (katalog uruchomienia). Bez /api/tabs (starszy serwer) strona jest jednozakładkowa, jak dotąd.
   const firstTab = readTab();
-  const st = { plan: store.get("plan"), tab: firstTab === HIST || firstTab === MS ? null : firstTab, archive: firstTab === HIST, ms: firstTab === MS, msFocus: null, msKnown: false, current: null, multi: false, tabs: [], names: {}, hidden: null, showAll: false, gone: {}, light: {}, tabsApi: true, started: false,
+  const firstView = readView();
+  const st = { plan: store.get("plan"), tab: firstTab === HIST || firstTab === MS ? null : firstTab, archive: firstTab === HIST || firstView === VIEW_DONE, ms: firstTab === MS || firstView === VIEW_MS, msFocus: null,
+    plansApi: null, pl: { state: "loading", items: [], error: "", truncated: false, problems: 0, seq: 0, inflight: false }, p: readPlanId(), bind: null, pdoc: null, pdocSeq: 0, histLite: null,
+    filter: FILTERS.includes(store.get("filter")) ? store.get("filter") : "active", query: "", wt: {}, legacy: firstTab !== null, legacySel: null, msKnown: false, current: null, multi: false, tabs: [], names: {}, hidden: null, showAll: false, gone: {}, light: {}, tabsApi: true, started: false,
     unknownId: null, listed: false, desc: null, pack: null, pendingView: null, outcome: null, baseTitle: "", barLang: "", beat: 0, data: null,
     hcount: { value: null, at: 0, seq: 0, inflight: false },
     hist: { state: "idle", data: null, error: "", stale: "", limit: ARCHIVE_PAGE, sel: null, preview: null, confirm: null, notice: null, seq: 0, pseq: 0, refreshing: false, inflight: false, again: false, flight: new Set() },
     live: "connecting", es: null, pollTimer: null, lastEvent: 0, fetching: null, again: false, lastFetchOk: 0 };
-  const inArchive = () => st.multi && st.archive;                  // the page shows the finished plans of all tabs, not the page of a tab
+  const plansMode = () => st.plansApi === true && Boolean(plansView);   // the list of plans is the navigation (the server answers /api/plans)
+  const inArchive = () => (st.multi || plansMode()) && st.archive;   // the page shows the finished plans of all tabs, not the page of a tab
   // The milestones of the project: only while the status of the tab on the page carries them (an older server, a project without the files: no item, no view).
   // (`st.msKnown` keeps the last answer while a new tab loads, so the item does not blink out of the bar.)
   // An older `dashboard-render.js` (no `createMilestoneView`) or `index.html` (no `#wmilestones`) has no view: then no item and no view at all, also for `?tab=milestones`.
@@ -199,6 +220,8 @@
     showPanels();
     if (st.baseTitle) document.title = st.baseTitle;
     if (bar) bar.update({ tabs: [] });   // the row of the tabs names worktrees of the project: it goes too
+    if (plansView) { plansView.update({ items: [], tabs: [] }); plansRoot.hidden = true; }   // so do the plans, their titles and the worktrees
+    if (bindView) bindView.update(null);
     sessionChanged();
     board.sessionChanged();
   }
@@ -371,7 +394,7 @@
       loadPrototype,
       prototypeAction,
       refresh: () => refresh(),
-      selectPlan: (path) => { st.plan = path || null; refresh(); },
+      selectPlan: (path) => { st.plan = path || null; st.p = null; refresh(); },
       openMilestone: (ref) => { const m = /^(M[1-9][0-9]{0,8})\/(P[1-9][0-9]{0,8})$/.exec(String(ref || "")); if (m) selectProject({ focus: { milestone: m[1], package: m[2] } }); },
       login: goToLogin,
       logout,
@@ -429,6 +452,19 @@
     ? window.DashboardRenderer.createMilestoneView(msRoot, { t: (key, params, n) => board.t(key, params, n), panelId: "wmilestones",
       onOpenTab: (id) => { if (st.tabs.some((tab) => tab.id === id)) selectTab(id); }, onOpenDoc: (path) => openProjectDoc(path), onOpened: () => { st.msFocus = null; }, onLogout: () => logout() })
     : null;
+  // The list of plans (the left panel) and the line that says where the plan is realised: pure views of the renderer, fed by `listModel()` and `bindModel()` below.
+  const plansRoot = document.getElementById("wplans");
+  const bindRoot = document.getElementById("wbind");
+  const plansView = typeof window.DashboardRenderer.createPlanList === "function" && plansRoot && plansRoot.ownerDocument
+    ? window.DashboardRenderer.createPlanList(plansRoot, { t: (key, params) => board.t(key, params),
+      onSelect: (id) => (inArchive() ? chooseFinished(id) : choosePlan(id)), onPin: (name) => pinChosen(name),
+      onFilter: (name) => { if (FILTERS.includes(name)) { st.filter = name; store.set("filter", name); renderBar(); } },
+      onQuery: (text) => { st.query = String(text || "").slice(0, 200); renderBar(); },
+      onToggleAll: () => { st.showAll = !st.showAll; renderBar(); }, onDismiss: (key) => dismiss(key), onAction: (id) => finishedAction(id) })
+    : null;
+  const bindView = typeof window.DashboardRenderer.createPlanBind === "function" && bindRoot && bindRoot.ownerDocument
+    ? window.DashboardRenderer.createPlanBind(bindRoot, { t: (key, params) => board.t(key, params), ...markdown })
+    : null;
   const openWaiting = (data) => Array.isArray(data && data.waiting) && data.waiting.some((w) => {   // as the page does: an item whose consent is already given is not waiting
     const act = w && w.approve && ((data.approvals && data.approvals.actions) || []).find((x) => x.kind === w.approve);
     return !(act && act.state === "after");
@@ -447,7 +483,9 @@
     return shas.length ? { name: st.names[st.tab] ? st.names[st.tab].name : st.tab, sha: shas.join(", ") } : null;
   }
   function syncTitle() {
-    const name = inArchive() ? board.t("ui.wt.history") : inProject() ? board.t("ui.wt.milestones") : tabId() && st.names[st.tab] ? st.names[st.tab].name : "";
+    const shown = plansMode() ? planOf(selectedPlanId()) : null;
+    const name = inArchive() ? board.t(plansMode() ? "ui.plans.done" : "ui.wt.history") : inProject() ? board.t(plansMode() ? "ui.plans.milestones" : "ui.wt.milestones")
+      : shown ? shown.title : tabId() && st.names[st.tab] ? st.names[st.tab].name : "";
     document.title = name && st.baseTitle ? st.baseTitle + " \u00b7 " + name : st.baseTitle;
   }
   // The counter of the History tab is the number of rows of /api/history (`count`), read in the background (no token, no `tab` in the address) only while the page is
@@ -462,14 +500,14 @@
   }
   async function refreshHistoryCount() {
     const hc = st.hcount, now = Date.now();
-    if (!st.multi || hc.inflight || document.visibilityState === "hidden" || now - hc.at < HCOUNT_EVERY) return;
+    if (!(st.multi || plansMode()) || hc.inflight || document.visibilityState === "hidden" || now - hc.at < HCOUNT_EVERY) return;
     hc.at = now; hc.inflight = true;
     const mine = ++hc.seq;
     try {
       const r = await fetch("/api/history", { cache: "no-store", priority: "low" });
       const body = r.ok ? await r.json().catch(() => null) : null;
       if (mine !== hc.seq) return;
-      if (body && Number.isFinite(body.count) && body.count >= 0) { hc.value = body.count; renderBar(); }
+      if (body && Number.isFinite(body.count) && body.count >= 0) { hc.value = body.count; if (plansMode()) st.histLite = cleanArchive(body); renderBar(); }
     } catch { /* the hint stays */ } finally { if (mine === hc.seq) hc.inflight = false; }
   }
   const tabEntry = (tab, active, waiting) => ({ id: tab.id, name: tab.name, sub: tab.branch && tab.branch !== tab.name ? tab.branch : "", active, waiting, readOnly: false, gone: false });
@@ -510,8 +548,13 @@
     return { tabs, project: hasMilestones() && (!ghost || inProject()) ? { active: inProject() } : null, hidden: st.hidden, showAll: st.showAll, lang: board.lang(), alerts, note: null };
   }
   function renderBar() {
-    if (!bar || st.halted) return;   // the stop screen of the certificate connection: no tab names
-    if (!st.multi && !loneBar()) { bar.update({ tabs: [] }); } else {
+    if (st.halted) return;   // the stop screen of the certificate connection: no tab names
+    if (plansMode()) {
+      if (bar) bar.update({ tabs: [] });   // the list of plans is the navigation: no row of worktree tabs
+      if (barRoot) barRoot.hidden = true;
+      renderPlans();
+    } else if (!bar) return;
+    else if (!st.multi && !loneBar()) { bar.update({ tabs: [] }); } else {
       bar.update(st.multi ? barModel() : loneModel());
       if (st.barLang !== board.lang()) { st.barLang = board.lang(); bar.relabel(); }
     }
@@ -519,6 +562,253 @@
     syncBarHeight();
     renderArchive();
     renderProject();
+  }
+  // ---- the list of plans (CORE-2120-KOKPIT-PLANY K5)
+  const planOf = (id) => st.pl.items.find((item) => item.id === id) || null;
+  const planTab = (item) => (item.worktree && item.worktree.state === "linked" && item.worktree.id ? item.worktree.id : item.tab || null);
+  // A plan has the page of its worktree only when it is linked to a visible tab; every other plan (no worktree, hidden, ambiguous, another repository) is read as a document.
+  // The worktree of the link must hold a copy of the plan: else the status of that worktree would choose another plan by itself (`noCopy`: the plan is read as a document of the tab that has it).
+  const linkedVisible = (item) => !item.readOnly && Boolean(item.worktree) && item.worktree.state === "linked" && st.tabs.some((tab) => tab.id === item.worktree.id);
+  const hasCopy = (item) => !Array.isArray(item.copyTabs) || item.copyTabs.includes(item.worktree.id);
+  const onBoard = (item) => linkedVisible(item) && hasCopy(item);
+  const histRows = () => ((st.hist.data || st.histLite || { items: [] }).items);
+  const histOf = (item) => histRows().find((row) => row.path === item.path && (!item.sha || row.sha === item.sha)) || null;
+  const planWaiting = (item) => { const tab = planTab(item); if (!tab) return false; return tab === st.tab || !st.multi ? openWaiting(st.data) : Boolean(st.light[tab]); };
+  // The plan the board of the page shows now (the tab and the path of its status), else null.
+  function boardPlan() {
+    const path = st.plan || (st.data && st.data.plan && st.data.plan.path) || null;
+    if (!path) return null;
+    const tab = tabId() || st.tab || st.current;
+    return st.pl.items.find((item) => item.path === path && !item.readOnly && (planTab(item) === tab || item.tab === tab)) || st.pl.items.find((item) => item.path === path && !item.readOnly) || null;
+  }
+  function selectedPlanId() {
+    if (inProject()) return null;
+    if (inArchive()) { const row = st.hist.sel && st.hist.data ? st.hist.data.items.find((it) => rowKey(it) === st.hist.sel) : null; const item = row ? st.pl.items.find((x) => x.path === row.path) : null; return item ? item.id : null; }
+    if (st.bind && planOf(st.bind)) return st.bind;
+    if (st.p && planOf(st.p)) return st.p;
+    const shown = boardPlan();
+    return shown ? shown.id : null;
+  }
+  function listItem(item) {
+    const row = histOf(item);
+    const out = { id: item.id, path: item.path, title: item.title, status: item.status, steps: item.steps, card: item.card, release: item.release, milestone: item.milestone,
+      readOnly: item.readOnly, tab: item.tab, waiting: planWaiting(item), abandoned: Boolean(row && row.abandoned), worktree: item.worktree };
+    if (inArchive() && row && row.action) out.actions = [{ action: row.abandoned && row.restoreTo ? "unarchive" : row.action, disabled: !archiveCanAct(row) }];
+    return out;
+  }
+  function otherTabs() {
+    const sel = st.legacySel;
+    const rows = st.tabs.map((tab) => ({ id: tab.id, name: tab.name, branch: tab.branch && tab.branch !== tab.name ? tab.branch : "", lastActivity: st.wt[tab.id] ? st.wt[tab.id].lastActivity : null, selected: tab.id === sel }));
+    if (isGhost()) rows.push({ id: st.tab, name: st.gone[st.tab].name, branch: "", lastActivity: null, gone: true, goneSuffix: goneSuffix(st.tab), selected: false });
+    return rows;
+  }
+  function alertList() {
+    const alerts = [];
+    if (isGhost()) alerts.push(goneAlert());
+    if (st.outcome) alerts.push(outcomeAlert());
+    const scope = consentScope();
+    if (scope) alerts.push({ kind: "info", title: ["ui.wt.consentScope", scope], body: null, dismiss: null });
+    if (st.live === "down") alerts.push({ kind: "error", title: ["ui.wt.lostTitle", {}], body: ["ui.wt.lostBody", {}], dismiss: null });
+    if (st.unknownId) alerts.push(unknownAlert());
+    if (!store.get("terminalNote")) alerts.push({ kind: "info", title: ["ui.wt.noteTitle", {}], body: ["ui.wt.noteBody", {}], dismiss: "note" });
+    return alerts;
+  }
+  function listModel() {
+    const pl = st.pl;
+    return { lang: board.lang(), mode: inArchive() ? "done" : inProject() ? "milestones" : "plans", state: pl.state, error: pl.error, truncated: pl.truncated, problems: pl.problems,
+      items: pl.items.map(listItem), selected: selectedPlanId(), filter: st.filter, query: st.query,
+      pins: { milestones: hasMilestones() ? { active: inProject() } : null, done: { count: historyCount(), active: inArchive() } },
+      tabs: otherTabs(), hidden: st.hidden, showAll: st.showAll, alerts: alertList() };
+  }
+  function bindModel() {
+    if (inArchive() || inProject()) return null;
+    const item = planOf(selectedPlanId());
+    if (!item) return null;
+    const wt = item.worktree || {}, doc = st.pdoc && st.pdoc.id === item.id ? st.pdoc : null;
+    return { lang: board.lang(), title: item.title, state: wt.state, reason: wt.reason, name: wt.name || "", branch: wt.branch || "", candidates: wt.candidates || [], newest: wt.reason === "newest",
+      readOnly: Boolean(item.readOnly), external: Boolean(item.readOnly), noCopy: linkedVisible(item) && !hasCopy(item), steps: item.steps, page: onBoard(item),
+      run: item.readOnly && doc && doc.run ? doc.run : null, doc: doc ? { state: doc.state, html: doc.html } : null };
+  }
+  function renderPlans() {
+    if (!plansView || !plansMode()) return;
+    plansRoot.hidden = false;
+    plansView.update(listModel());
+    renderBind();
+  }
+  function renderBind() {
+    if (!bindView || !plansMode()) return;
+    bindView.update(bindModel());
+  }
+  // The address of the page in the plan mode: `?p=<id>`, `?view=done`, `?view=milestones`; the rest of the query stays.
+  function planSearch() {
+    if (inArchive()) return searchOf("view=" + VIEW_DONE, location.search);
+    if (inProject()) return searchOf("view=" + VIEW_MS, location.search);
+    const id = selectedPlanId();
+    return searchOf(id ? "p=" + id : "", location.search);
+  }
+  function syncAddress({ push = false } = {}) {
+    if (!plansMode()) return;
+    const want = location.pathname + planSearch() + location.hash;
+    if (want === location.pathname + location.search + location.hash) return;
+    try { history[push ? "pushState" : "replaceState"](null, "", want); } catch { /* the address stays */ }
+  }
+  // What choosing a plan means for the page: the tab and the path for the board of its worktree, or a page of the document.
+  function cleanPlans(body) {
+    if (!body || !Array.isArray(body.items)) return null;
+    const num = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+    const items = body.items.filter((it) => it && typeof it.id === "string" && PLAN_RE.test(it.id) && typeof it.path === "string" && it.path).slice(0, 1000).map((it) => {
+      const wt = it.worktree && typeof it.worktree === "object" ? it.worktree : {};
+      const row = { id: it.id, path: text(it.path, 400), title: text(it.title, 400) || text(it.path, 400), status: typeof it.status === "string" ? it.status : "", tab: typeof it.tab === "string" && TAB_RE.test(it.tab) ? it.tab : null,
+        readOnly: it.readOnly === true, copyTabs: Array.isArray(it.copyTabs) ? it.copyTabs.filter((id) => typeof id === "string" && TAB_RE.test(id)).slice(0, 64) : null, sha: text(it.sha, 64), mtime: typeof it.mtime === "string" ? it.mtime : "", copies: Math.max(1, num(it.copies)),
+        worktree: { id: typeof wt.id === "string" && TAB_RE.test(wt.id) ? wt.id : null, name: text(wt.name, 200), branch: text(wt.branch, 200), state: LINK_STATES.includes(wt.state) ? wt.state : "none", reason: text(wt.reason, 40),
+          candidates: Array.isArray(wt.candidates) ? wt.candidates.filter((n) => typeof n === "string").map((n) => text(n, 200)).slice(0, 16) : [] } };
+      for (const key of ["card", "release", "milestone"]) if (typeof it[key] === "string" && it[key]) row[key] = text(it[key], 80);
+      if (it.steps && typeof it.steps === "object" && num(it.steps.total) > 0) row.steps = { done: Math.min(num(it.steps.done), num(it.steps.total)), total: num(it.steps.total) };
+      return row;
+    });
+    return { items, truncated: body.truncated === true, problems: Array.isArray(body.problems) ? body.problems.length : 0 };
+  }
+  async function loadPlans({ silent = false } = {}) {
+    if (st.plansApi === false || st.halted || !plansView) return;
+    const pl = st.pl;
+    if (pl.inflight && silent) return;
+    const mine = ++pl.seq;
+    pl.inflight = true;
+    try {
+      const r = await fetch("/api/plans", { cache: "no-store" });
+      if (r.status === 404) { st.plansApi = false; pl.state = "ready"; return; }   // an older server has no such route: the row of tabs, as before
+      const body = r.ok ? await r.json().catch(() => null) : null;
+      if (mine !== pl.seq) return;
+      const data = cleanPlans(body);
+      if (!r.ok || !data) { if (st.plansApi === null) st.plansApi = false; else { pl.state = pl.items.length ? "ready" : "error"; pl.error = "HTTP " + r.status; } return; }
+      const first = st.plansApi !== true;
+      st.plansApi = true;
+      Object.assign(pl, data, { state: "ready", error: "" });
+      reconcilePlans();
+      if (first && st.started) {
+        if (st.lateAddress) { st.lateAddress = false; if (st.p && !st.archive && !st.ms && planOf(st.p)) choosePlan(st.p, { push: false }); }   // the list came after the first paint (>3 s): the address `?p=` is served now, not dropped
+        showPanels();
+      }
+      renderBar();
+    } catch {
+      if (mine === pl.seq && st.plansApi === true) { pl.state = pl.items.length ? "ready" : "error"; pl.error = board.t("ui.noConnection"); renderBar(); }
+    } finally { if (mine === pl.seq) pl.inflight = false; }
+  }
+  // The new list against the page: a plan that is gone from the list closes its page of a document; one whose file changed reads the document again.
+  function reconcilePlans() {
+    if (st.bind && !planOf(st.bind)) { st.bind = null; st.pdoc = null; st.pdocSeq++; showPanels(); }
+    if (st.p && !planOf(st.p)) st.p = null;
+    const item = st.bind ? planOf(st.bind) : null;
+    if (item) loadPlanDoc(item, { live: true });
+  }
+  // The run of a plan of another repository (`/api/plan-doc` → `run`): only the fields the page shows, cut to their sizes.
+  function cleanRun(run) {
+    if (!run || typeof run !== "object" || typeof run.id !== "string") return null;
+    const ids = (list) => (Array.isArray(list) ? list.filter((v) => typeof v === "string").slice(0, 60).map((v) => text(v, 40)) : []);
+    const tests = run.tests && typeof run.tests === "object" && Array.isArray(run.tests.sections) ? { sections: run.tests.sections.slice(0, 30).filter((x) => x && typeof x === "object").map((x) => {
+      const c = x.counts && typeof x.counts === "object" ? x.counts : {}, n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+      return { step: typeof x.step === "string" ? text(x.step, 40) : "", title: typeof x.title === "string" ? text(x.title, 200) : "", state: typeof x.state === "string" ? text(x.state, 20) : "",
+        counts: { passed: n(c.passed), failed: n(c.failed), running: n(c.running), waiting: n(c.waiting) } };
+    }) } : null;
+    const total = Number.isInteger(run.checkpointsTotal) && run.checkpointsTotal >= 0 ? run.checkpointsTotal : 0;
+    return { id: text(run.id, 120), inProgress: ids(run.inProgress), tests, total,
+      checkpoints: Array.isArray(run.checkpoints) ? run.checkpoints.slice(0, 40).filter((x) => x && typeof x === "object").map((x) => ({ time: text(x.time, 8), text: text(x.text, 600) })) : [] };
+  }
+  // `live`: the list was read again. The file of a plan of another repository is the same, but its run (checkpoints, tests of the worktree) grows, so for such a plan that is
+  // linked to a visible worktree the document is read again quietly (no `loading` state; a failure keeps what is shown; the page is drawn again only when the answer differs).
+  async function loadPlanDoc(item, { live = false } = {}) {
+    const key = item.id + "|" + (item.sha || "") + "|" + (item.mtime || "");
+    const same = st.pdoc && st.pdoc.key === key && st.pdoc.state !== "error";
+    const quiet = same && live && item.readOnly && item.worktree && item.worktree.state === "linked" && st.pdoc.state === "ready" && !st.pdoc.refreshing;
+    if (same && !quiet) return;
+    const mine = ++st.pdocSeq;
+    if (quiet) st.pdoc.refreshing = true;
+    else { st.pdoc = { key, id: item.id, state: "loading", html: "" }; renderBind(); }
+    try {
+      const url = item.readOnly ? "/api/plan-doc?p=" + item.id : item.tab ? "/api/doc?path=" + encodeURIComponent(item.path) + "&tab=" + item.tab : null;
+      if (!url) throw new Error("no document");
+      const r = await fetch(url, { cache: "no-store" });
+      const body = (await r.json().catch(() => ({}))) || {};
+      if (mine !== st.pdocSeq) return;
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const next = { key, id: item.id, state: "ready", html: typeof body.html === "string" ? body.html : "", run: item.readOnly ? cleanRun(body.run) : null };
+      if (quiet && st.pdoc && JSON.stringify([st.pdoc.html, st.pdoc.run]) === JSON.stringify([next.html, next.run])) { st.pdoc.refreshing = false; return; }
+      st.pdoc = next;
+    } catch {
+      if (mine !== st.pdocSeq) return;
+      if (quiet && st.pdoc) { st.pdoc.refreshing = false; return; }
+      st.pdoc = { key, id: item.id, state: "error", html: "" };
+    }
+    renderBind();
+  }
+  // Choosing a plan of the list. A plan realised in a visible worktree shows the page of that worktree (its status, its consents); any other plan is a page of its document.
+  function choosePlan(id, { push = true } = {}) {
+    const item = planOf(id);
+    if (!item) return;
+    st.p = id;
+    st.archive = false; st.ms = false; st.legacySel = null;
+    if (board.closeDialogs) board.closeDialogs();
+    if (onBoard(item)) {
+      st.bind = null; st.pdoc = null; st.pdocSeq++;
+      const tab = item.worktree.id;
+      st.plan = item.path;
+      if (tab === st.tab || (!st.multi && !held())) { store.set(planKey(), item.path); showPanels(); syncAddress({ push }); renderBar(); refresh(); return; }
+      delete st.gone[st.tab];
+      st.tab = tab;
+      st.unknownId = null;
+      store.set("plan:" + tab, item.path);
+      st.pendingView = store.get("view:" + tab) || "";
+      showPanels();
+      syncAddress({ push });
+      resetBoard();
+      renderBar();
+      connect();
+      refresh();
+      return;
+    }
+    st.bind = id;
+    showPanels();
+    syncAddress({ push });
+    renderBar();
+    loadPlanDoc(item);
+  }
+  function pinChosen(name) {
+    if (name === "done") { if (inArchive()) leaveViews(); else selectArchive(); }
+    else if (name === "milestones") { if (inProject()) leaveViews(); else selectProject(); }
+  }
+  // Back from the finished plans or the milestones to the plans: the page of the plan that was chosen (or the one the board shows).
+  function leaveViews() {
+    st.archive = false; st.ms = false;
+    showPanels();
+    syncAddress({ push: true });
+    renderBar();
+  }
+  // The address that follows what the page shows: `?p=<id>` of the plan of the board (the page chose none itself), the redirect of an old `?tab=<id>` (Q5): to the plan of that
+  // tab, to „Inne worktree” when the tab has no plan; `?tab=history` and `?tab=milestones` to their views.
+  function settleAddress() {
+    if (!plansMode() || !st.started || st.pl.state !== "ready") return;
+    if (st.legacy) {
+      st.legacy = false;
+      if (!inArchive() && !inProject() && !st.bind && !selectedPlanId()) { st.showAll = true; st.legacySel = st.tab; renderBar(); }
+    }
+    syncAddress();
+  }
+  // A row of the list while the finished plans are shown: it picks the row of the archive view (its preview, its actions with the question).
+  function archiveKeyOf(id) {
+    const item = planOf(id), row = item ? histOf(item) : null;
+    return row ? rowKey(row) : null;
+  }
+  function chooseFinished(id) {
+    const key = archiveKeyOf(id);
+    if (key) { archiveSelect(key); renderBar(); return; }
+    loadArchive({ silent: true }).then(() => { const k = archiveKeyOf(id); if (k) { archiveSelect(k); renderBar(); } });
+  }
+  function finishedAction(id) {
+    const key = archiveKeyOf(id);
+    if (!key) return;
+    archiveSelect(key);
+    archiveAsk(key);
+    renderBar();
   }
   // The row of the tabs is sticky: the header of the page sticks below it (`--wt-h` is its height, 0 when the bar is hidden). The height changes with the fonts
   // and the width of the window, so it is read again after a resize of the row itself.
@@ -588,10 +878,10 @@
       else if (!list.some((tab) => tab.id === st.tab) && !st.gone[st.tab]) {
         if (!st.names[st.tab]) {   // the address names a tab the server never had: the default tab, and the address says so
           st.unknownId = st.tab; st.tab = st.current;
-          try { history.replaceState(null, "", location.pathname + searchWith(location.search, st.tab) + location.hash); } catch { /* the address stays */ }
+          try { history.replaceState(null, "", location.pathname + (plansMode() ? searchOf("", location.search) : searchWith(location.search, st.tab)) + location.hash); } catch { /* the address stays */ }
         } else markGone(st.tab);   // a tab the page knew has gone
       }
-      if (!st.multi && wasMulti) st.archive = false;   // one tab: no History
+      if (!st.multi && wasMulti && !plansMode()) st.archive = false;   // one tab: no History (the list of plans has the finished plans for one tab too)
       if (st.multi && !wasMulti) {   // a second tab appeared: the plan is remembered per tab from now on
         st.plan = store.get("plan:" + st.tab) ?? (st.tab === st.current ? store.get("plan") : null);
         if (st.started) {   // the list came late: what is on the page is the default tab; if the address names another one, start over with its own renderer and view
@@ -613,18 +903,18 @@
   // The page of the tab or the history: one of the two roots is shown (the renderer of the tab stays alive behind the history, so nothing of the tab is lost).
   function showPanels() {
     const archive = inArchive(), project = inProject();
-    appRoot.hidden = archive || project;
+    appRoot.hidden = archive || project || (plansMode() && Boolean(st.bind));   // a plan without the page of a worktree is a page of a document (the line of the binding)
     if (histRoot) histRoot.hidden = !archive;
     if (msRoot) msRoot.hidden = !project;
     // A question of the History never stays behind a hidden panel: it is a window in the top layer, which would block the page of the tab.
     if (!archive && st.hist.confirm && arch) { if (!st.hist.confirm.busy) st.hist.confirm = null; arch.update(archiveModel()); }
   }
   function selectArchive({ push = true } = {}) {
-    if (!st.multi || st.archive || !arch) return;
+    if (!(st.multi || plansMode()) || st.archive || !arch) return;
     st.archive = true;
     st.ms = false;
     if (board.closeDialogs) board.closeDialogs();
-    if (push) { try { history.pushState(null, "", location.pathname + searchWith(location.search, HIST)); } catch { /* the address stays */ } }
+    if (push) { try { history.pushState(null, "", location.pathname + (plansMode() ? searchOf("view=" + VIEW_DONE, location.search) : searchWith(location.search, HIST))); } catch { /* the address stays */ } }
     showPanels();
     renderBar();
     loadArchive();
@@ -636,14 +926,14 @@
     const was = inProject();
     st.ms = true; st.archive = false;
     if (board.closeDialogs) board.closeDialogs();
-    if (push && !was) { try { history.pushState(null, "", location.pathname + searchWith(location.search, MS)); } catch { /* the address stays */ } }
+    if (push && !was) { try { history.pushState(null, "", location.pathname + (plansMode() ? searchOf("view=" + VIEW_MS, location.search) : searchWith(location.search, MS))); } catch { /* the address stays */ } }
     showPanels();
     renderBar();
   }
   // `?tab=milestones` without the view (no milestones in the status, an older renderer): the address names the tab the page shows instead.
   function leaveMilestoneAddress() {
-    if (readTab() !== MS) return;
-    const search = st.multi || held() ? searchWith(location.search, st.tab || st.current) : searchWithout(location.search);
+    if (readTab() !== MS && readView() !== VIEW_MS) return;
+    const search = plansMode() ? searchOf("", location.search) : st.multi || held() ? searchWith(location.search, st.tab || st.current) : searchWithout(location.search);
     try { history.replaceState(null, "", location.pathname + search + location.hash); } catch { /* the address stays */ }
   }
   // Back or Forward to `?tab=milestones`: the view when there is one; otherwise the page of the tab (out of the History too) and its address.
@@ -676,12 +966,12 @@
     try { history.replaceState(null, "", location.pathname + location.search + "#" + encodeURIComponent(view)); } catch { /* the address stays */ }
   }
   function selectTab(id, { push = true } = {}) {
-    if (!TAB_RE.test(id) || !(st.multi || (st.ms && id === st.tab) || (held() && st.tabs.some((tab) => tab.id === id)))) return;   // one tab left: only the choice that leaves a gone tab or the milestones
+    if (!TAB_RE.test(id) || !(st.multi || plansMode() || (st.ms && id === st.tab) || (held() && st.tabs.some((tab) => tab.id === id)))) return;   // one tab left: only the choice that leaves a gone tab or the milestones
     if (id === st.tab && (st.archive || st.ms)) {   // back from the history (the milestones) to the tab the page was on: its renderer is still there
       st.archive = false;
       st.ms = false;
       const view = store.get("view:" + id) || "";
-      const search = st.multi || held() ? searchWith(location.search, id) : searchWithout(location.search);
+      const search = plansMode() ? searchOf("", location.search) : st.multi || held() ? searchWith(location.search, id) : searchWithout(location.search);
       if (push) { try { history.pushState(null, "", location.pathname + search + (view ? "#" + view : "")); } catch { /* the address stays */ } }
       showPanels();
       renderBar();
@@ -693,11 +983,13 @@
     showPanels();
     delete st.gone[st.tab];
     st.tab = id;
+    st.p = null;
     st.unknownId = null;
     st.plan = st.multi ? store.get("plan:" + id) ?? (id === st.current ? store.get("plan") : null) : store.get("plan");
     const saved = push ? store.get("view:" + id) || "" : decodeHash();
     st.pendingView = saved;   // applied when the status of THIS tab has been drawn
-    if (push) { try { history.pushState(null, "", location.pathname + searchWith(location.search, id) + (saved ? "#" + saved : "")); } catch { /* the address stays */ } }
+    if (push) { try { history.pushState(null, "", location.pathname + (plansMode() ? searchOf("", location.search) : searchWith(location.search, id)) + (saved ? "#" + saved : "")); } catch { /* the address stays */ } }
+    st.bind = null;
     resetBoard();
     renderBar();
     connect();
@@ -884,6 +1176,7 @@
     hs.notice = notice;
     renderBar();
     loadArchive({ silent: true });   // whatever the answer: the list is read again (the owner tab gets the usual `change` of its stream)
+    loadPlans({ silent: true });
     refresh();
   }
 
@@ -922,10 +1215,10 @@
         st.lastFetchOk = Date.now();
         // `lang` of the status (project language; absent in an older server = pl) is the language of the page for assistive technology and hyphenation
         document.documentElement.lang = typeof data.lang === "string" && /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(data.lang) ? data.lang : "pl";
-        if (st.plan && !(data.plans || []).some((p) => p.path === st.plan)) { st.plan = null; store.set(planKey(), null); }
+        if (st.plan && !(data.plans || []).some((p) => p.path === st.plan)) { st.plan = null; st.p = null; store.set(planKey(), null); }
         st.data = data;
         st.light = {};
-        if (Array.isArray(data.worktrees)) for (const w of data.worktrees) if (w && typeof w.id === "string") st.light[w.id] = Boolean(w.waiting);   // the light flag of the other tabs
+        if (Array.isArray(data.worktrees)) for (const w of data.worktrees) if (w && typeof w.id === "string") { st.light[w.id] = Boolean(w.waiting); st.wt[w.id] = { lastActivity: typeof w.lastActivity === "string" ? w.lastActivity : null }; }   // the light flag of the other tabs
         st.pack = { lang: data.lang, texts: data.texts };
         board.update(st.multi ? withoutFinishedPlans(data) : data);
         st.msKnown = Array.isArray(data.milestones);
@@ -936,6 +1229,7 @@
         showPanels();
         if (st.pendingView !== null) { const view = st.pendingView; st.pendingView = null; applyView(view, true); }   // the remembered view of the tab, after ITS status
         renderBar();
+        settleAddress();
         if (st.live === "down") setLive(st.es && st.es.readyState === 1 ? "live" : "polling");
       } catch (e) {
         if (st.live !== "live") setLive("down");
@@ -966,7 +1260,7 @@
     st.es = es;
     const seen = () => { st.lastEvent = Date.now(); };
     es.addEventListener("hello", () => { seen(); setLive("live"); stopPolling(); loadSession(); refresh(); });   // a restarted server has forgotten every session
-    es.addEventListener("change", () => { seen(); refresh(); if (inArchive()) loadArchive({ silent: true }); });
+    es.addEventListener("change", () => { seen(); refresh(); loadPlans({ silent: true }); if (inArchive()) loadArchive({ silent: true }); });
     es.addEventListener("ping", seen);
     es.onerror = () => {
       if (st.es !== es) return;   // a stream that was closed on purpose (the tab is gone, or another tab was chosen) says nothing about the connection
@@ -979,7 +1273,7 @@
     if (st.es && st.live === "live" && Date.now() - st.lastEvent > WATCHDOG_MS) { setLive("polling"); startPolling(); connect(); }
   }, 5000);
   // The list of the tabs follows the server (a worktree added or removed); the flags of the other tabs come with the status, so it is fetched now and then.
-  setInterval(() => { loadTabs(); if (st.multi && st.live === "live" && ++st.beat % 3 === 0) refresh(); }, POLL_MS);
+  setInterval(() => { loadTabs(); loadPlans({ silent: true }); if (st.multi && st.live === "live" && ++st.beat % 3 === 0) refresh(); }, POLL_MS);
   // The History tab has no stream of its own: it follows `change` of the tab on the page (above) and this poll, only while it is shown and the page is visible.
   setInterval(() => { if (inArchive() && document.visibilityState !== "hidden") loadArchive({ silent: true }); }, ARCHIVE_POLL_MS);
 
@@ -1012,6 +1306,7 @@
   window.addEventListener("pageshow", (e) => { if (e && e.persisted) loadSession(); });
   // Back and forward move between the tabs the page has shown (the address `?tab=<id>` is the state).
   window.addEventListener("popstate", () => {
+    if (plansMode()) { popToAddress(); return; }
     const id = readTab();
     if (!st.multi) {   // one tab: Back and Forward never change the content by themselves; they can only choose the tab that is left instead of a gone one
       if (held()) {   // also back to the milestones, and from them to the page of the gone tab that lies under them
@@ -1029,6 +1324,25 @@
     selectTab(id && st.tabs.some((tab) => tab.id === id) ? id : st.current, { push: false });
   });
 
+  // The first address of the plan mode (before the first status): `?p=<id>` chooses the plan, so the board starts on the worktree of that plan.
+  function startPlanAddress() {
+    const item = st.p && !st.archive && !st.ms ? planOf(st.p) : null;
+    if (!item) { st.p = null; return; }
+    if (onBoard(item)) {
+      st.tab = item.worktree.id; st.plan = item.path;
+      st.pendingView = store.get("view:" + st.tab) || "";
+    } else { st.bind = item.id; showPanels(); loadPlanDoc(item); }
+  }
+  // Back or Forward in the plan mode: the address names a view (`?view=`), a plan (`?p=`), an old tab (`?tab=`) or nothing (the page of the board as it is).
+  function popToAddress() {
+    const view = readView(), old = readTab(), id = readPlanId();
+    if (view === VIEW_DONE || old === HIST) { if (inArchive()) return; st.archive = true; st.ms = false; if (board.closeDialogs) board.closeDialogs(); showPanels(); renderBar(); loadArchive(); return; }
+    if (view === VIEW_MS || old === MS) { popToProject(); return; }
+    if (st.archive || st.ms) { st.archive = false; st.ms = false; showPanels(); renderBar(); }
+    if (id && planOf(id)) { choosePlan(id, { push: false }); return; }
+    syncAddress();
+  }
+
   // ------------------------------------------------------------------ start
   (async () => {
     // never rejects; a server that does not answer the list in time is a one-tab server for now (the poll corrects it): which tabs the server has decides what every request carries
@@ -1037,8 +1351,9 @@
     if (sess.state === "none") await loadSession();   // the first answer did not come (a reset, a timeout): once more before the page decides
     if (certMode() && !(await certStart())) return;   // the listener of the team certificate: the session before any data
     let patience = null;
-    await Promise.race([loadTabs(), new Promise((resolve) => { patience = setTimeout(resolve, 3000); })]);
+    await Promise.race([Promise.all([loadTabs(), loadPlans()]), new Promise((resolve) => { patience = setTimeout(resolve, 3000); })]);
     if (typeof clearTimeout === "function") clearTimeout(patience);
+    if (plansMode()) startPlanAddress(); else if (st.p) st.lateAddress = true;
     st.started = true;
     if (inArchive()) { showPanels(); renderBar(); loadArchive(); }
     let hash = decodeHash();
