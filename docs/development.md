@@ -296,6 +296,9 @@ Kontrola „test touched real Skillsync state dirs” porównuje stan prawdziwyc
   użytkownika nie zmienia stanu). Alarm może też dać migawka trafiona w środek startu (log przed rekordem) albo zatrzymania (rekord znika
   przed przypięciami).
 - Przy porażce nadal obowiązuje procedura z lekcji `pelny-bieg-testow-a-git-na-prawdziwych-warstwach.md`: ustal sprawcę z różnicy, powtórz moduł.
+- Cudzy bieg testów (blokada maszyny albo `LEASE`) obejmuje też katalogi z `REAL_STATE_DIRS` (`tests/layers_helpers.py`). W jego czasie nie startuj, nie
+  zatrzymuj i nie restartuj `dashboard serve` tego użytkownika, także przez instalację albo aktualizację `skillsync` (pliki stanu leżą w `dashboard/`),
+  i niczego tam nie zapisuj. Kopii roboczych ani katalogów pomocniczych nie zakładaj w tych katalogach nigdy: ich miejsce jest poza stanem Skillsync.
 
 ### Tłumaczenie biblioteki (`layers/core-en`)
 
