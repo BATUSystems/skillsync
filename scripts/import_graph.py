@@ -17,6 +17,10 @@ An edge is lazy when at least one of its imports is not a direct statement of th
 class, `try`, `if`),
 or comes from `lazy_module`. A violating edge goes from a package to one listed lower in the map; it fails the script only for a package
 listed in `strict`.
+A module belongs to the package whose `modules` match its name; a name written exactly by one package wins over patterns of the others.
+`missing_imports` of the report (`{from, module, line}`) lists the relative imports of what does not exist: `from .x import y` without a
+module or subpackage `.x`, and `from . import x` where `x` is neither a module nor a name bound on the level of the `__init__` of that
+package (assignment, `def`, `class`, `import`; names given only by `__getattr__` or by `import *` do not count). Each one is a failure.
 `compat` of the map is a closed list of exceptions, each for one upward edge (`from`, `to`). An entry is honoured only when every import of
 the edge runs on use (inside the body of a function or lambda, or through `lazy_module`); an import that runs with the module, one in a
 `try`, `if` or class body included, leaves the edge violating. An honoured edge is in no violation and not part of the strongly connected
@@ -25,8 +29,8 @@ Knowledge (`knowledge` of the report): the records of `docs/domain/index.yaml` a
 lessons) that `paths` give for ONE module file, as `route` would, without the `load: bootstrap` records. Per package: median and maximum
 of their bytes (CRLF counted as LF), the file of the maximum, the files over `knowledge.max_bytes` of the map, and the modules that no
 record names (a pattern that matches every module does not count). Report only: nothing here changes the exit code.
-Exit codes: 0 = report; 1 = a module in no package or in more than one, a violating edge of a `strict` package, or a `compat` entry
-without an upward edge (the report is still written); 2 = unusable input (usage, map, knowledge index, parse error, unwritable output). Standard library and PyYAML."""
+Exit codes: 0 = report; 1 = a module in no package or in more than one, a relative import of a missing module, a violating edge of a
+`strict` package, or a `compat` entry without an upward edge (the report is still written); 2 = unusable input (usage, map, knowledge index, parse error, unwritable output). Standard library and PyYAML."""
 import argparse
 import ast
 import fnmatch
@@ -126,6 +130,55 @@ def inside(name):
     return name == PACKAGE or name.startswith(PACKAGE + '.')
 
 
+def relative_source(node, package):
+    """The module a `from` statement with leading dots reads from, or None when the dots go above the analysed package."""
+    base = package.split('.')
+    if node.level > len(base):
+        return None
+    return '.'.join(base[:len(base) - (node.level - 1)] + ([node.module] if node.module else []))
+
+
+def bound_names(tree):
+    """Names a module binds on its own level (`if`, `try`, `with` and loops included; function and class bodies not)."""
+    names, pending = set(), list(tree.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+            continue
+        if isinstance(node, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            continue
+        if isinstance(node, ast.AnnAssign) and node.value is None:
+            continue
+        if isinstance(node, ast.Import):
+            names.update(alias.asname or alias.name.split('.')[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            own = node.level == 1 and not node.module   # `from . import x` in an `__init__` cannot be what makes `x` exist
+            names.update(alias.asname or alias.name for alias in node.names if not (own and alias.asname in (None, alias.name)))
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.add(node.id)
+        pending.extend(ast.iter_child_nodes(node))
+    return names
+
+
+def missing_targets(node, package, modules, bound):
+    """What a relative `from ... import` statement names and does not exist; `bound` is `{package: names of its __init__}`."""
+    if not node.level:
+        return []
+    source = relative_source(node, package)
+    if source is None:
+        dots = '.' * node.level
+        return [dots + node.module] if node.module else [dots + alias.name for alias in node.names]
+
+    def exists(name):
+        return name in modules or any(module.startswith(name + '.') for module in modules)   # a namespace package has no file
+
+    if node.module:
+        return [] if exists(source) else [short(source)]
+    return [short(f'{source}.{alias.name}') for alias in node.names
+            if alias.name != '*' and not exists(f'{source}.{alias.name}') and alias.name not in bound.get(source, ())]
+
+
 def static_targets(node, package, modules):
     """Modules named by an `import` or `from ... import` statement of a file whose package is `package`."""
     if isinstance(node, ast.Import):
@@ -208,10 +261,11 @@ def call_kind(call, names):
 
 
 def build_graph(repo):
-    """`{'edges': {(source, target): lazy}, 'at_import': {(source, target)}, 'lines': {module: n}, 'unresolved': [...]}` with dotted module
-    names; `at_import` holds the edges with at least one import that runs while the source module is imported."""
+    """`{'edges': {(source, target): lazy}, 'at_import': {(source, target)}, 'lines': {module: n}, 'unresolved': [...],
+    'missing_imports': [...]}` with dotted module names; `at_import` holds the edges with at least one import that runs while the source
+    module is imported; `missing_imports` uses the short names of the report."""
     modules = find_modules(repo)
-    edges, at_import, lines, unresolved = {}, set(), {}, []
+    edges, at_import, lines, unresolved, missing, trees = {}, set(), {}, [], [], {}
 
     def add(source, target, lazy, on_use):
         if source != target:
@@ -227,6 +281,7 @@ def build_graph(repo):
         except (OSError, SyntaxError, ValueError) as error:   # UnicodeDecodeError is a ValueError
             raise InputError(f'cannot parse {relative}: {error}')
         lines[name] = len(text.splitlines())
+        trees[name] = tree
         package = name if file.name == '__init__.py' else name.rsplit('.', 1)[0]
         dunders = {'__name__': name, '__package__': package}
         loaders = loader_names(tree)
@@ -255,7 +310,16 @@ def build_graph(repo):
                 add(name, target, kind == LAZY_MODULE or id(node) not in direct_calls, kind == LAZY_MODULE or id(node) in in_function)
             else:
                 unresolved.append({'file': relative, 'line': node.lineno, 'expression': ast.unparse(node)})
-    return {'edges': edges, 'at_import': at_import, 'lines': lines, 'unresolved': sorted(unresolved, key=lambda item: (item['file'], item['line']))}
+    packages = {name for name, file in modules.items() if file.name == '__init__.py'}
+    bound = {name: bound_names(trees[name]) for name in packages}
+    for name, tree in trees.items():
+        package = name if name in packages else name.rsplit('.', 1)[0]
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                missing += [{'from': short(name), 'module': target, 'line': node.lineno}
+                            for target in missing_targets(node, package, modules, bound)]
+    return {'edges': edges, 'at_import': at_import, 'lines': lines, 'unresolved': sorted(unresolved, key=lambda item: (item['file'], item['line'])),
+            'missing_imports': sorted(missing, key=lambda item: (item['from'], item['line'], item['module']))}
 
 
 def components(nodes, edges):
@@ -296,7 +360,8 @@ def components(nodes, edges):
 
 
 def assign(modules, packages):
-    """`(module -> package id, unassigned, duplicated, unused patterns)`; a module in two packages keeps the first one for the report."""
+    """`(module -> package id, unassigned, duplicated, unused patterns)`; a name written exactly by one package wins over the patterns of
+    others; a module in two packages keeps the first one for the report."""
     owner, unassigned, duplicated, used = {}, [], [], set()
     for module in sorted(modules):
         hits = []
@@ -305,6 +370,9 @@ def assign(modules, packages):
             used.update((package['id'], pattern) for pattern in matched)
             if matched:
                 hits.append(package['id'])
+        exact = [package['id'] for package in packages if short(module) in package['modules']]
+        if len(exact) == 1:
+            hits = exact
         if not hits:
             unassigned.append(short(module))
             continue
@@ -429,6 +497,7 @@ def build_report(repo, package_map):
         'unused_compat': stale,
         'packages': sizes,
         'unresolved': graph['unresolved'],
+        'missing_imports': graph['missing_imports'],
         'strict': strict,
         'strict_violation_count': sum(item['from_package'] in strict for item in violations),
         'unassigned': unassigned,
@@ -443,6 +512,7 @@ def problems(report):
     found = [f'module {name} is in no package: add it to {MAP_PATH}' for name in report['unassigned']]
     found += [f'module {item["module"]} is in more than one package ({", ".join(item["packages"])}): leave it in one in {MAP_PATH}'
               for item in report['duplicated']]
+    found += [f'module {item["from"]} (line {item["line"]}) imports {item["module"]}, which does not exist' for item in report['missing_imports']]
     refused = {(entry['from'], entry['to']) for entry in report['refused_compat']}
     found += [f'strict package {item["from_package"]}: {item["from"]} imports {item["to"]} ({item["to_package"]})' + (' lazily' if item['lazy'] else '')
               + ('; a compat entry covers only imports that run on use' if (item['from'], item['to']) in refused else '')

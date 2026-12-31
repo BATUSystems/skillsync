@@ -6,6 +6,7 @@ The adapter only reads text (no process, no file).
 """
 import re
 from skillsync_workflow.testing.test_adapters import Adapter, register
+from skillsync_workflow.tool_detect import unwrap_command
 from skillsync_workflow.testing.test_adapters.tap import TapParser, HEADER, ANSI, MAX_LINE, MAX_NAME
 
 MARK = re.compile(r'^(?P<indent> *)(?P<mark>[▶✔✖﹣]) (?P<rest>.+)$')
@@ -132,7 +133,6 @@ class NodeTestAdapter(Adapter):
     live = 'completion'
 
     def accepts(self, argv):
-        from skillsync_workflow.testing.test_run import unwrap_command
         core = unwrap_command(list(argv))
         if not core or re.sub(r'\.exe$', '', core[0].replace('\\', '/').rsplit('/', 1)[-1].lower()) != 'node': return False
         seen_test, reps, dest = scan(core)

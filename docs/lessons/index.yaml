@@ -375,7 +375,7 @@ lessons:
   - path: tabela-narzedzi-dwa-interpretery-test-parytetu.md
     title: "Tabela narzędzi testowych ma dwa interpretery (pakiet i samodzielny hak): zmiana kolejności lub pola wymaga testu parytetu i zgodności wstecznej"
     tags: [skillsync, test-run, hooks, guard-tests, detect-tool, parity, compatibility]
-    paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/data/test_tools.json', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'tests/fixtures/**']
+    paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/tool_detect.py', 'skillsync_workflow/data/test_tools.json', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'tests/fixtures/**']
   - path: regula-procedury-sprzeczna-ze-straznikiem-repo.md
     title: "Reguła procedury sprzeczna ze strażnikiem repozytorium: przed wpisaniem kroku do procedury sprawdź strażników testów higieny"
     tags: [skillsync, workflow, procedura, git, hygiene, specs, commit]
@@ -427,7 +427,7 @@ lessons:
   - path: alias-regexu-fail-closed-zamyka-literowki.md
     title: "Alias w regexie fail-closed (bramka prototypu) wymaga przestawienia wykrywania literówek: sam alias zostawia fail-open"
     tags: [skillsync, prototype, gate, regex, aliases, fail-closed, tests]
-    paths: ['skillsync_workflow/prototype.py', 'tests/test_skillsync_prototype*.py']
+    paths: ['skillsync_workflow/prototype.py', 'skillsync_workflow/gate_lines.py', 'tests/test_skillsync_prototype*.py']
   - path: alias-bez-nowych-grup-i-flagi-w-srodku-wzorca.md
     title: "Alias w regexie nie dodaje grup przechwytujących, a flagi (?i) idą tylko na początku wzorca (Python 3.11)"
     tags: [skillsync, python, regex, aliases, groups, python311]

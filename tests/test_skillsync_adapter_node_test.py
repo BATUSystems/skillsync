@@ -110,7 +110,7 @@ class Registration(unittest.TestCase):
         self.assertEqual(ar.audit(ADAPTER_FILE), [])
 
     def test_the_module_imports_in_a_fresh_interpreter_without_an_import_cycle(self):
-        """`unwrap_command` lives in `test_run`, which imports `test_adapters`: `node_test` must import it lazily (inside `accepts`)."""
+        """`node_test` imports `unwrap_command` from `tool_detect`, which imports no module of the package: no import cycle in a fresh interpreter, whichever module comes first."""
         for module in ('skillsync_workflow.testing.test_adapters.node_test', 'skillsync_workflow.testing.test_adapters', 'skillsync_workflow.testing.test_run'):
             with self.subTest(first=module):
                 done = subprocess.run([sys.executable, '-c', f'import {module}; import skillsync_workflow.testing.test_run as r, skillsync_workflow.testing.test_adapters as a; a.discover(); assert "node-test" in a.REGISTRY'],

@@ -21,6 +21,20 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **CI full tier runs two macOS cells instead of six (CORE-2130-CI-MACOS).** The cells are 3.13 copy (blocking) and 3.12 symlink (informational): six macOS test
   jobs instead of 18, so the jobs no longer wait past GitHub's runner limit and get cancelled, which failed the check `tests`. Python 3.11 on macOS is covered by
   the local full runs before a release; macOS 3.12 copy and 3.13 symlink are no longer tested.
+- For developers: `scripts/import_graph.py` gives a module named literally in one package precedence over a pattern of another package, and reports a relative
+  import of a module that does not exist (also one that climbs above the package) as an error: new field `missing_imports` (`{from, module, line}`) in the JSON
+  report, exit code 1.
+- For developers: the recognition of the test tool (`detect_tool`, `unwrap_command`, `tool_table`, `program_name`, `expand_cmd`) lives in
+  `skillsync_workflow/tool_detect.py` (package `workflow`, standard library only); `testing.test_run.detect_tool` keeps working.
+- For developers: `register_subcommands` moved from the package root to `skillsync_workflow.cli`; `COMMAND_MODULES` stays data in
+  `skillsync_workflow/__init__.py`, which imports no module of the package. `skillsync --help` lists the same commands in the same order.
+- For developers: `doctor` and `readiness` take the findings of the `prototypes` and `dashboard` packages from a provider registry (`skillsync_workflow/contrib.py`,
+  filled by `cli.register_providers`), so `quality` no longer imports them. A provider is needed only when its condition holds (a prototype section or the
+  `docs/prototypes` directory, a plan with a gate line or UI phases, an identity store, a team request); a missing provider then fails closed: `doctor`
+  reports `gate_provider_missing` as an error, `readiness` gives a BLOCKED gate with `error: gate_provider_missing`. Gate line detection lives in
+  `skillsync_workflow/gate_lines.py` (package `workflow`). The output of `doctor` and `readiness` does not change.
+- For developers: `scripts/packages.yaml` puts all eight packages in `strict` (`kernel`, `security`, `generator`, `workflow`, `testing`, `prototypes`,
+  `dashboard`, `cli`) and leaves `compat` empty; `scripts/import_graph.py` exits with code 1 on an upward edge of any of them, lazy ones included.
 
 ## [2.12.0] - 2026-12-30
 

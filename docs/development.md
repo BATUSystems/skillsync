@@ -9,7 +9,7 @@ Zasady udziału zewnętrznego (zgłoszenia, `leakcheck` przed PR): [CONTRIBUTING
 | Element | Rola |
 |---|---|
 | `skillsync` | wrapper uruchamiający pakiet z checkoutu (skrypt bez rozszerzenia) |
-| `skillsync_workflow/` | pakiet generatora: polecenia w `cli.py`, komendy workflow (źródłem prawdy jest tabela `COMMAND_MODULES` w `__init__.py`; rejestruje je `register_subcommands`), `selfcmd.py` |
+| `skillsync_workflow/` | pakiet generatora: polecenia w `cli.py`, komendy workflow (źródłem prawdy jest tabela `COMMAND_MODULES` w `__init__.py`; rejestruje je `register_subcommands` w `cli.py`; `__init__.py` nie importuje żadnego modułu pakietu), `selfcmd.py` |
 | `skillsync-ctl` | sterowanie usługą watch (bash, tylko Linux) |
 | `skillsync-windows.ps1` | bootstrapper dla Windows |
 | `tests/` | testy `unittest` i zasoby testowe (`tests/fixtures/`, `tests/e2e/prototype/`) |
@@ -351,16 +351,18 @@ Uruchomienie (z korzenia repo, tylko odczyt, bez importowania badanego kodu, wym
 Kody wyjścia:
 
 - `0`: raport; krawędzie łamiące z pakietów spoza `strict` nie zmieniają kodu;
-- `1`: moduł w żadnym pakiecie albo w dwóch, naruszenie krawędzi z pakietu z `strict` albo wpis `compat` bez krawędzi w górę; raport jest zapisany, a komunikaty idą na stderr;
+- `1`: moduł w żadnym pakiecie albo w dwóch, naruszenie krawędzi z pakietu z `strict`, wpis `compat` bez krawędzi w górę albo import względny modułu, którego nie ma (pole raportu `missing_imports`, `{from, module, line}`; także import kropkami ponad pakiet); raport jest zapisany, a komunikaty idą na stderr;
 - `2`: błąd użycia, mapy (w tym zły kształt wpisu `compat`), indeksu wiedzy, parsowania pliku albo zapisu wyjścia.
 
 Nowy moduł: dopisz jego nazwę (względną wobec `skillsync_workflow`, bez prefiksu; wzorce fnmatch) do pakietu, do którego
 należy według warstw. Brak przypisania albo drugi pakiet to czerwony `test_skillsync_import_graph` z komunikatem, co dopisać.
+Nazwa wpisana dosłownie w jednym pakiecie wygrywa ze wzorcem innego pakietu (np. `tool_detect` w `workflow` obok wzorca innego pakietu); dwa dosłowne wpisy
+albo same wzorce w dwóch pakietach to nadal drugi pakiet (kod `1`).
 Moduł nie wymaga wpisu w `knowledge`; wiedzę o nim dostarcza rekord z `paths` obejmującym ten moduł.
 
 Pola:
 
-- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś `[kernel, security, testing]`, zob. „Jądro bez zależności w górę”.
+- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś wszystkie osiem pakietów z mapy: `[kernel, security, generator, workflow, testing, prototypes, dashboard, cli]`, zob. „Jądro bez zależności w górę”.
 - `compat`: zamknięta lista wyjątków, po jednym na krawędź w górę; zob. „Wyjątki zgodności (`compat`)”.
 - `knowledge.sample`: moduł, dla którego test sprawdza `route` (największy moduł pakietu według linii).
 - `knowledge.expect`: rekordy, które `route --files <sample>` musi zwrócić.
@@ -397,11 +399,29 @@ odczytem rulesetu (`gh api repos/<owner>/<repo>/rulesets`), nie zakładaj tego. 
 Nowe wpisy w `GUARDS` (`scripts/merge_modules.py`): `test_skillsync_import_graph` (kompletność mapy, każdy moduł w jednym pakiecie) i
 `test_skillsync_package_knowledge` (`route` dla `sample` każdego pakietu). Oba biegną przy każdym scalaniu, także gdy zmiana tylko dodaje moduł.
 
+### Nowy moduł i dostawcy `doctor`/`readiness`
+
+Nowy moduł `skillsync_workflow`:
+
+1. Dopisz jego nazwę (względną, bez prefiksu) do pakietu w `scripts/packages.yaml`. Dokładna nazwa wygrywa ze wzorcem innego pakietu, więc
+   moduł wpisany dosłownie do niższego pakietu nie trafi do wyższego przez wzorzec.
+2. Uruchom `python3 scripts/import_graph.py`; wynik musi być kodem `0`, a `missing_imports` pusta.
+3. Moduł niższego pakietu nie importuje wyższego. Jeśli jego ustalenia mają trafić do `doctor` albo `readiness`, zgłasza je dostawca
+   z rejestru `skillsync_workflow/contrib.py`: `cli.register_providers()` rejestruje funkcję (`contrib.register(rodzaj, pakiet, fn)`),
+   a warunek wyzwolenia liczy `quality` bez importu. Opis: [architecture](architecture.md#rejestr-dostawców-doctor-i-readiness).
+
+Testy, które wołają `quality.doctor` albo `quality.readiness` wprost, rejestrują dostawców jawnie:
+
+- na początku wywołaj `cli.register_providers()`;
+- test zmieniający rejestr zapisuje `state = contrib.snapshot()` i przywraca `contrib.restore(state)` po teście (np. przez `addCleanup`), żeby rejestracja z innego testu w tym samym procesie nie zmieniała wyniku;
+- test „bez rejestracji” czyści rejestr (`contrib.reset()`) i sprawdza, że bramka daje BLOCKED z `gate_provider_missing` (a `doctor` błąd), a nie PASS;
+- asercja pustej listy ustaleń ma kontrolę pozytywną, żeby nie przechodziła próżno.
+
 ### Jądro bez zależności w górę (`strict`)
 
-Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `checkpoint_log`, `common`, `filestate`, `fsutil`, `i18n`, `lazymod`,
-`limits`, `locks`, `machine_config`, `oserrors`, `pathfmt`, `protocol_tokens`, `secret_words`, `selfcmd`, `skill_frontmatter`,
-`storage`. Moduł jądra nie importuje modułu z wyższego pakietu, ani na poziomie modułu, ani leniwie. Jądro nie ma wyjątków `compat`.
+Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `checkpoint_log`, `common`, `delivery_mode`, `doc_open`,
+`doctext`, `filestate`, `fsutil`, `gitread`, `i18n`, `lazymod`, `limits`, `linesieve`, `locks`, `machine_config`, `mask_sieve`, `netaddr`,
+`oserrors`, `pathfmt`, `protocol_tokens`, `secret_words`, `selfcmd`, `skill_frontmatter`, `storage`. Moduł jądra nie importuje modułu z wyższego pakietu, ani na poziomie modułu, ani leniwie. Jądro nie ma wyjątków `compat`.
 
 - Kontrola: `python3 scripts/import_graph.py` kończy się kodem `1`, gdy jądro ma krawędź w górę (także leniwą). Testy
   `tests/test_skillsync_import_graph.py` mutują kopię repo: import wyższego pakietu w module jądra oraz import
@@ -416,7 +436,7 @@ Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `ch
 
 ### Wyjątki zgodności (`compat`)
 
-`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: jeden wpis, `quality` → `dashboard.identity` (`doctor` czyta tożsamość właściciela, import w funkcji); pakiety `security` i `dashboard` nie mają wpisu po swojej stronie. Test `tests/test_skillsync_import_graph.py` pilnuje, że lista jest zamknięta: wpis bez krawędzi to błąd, a nowy wpis wymaga zmiany w teście.
+`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: lista pusta (`compat: []`); żaden pakiet nie ma wyjątku. Test `tests/test_skillsync_import_graph.py` pilnuje, że lista jest zamknięta: wpis bez krawędzi to błąd, a nowy wpis wymaga zmiany w teście.
 
 - **Honorowany**, gdy każdy import tej krawędzi wykonuje się dopiero przy użyciu: w ciele funkcji albo lambdy, albo przez `lazy_module`.
   Krawędź nie jest naruszeniem, nie wchodzi do składowej i raport wypisuje ją w `compat`.

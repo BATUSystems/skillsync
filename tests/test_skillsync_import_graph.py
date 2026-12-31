@@ -42,8 +42,8 @@ IN_A_FUNCTION = 'def use():\n    from . import high\n'
 UPWARD = {'from': 'low', 'to': 'high', 'from_package': 'base', 'to_package': 'top', 'lazy': True}
 SECURITY_EXCEPTION = {'from': 'security.leakguard', 'to': 'layers'}
 SECURITY_COMPAT = {**SECURITY_EXCEPTION, 'from_package': 'security', 'to_package': 'generator', 'lazy': True}
-QUALITY_EXCEPTION = {'from': 'quality', 'to': 'dashboard.identity'}   # the one entry of the real map (CORE-2110-M3 Q6)
-QUALITY_COMPAT = {**QUALITY_EXCEPTION, 'from_package': 'workflow', 'to_package': 'dashboard', 'lazy': True}
+# the edge that was the one exception of the real map until the registry of providers (CORE-2130 A2, D8)
+QUALITY_IDENTITY = {'from': 'quality', 'to': 'dashboard.identity', 'from_package': 'workflow', 'to_package': 'dashboard'}
 
 
 class FakeRepo(unittest.TestCase):
@@ -93,7 +93,7 @@ class MapFailures(FakeRepo):
 
     def test_a_module_in_two_packages_is_exit_1(self):
         self.write({'low.py': '', 'high.py': ''})
-        done = self.cli(package_map(high=('high*', 'low')), '--json')
+        done = self.cli(package_map(low=('__init__', 'low'), high=('high*', 'low')), '--json')
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertEqual(json.loads(done.stdout)['duplicated'], [{'module': 'low', 'packages': ['base', 'top']}])
         self.assertIn('module low is in more than one package (base, top)', done.stderr)
@@ -341,6 +341,110 @@ class Edges(FakeRepo):
         self.assertEqual(done.returncode, 0, done.stderr)
 
 
+class TargetMap(unittest.TestCase):
+    """CORE-2130 A2, K1: every package of the map is strict and the list of exceptions is empty."""
+    PACKAGES = ('kernel', 'security', 'generator', 'workflow', 'testing', 'prototypes', 'dashboard', 'cli')
+
+    def test_every_package_is_strict_and_there_is_no_exception(self):
+        package_map = import_graph.load_map(ROOT / 'scripts' / 'packages.yaml')
+        self.assertEqual(sorted(package['id'] for package in package_map['packages']), sorted(self.PACKAGES))
+        self.assertEqual(sorted(package_map['strict']), sorted(self.PACKAGES))
+        self.assertEqual(package_map['compat'], [])
+
+    def test_the_real_report_has_no_violating_edge_and_no_exception(self):
+        done = run_script('--json')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        report = json.loads(done.stdout)
+        self.assertEqual((report['violation_count'], report['violations']), (0, []))
+        self.assertEqual(sorted(report['strict']), sorted(self.PACKAGES))
+        self.assertEqual((report['compat'], report['unused_compat']), ([], []))
+
+
+class ExactNameBeforePattern(FakeRepo):
+    """CORE-2130 A2, D12: a module named exactly by one package belongs to it, whatever pattern of another package matches too."""
+
+    def test_an_exact_name_wins_over_a_pattern_of_another_package(self):
+        cases = {'the later package names it': (package_map(low=('__init__', 'low*'), high=('high', 'low_moved')), 'low_moved', 2, 2),
+                 'the earlier package names it': (package_map(low=('__init__', 'low', 'high_moved'), high=('high*',)), 'high_moved', 3, 1)}
+        for case, (data, moved, base, top) in cases.items():
+            with self.subTest(case=case):
+                for left in (self.repo / PACKAGE).glob('*_moved.py'):
+                    left.unlink()
+                self.write({'low.py': '', 'high.py': '', moved + '.py': ''})
+                done = self.cli(data, '--json')
+                self.assertEqual(done.returncode, 0, done.stderr)
+                report = json.loads(done.stdout)
+                self.assertEqual((report['duplicated'], report['unassigned']), ([], []))
+                sizes = {item['id']: item['modules'] for item in report['packages']}
+                self.assertEqual(sizes, {'base': base, 'top': top})   # the moved module is counted in the package that names it
+
+    def test_the_owner_given_by_the_exact_name_is_the_one_of_the_boundaries(self):
+        self.write({'low.py': 'from . import low_moved\n', 'high.py': '', 'low_moved.py': ''})
+        report = self.report(package_map(low=('__init__', 'low*'), high=('high', 'low_moved')))
+        self.assertEqual([(item['from'], item['to'], item['to_package']) for item in report['violations']], [('low', 'low_moved', 'top')])
+
+    def test_two_exact_names_or_two_patterns_are_still_a_duplicate(self):
+        cases = {'two exact names': package_map(low=('__init__', 'low'), high=('high', 'low')),
+                 'two patterns': package_map(low=('__init__', 'low*'), high=('high*', 'lo*'))}
+        for case, data in cases.items():
+            with self.subTest(case=case):
+                self.write({'low.py': '', 'high.py': ''})
+                done = self.cli(data, '--json')
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertEqual(json.loads(done.stdout)['duplicated'], [{'module': 'low', 'packages': ['base', 'top']}])
+
+
+class MissingRelativeImport(FakeRepo):
+    """CORE-2130 A2, K10: a relative import of a module that does not exist is a failure, in both forms."""
+
+    def refused(self, modules):
+        """The run fails and one line of the failures names both the importing module and the missing one."""
+        self.write(modules)
+        done = self.cli(None, '--json')
+        self.assertEqual(done.returncode, 1, 'the missing import was not reported\n' + done.stderr)
+        found = import_graph.problems(json.loads(done.stdout))
+        self.assertTrue(any('high' in line and 'no_such' in line for line in found), found)
+        self.assertEqual(done.stderr.splitlines(), [f'import_graph: {line}' for line in found])
+
+    def test_from_a_missing_module_import_a_name(self):
+        cases = {'top of the module': 'from .no_such import name\n',
+                 'in a function': 'def use():\n    from .no_such import name\n'}
+        for form, text in cases.items():
+            with self.subTest(form=form):
+                self.refused({'low.py': '', 'high.py': text})
+
+    def test_from_dot_import_a_name_that_is_nothing(self):
+        cases = {'top of the module': 'from . import no_such\n',
+                 'in a function': 'def use():\n    from . import no_such\n',
+                 'next to a module that exists': 'from . import low, no_such\n'}
+        for form, text in cases.items():
+            with self.subTest(form=form):
+                self.refused({'low.py': '', 'high.py': text})
+
+    def test_a_name_that_only_getattr_of_the_package_gives_does_not_count(self):
+        self.refused({'__init__.py': 'def __getattr__(name):\n    return name\n', 'low.py': '', 'high.py': 'from . import no_such\n'})
+
+    def test_a_name_defined_on_the_level_of_the_package_is_not_reported(self):
+        cases = {'__version__': ("__version__ = '1.0'\n", '__version__'),
+                 'annotated assignment': ('LIMIT: int = 1\n', 'LIMIT'),
+                 'def': ('def helper():\n    pass\n', 'helper'),
+                 'class': ('class Box:\n    pass\n', 'Box'),
+                 'import': ('import os\n', 'os'),
+                 'from import with another name': ('from json import loads as parse\n', 'parse')}
+        for case, (init, name) in cases.items():
+            with self.subTest(case=case):
+                self.write({'__init__.py': init, 'low.py': '', 'high.py': f'from . import {name}\nfrom . import low\n'})
+                done = self.cli(None, '--json')
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(import_graph.problems(json.loads(done.stdout)), [])
+
+    def test_an_existing_module_and_subpackage_are_not_reported(self):
+        self.write({'low.py': 'VALUE = 1\n', 'low_sub/__init__.py': 'VALUE = 1\n', 'high.py': 'from .low import VALUE\nfrom .low_sub import VALUE\n'
+                                                                                          'from . import low, low_sub\n'})
+        done = self.cli(None, '--json')
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+
 class RealRepository(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -373,13 +477,14 @@ class RealRepository(unittest.TestCase):
         self.assertEqual([item for item in self.report['compat'] if item['from_package'] == 'kernel'], [])
 
     def test_the_kernel_is_strict_and_the_list_of_exceptions_is_closed(self):
-        """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone. `prototypes` and `dashboard` are
-        strict (CORE-2110-M3 Q4, K2); the list holds one entry, `quality` -> `dashboard.identity` (Q6), honoured only while `doctor`
-        imports `dashboard.identity` on use: an import with the module is refused (`refused_compat`) and fails here."""
-        self.assertEqual(self.package_map['strict'], ['kernel', 'security', 'testing', 'prototypes', 'dashboard'])
+        """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone. Every package is strict
+        (CORE-2130 A2, K1); the list is empty: `quality` -> `dashboard.identity` (Q6) is gone, `doctor` asks the registry of
+        providers instead (CORE-2130 A2, D8)."""
+        self.assertEqual(self.package_map['strict'],
+                         ['kernel', 'security', 'generator', 'workflow', 'testing', 'prototypes', 'dashboard', 'cli'])
         self.assertNotIn(SECURITY_EXCEPTION, self.package_map['compat'])
-        self.assertEqual(self.package_map['compat'], [QUALITY_EXCEPTION])
-        self.assertEqual(self.report['compat'], [QUALITY_COMPAT])
+        self.assertEqual(self.package_map['compat'], [])
+        self.assertEqual(self.report['compat'], [])
         self.assertEqual((self.report['refused_compat'], self.report['unused_compat'], self.report['strict_violation_count']), ([], [], 0))
 
     def test_no_kernel_module_is_in_the_largest_component(self):
@@ -402,10 +507,18 @@ class RealRepository(unittest.TestCase):
         self.assertEqual((security['modules'], security['component_modules']), (4, 0))
 
     def test_testing_is_the_subpackage_and_nothing_else(self):
-        testing = next(package for package in self.package_map['packages'] if package['id'] == 'testing')
-        self.assertEqual(testing['modules'], ['testing', 'testing.*'])
+        """Nothing outside the subpackage; three modules of it are named by `workflow` (CORE-2130 A2, D12, D14), and only those."""
+        modules = {package['id']: package['modules'] for package in self.package_map['packages']}
+        self.assertEqual(modules['testing'], ['testing', 'testing.*'])
+        named = {identifier: sorted(name for name in names if name.split('.')[0] == 'testing')
+                 for identifier, names in modules.items() if identifier != 'testing'}
+        self.assertEqual({identifier: names for identifier, names in named.items() if names},
+                         {'workflow': ['testing.test_adapters.karma_line', 'testing.test_events', 'testing.test_gate']})
+        for name in named['workflow']:
+            self.assertTrue((ROOT / PACKAGE / f"{name.replace('.', '/')}.py").is_file(), name)
         files = list((ROOT / PACKAGE / 'testing').rglob('*.py'))
-        self.assertEqual(next(item['modules'] for item in self.report['packages'] if item['id'] == 'testing'), len(files))
+        self.assertEqual(next(item['modules'] for item in self.report['packages'] if item['id'] == 'testing'),
+                         len(files) - len(named['workflow']))
 
     def test_common_does_not_import_project_context(self):
         tree = ast.parse((ROOT / PACKAGE / 'common.py').read_text(encoding='utf-8'))
@@ -484,7 +597,7 @@ class MutatedCopy(unittest.TestCase):
                 self.module('common').write_text(original + text, encoding='utf-8')
                 report = self.failed('strict package kernel: common imports project_context (generator)',
                                      'a compat entry covers only imports that run on use')
-                self.assertEqual(report['compat'], [QUALITY_COMPAT])   # no exception for the import with `common`, the real one stays
+                self.assertEqual(report['compat'], [])   # no exception for the import with `common`
                 self.assertEqual(report['refused_compat'], [{'from': 'common', 'to': 'project_context'}])
 
     def test_an_upward_import_in_a_module_of_testing_fails(self):
@@ -493,7 +606,7 @@ class MutatedCopy(unittest.TestCase):
                                    ('in a function', '\n\ndef _mutation():\n    from .. import dashboard\n', ' lazily')):
             with self.subTest(form=form):
                 self.module('testing/test_gate').write_text(original + text, encoding='utf-8')
-                self.failed(f'strict package testing: testing.test_gate imports dashboard (dashboard){lazily}')
+                self.failed(f'strict package workflow: testing.test_gate imports dashboard (dashboard){lazily}')
 
     def test_test_run_has_no_exception(self):
         self.append('testing/test_run', '\n\ndef _mutation():\n    from .. import dashboard, prototype\n')
@@ -525,7 +638,7 @@ class MutatedCopy(unittest.TestCase):
             with self.subTest(form=form):
                 self.module('security/leakguard').write_text(original + text, encoding='utf-8')
                 report = self.failed(f'strict package security: security.leakguard imports layers (generator){lazily}')
-                self.assertEqual(report['compat'], [QUALITY_COMPAT])
+                self.assertEqual(report['compat'], [])
                 self.assertEqual(report['strict_violation_count'], 1)
 
     def test_an_upward_import_in_a_module_of_dashboard_or_prototypes_fails(self):
@@ -541,22 +654,24 @@ class MutatedCopy(unittest.TestCase):
                     self.failed(f'{message}{lazily}')
             self.module(name).write_text(original, encoding='utf-8')
 
-    def test_the_quality_identity_exception_covers_an_import_on_use_only(self):
-        """K2 of CORE-2110-M3: `dashboard.identity` imported with `quality` is refused and is an upward edge again (the real map's test then fails);
-        with the import on use gone the entry names no edge and fails the script."""
+    def test_an_import_of_dashboard_identity_in_quality_is_a_violating_edge(self):
+        """CORE-2130 A2: no exception covers `quality` -> `dashboard.identity` any more, and `workflow` is `strict`: the edge is reported in
+        `violations` and fails the script."""
         original = self.module('quality').read_text(encoding='utf-8')
-        self.append('quality', '\nfrom .dashboard import identity\n')
-        report = json.loads(self.run_copy().stdout)
-        self.assertEqual((report['refused_compat'], report['compat']), ([QUALITY_EXCEPTION], []))
-        # the edge stays lazy: the import on use is still there (an edge is lazy when one of its imports is); refused for the import at load
-        self.assertIn(QUALITY_COMPAT, report['violations'])
-        mutated = original
-        for line in ('        from .dashboard import identity   # lazy: the one `compat` edge',   # the owner identity
-                     '        from .dashboard import identity   # the same lazy `compat` edge'):   # the team identity (CORE-NOPASS B4)
-            self.assertEqual(mutated.count(line), 1)   # the edge is lazy at BOTH places: one import left keeps it
-            mutated = mutated.replace(line, '        identity = None   # mutation:')
-        self.module('quality').write_text(mutated, encoding='utf-8')
-        self.failed('compat entry quality -> dashboard.identity matches no upward edge')
+
+        def edges(report):
+            return [item for item in report['violations'] if (item['from'], item['to']) == ('quality', 'dashboard.identity')]
+
+        done = self.run_copy()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(edges(json.loads(done.stdout)), [])
+        for form, text, lazy in (('plain', '\nfrom .dashboard import identity\n', False),
+                                 ('in a function', '\n\ndef _mutation():\n    from .dashboard import identity\n', True)):
+            with self.subTest(form=form):
+                self.module('quality').write_text(original + text, encoding='utf-8')
+                report = self.failed('strict package workflow: quality imports dashboard.identity (dashboard)' + (' lazily' if lazy else ''))
+                self.assertEqual(edges(report), [{**QUALITY_IDENTITY, 'lazy': lazy}])
+                self.assertEqual((report['strict_violation_count'], report['compat']), (1, []))
 
     def test_a_compat_entry_without_an_edge_fails(self):
         """K2 (b): the old entry of `security.leakguard` is no longer a free pass; an entry without an edge is an error of the script."""
@@ -580,7 +695,7 @@ class MutatedCopy(unittest.TestCase):
         self.add_exception()
         self.append('common', '\n\ndef _mutation():\n    from . import prototype\n')
         report = self.failed('strict package kernel: common imports prototype (prototypes) lazily')
-        self.assertEqual([(item['from'], item['to']) for item in report['compat']], [('common', 'project_context'), ('quality', 'dashboard.identity')])
+        self.assertEqual([(item['from'], item['to']) for item in report['compat']], [('common', 'project_context')])
 
     def test_an_exception_whose_edge_is_gone_fails(self):
         self.add_exception()

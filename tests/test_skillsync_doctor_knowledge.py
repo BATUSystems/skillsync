@@ -891,7 +891,9 @@ class NotUtf8RecordTests(KnowledgeDoctorCase):
 
     def test_a_record_that_cannot_be_read_is_an_error_with_its_name(self):
         # no access (mocked: a host may not be able to deny reading to its own user); the system message is not quoted
-        from skillsync_workflow import quality
+        from skillsync_workflow import cli, contrib, quality
+        self.addCleanup(contrib.restore, contrib.snapshot())   # `quality.doctor` is called directly: register as `cli.main` does
+        cli.register_providers()
         self.domain(('locked.md', '---\ntags: [x]\n---\nok\n', {}), ('good.md', '---\ntags: [x]\n---\nok\n', {}))
         self.lessons(('broken.md', 'no frontmatter\n', {}))
         read = Path.read_text

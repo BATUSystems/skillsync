@@ -27,7 +27,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from skillsync_workflow import cli, guardhook, quality
+from skillsync_workflow import cli, contrib, guardhook, quality
 from tests.test_skillsync_workflow import WorkflowFixture
 
 SECRET_VALUE = 'zzz-value-that-must-not-be-echoed'
@@ -69,6 +69,8 @@ class IsolatedHome(WorkflowFixture):
 
     def setUp(self):
         super().setUp()
+        self.addCleanup(contrib.restore, contrib.snapshot())   # `quality.doctor` is called directly: register as `cli.main` does
+        cli.register_providers()
         self.home = self.base / 'home'
         self.home.mkdir()
         patch = mock.patch.dict(os.environ, {'HOME': str(self.home), 'USERPROFILE': str(self.home)})

@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from skillsync_workflow import quality  # noqa: E402
 from skillsync_workflow.testing import test_adapters, test_run  # noqa: E402
+from skillsync_workflow import tool_detect  # noqa: E402
 from test_skillsync_test_run import Base, PASSING  # noqa: E402
 
 TABLE = (
@@ -182,7 +183,7 @@ class ShellStringIsReadTheSameOnEverySystem(unittest.TestCase):
 
     def test_the_rows_are_the_same_with_and_without_windows(self):
         for windows in (False, True):
-            with mock.patch.object(test_run, '_is_windows', return_value=windows):
+            with mock.patch.object(tool_detect, '_is_windows', return_value=windows):
                 for command, argv in self.ROWS:
                     with self.subTest(windows=windows, command=command):
                         self.assertEqual(test_run.unwrap_command(command), argv)
@@ -190,14 +191,14 @@ class ShellStringIsReadTheSameOnEverySystem(unittest.TestCase):
 
     def test_a_windows_path_keeps_its_backslashes(self):
         command = r'"C:\Program Files\nodejs\node.exe" --test'
-        with mock.patch.object(test_run, '_is_windows', return_value=True):
-            self.assertEqual(test_run._split(command), [r'C:\Program Files\nodejs\node.exe', '--test'])
+        with mock.patch.object(tool_detect, '_is_windows', return_value=True):
+            self.assertEqual(tool_detect._split(command), [r'C:\Program Files\nodejs\node.exe', '--test'])
             self.assertEqual(test_run.detect_tool(command), 'node')
 
     def test_an_open_quote_still_gives_no_words(self):
         for windows in (False, True):
-            with mock.patch.object(test_run, '_is_windows', return_value=windows):
-                self.assertEqual(test_run._split("env -S 'CI=1 npx jest"), [])
+            with mock.patch.object(tool_detect, '_is_windows', return_value=windows):
+                self.assertEqual(tool_detect._split("env -S 'CI=1 npx jest"), [])
 
 
 class Unwrapping(unittest.TestCase):
@@ -383,21 +384,21 @@ class TheTableIsData(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         # the tests of this class swap the file and the cache of the table: nothing of it may stay for the modules that run later in the same process
-        assert test_run.TOOLS_FILE == ROOT / 'skillsync_workflow' / 'data' / 'test_tools.json', test_run.TOOLS_FILE
+        assert tool_detect.TOOLS_FILE == ROOT / 'skillsync_workflow' / 'data' / 'test_tools.json', tool_detect.TOOLS_FILE
         assert test_run.detect_tool('bun test') == 'unknown', 'the table of a test leaked'
 
     def setUp(self):
-        self.addCleanup(setattr, test_run, '_TABLE', test_run._TABLE)
-        self.addCleanup(setattr, test_run, 'TOOLS_FILE', test_run.TOOLS_FILE)
+        self.addCleanup(setattr, tool_detect, '_TABLE', tool_detect._TABLE)
+        self.addCleanup(setattr, tool_detect, 'TOOLS_FILE', tool_detect.TOOLS_FILE)
 
     def use(self, mutate):
-        data = json.loads(test_run.TOOLS_FILE.read_text(encoding='utf-8'))
+        data = json.loads(tool_detect.TOOLS_FILE.read_text(encoding='utf-8'))
         mutate(data)
         tmp = tempfile.TemporaryDirectory(prefix='test-tools-')
         self.addCleanup(tmp.cleanup)
         path = Path(tmp.name) / 'test_tools.json'
         path.write_text(json.dumps(data), encoding='utf-8')
-        test_run.TOOLS_FILE, test_run._TABLE = path, None
+        tool_detect.TOOLS_FILE, tool_detect._TABLE = path, None
 
     def test_the_file_is_in_the_flat_data_directory_the_wheel_allows(self):
         sys.path.insert(0, str(ROOT / 'scripts'))
@@ -405,8 +406,8 @@ class TheTableIsData(unittest.TestCase):
             import check_wheel
         finally:
             sys.path.pop(0)
-        self.assertEqual(test_run.TOOLS_FILE, ROOT / 'skillsync_workflow' / 'data' / 'test_tools.json')
-        self.assertTrue(test_run.TOOLS_FILE.is_file())
+        self.assertEqual(tool_detect.TOOLS_FILE, ROOT / 'skillsync_workflow' / 'data' / 'test_tools.json')
+        self.assertTrue(tool_detect.TOOLS_FILE.is_file())
         self.assertTrue(check_wheel.allowed('skillsync_workflow/data/test_tools.json'))
 
     def test_a_new_entry_changes_the_answer_without_a_change_of_code(self):
@@ -443,7 +444,7 @@ class TheTableIsData(unittest.TestCase):
                 path = Path(tmp.name) / 'test_tools.json'
                 if content is not None:
                     path.write_text(content, encoding='utf-8')
-                test_run.TOOLS_FILE, test_run._TABLE = path, None
+                tool_detect.TOOLS_FILE, tool_detect._TABLE = path, None
                 with self.assertRaises(ValueError):
                     test_run.detect_tool('cargo test')
 
@@ -451,14 +452,14 @@ class TheTableIsData(unittest.TestCase):
 class TableOfThePreviousRelease(unittest.TestCase):
     """The table without the optional fields added later (no `poetry`, `pdm`, `pipenv`, `tox`, `split_flags`) is read by the new code and keeps the behaviour."""
     def setUp(self):
-        self.addCleanup(setattr, test_run, '_TABLE', test_run._TABLE)
-        self.addCleanup(setattr, test_run, 'TOOLS_FILE', test_run.TOOLS_FILE)
+        self.addCleanup(setattr, tool_detect, '_TABLE', tool_detect._TABLE)
+        self.addCleanup(setattr, tool_detect, 'TOOLS_FILE', tool_detect.TOOLS_FILE)
         data = json.loads((Path(__file__).resolve().parent / 'fixtures' / 'test_tools_previous_release.json').read_text(encoding='utf-8'))   # the table as shipped before the optional fields
         tmp = tempfile.TemporaryDirectory(prefix='test-tools-')
         self.addCleanup(tmp.cleanup)
         path = Path(tmp.name) / 'test_tools.json'
         path.write_text(json.dumps(data), encoding='utf-8')
-        test_run.TOOLS_FILE, test_run._TABLE = path, None
+        tool_detect.TOOLS_FILE, tool_detect._TABLE = path, None
 
     def test_the_old_behaviour_stays(self):
         for command, expected in (('timeout -k 5 100 cargo test', 'cargo'), ('uv run python -m unittest -v', 'unittest'), ('python -m pytest -q', 'pytest'),

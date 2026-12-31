@@ -355,7 +355,7 @@ class CommandsWithoutProject(unittest.TestCase):
     @staticmethod
     def registered():
         """Names of all registered commands: top level, plus `<group> <action>` for the groups that have actions."""
-        from skillsync_workflow import register_subcommands
+        from skillsync_workflow.cli import register_subcommands
         parser = argparse.ArgumentParser(prog="skillsync")
         subparsers = parser.add_subparsers(dest="command")
         register_subcommands(subparsers)
@@ -400,6 +400,9 @@ class MachineKeyWarningsInDoctorAndStatus(unittest.TestCase):
         return Fixture
 
     def setUp(self):
+        from skillsync_workflow import cli, contrib
+        self.addCleanup(contrib.restore, contrib.snapshot())   # `quality.doctor` is called directly: register as `cli.main` does
+        cli.register_providers()
         self.fx = self.fixture()()
         self.fx.setUp()
         self.addCleanup(self.fx.doCleanups)

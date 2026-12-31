@@ -14,8 +14,8 @@ is ignored, never guessed (the TRX report, read by the recorder after the run, i
 decimal separator follows the culture); the TRX has them. `[xUnit.net ...] Name [FAIL]` lines are English in every culture.
 """
 import re
-import shlex
 
+from ...tool_detect import VSTEST_PROGRAM, expand_cmd, program_name
 from . import Adapter, register
 
 MAX_LINE = 2000
@@ -51,37 +51,13 @@ def to_id(name):
     return f'{group}::{name}', name, group
 
 
-# ---- `vstest.console.exe`: the ONE reader of the program and its arguments (the table of the tools, `accepts`, `find_reports`, the hook has its own mirror) ----
-# It lives here, next to the adapter that reads the output of the program, because `test_run` imports the adapters (the adapter must not import `test_run`).
-VSTEST_PROGRAM = 'vstest.console'
+# ---- `vstest.console.exe`: the ONE reader of its arguments (`accepts`, `find_reports`; the hook has its own mirror) ----
+# The arguments are read here, next to the adapter that reads the output of the program; the program itself is recognized by `tool_detect` (`expand_cmd`, `VSTEST_PROGRAM`).
 VSTEST_INFO = frozenset({'listtests', 'lt', 'listfullyqualifiedtests', 'lfqt', 'listdiscoverers', 'listexecutors', 'listloggers', 'listsettingsproviders', 'help', '?'})
 # options whose value may stand in the NEXT word (`/Logger "trx;..."`, `/ResultsDirectory C:\out`); every other option has its value after `:` or `=`, or none
 VSTEST_VALUED = frozenset({'logger', 'resultsdirectory', 'tests', 'testcasefilter', 'settings', 'platform', 'framework', 'testadapterpath', 'diag', 'collect', 'parallel'})
 VSTEST_POINT = frozenset({'tests', 'testcasefilter'})
 _OPTION_WORD = re.compile(r'^(?:/|--?)[A-Za-z?]+(?:[:=]|$)')   # `/Logger:...`, `-?`, `--Tests`; a path such as `/tmp/out` or `C:\\out` is a value
-
-
-def program_name(word):
-    """The lower-case name of a command word without directories (both separators), quotes and `.exe|.cmd|.bat` (the same reading as `test_run._base`, without the `@version`)."""
-    name = str(word).strip('\'"').replace('\\', '/').rsplit('/', 1)[-1].lower()
-    return re.sub(r'\.(exe|cmd|bat)$', '', name.strip('\'"'))
-
-
-def expand_cmd(words):
-    """`cmd /c "vstest.console.exe X.dll /Logger:trx"` (the whole command in ONE quoted word): the words of that third word are split in place, so the program is found as usual.
-    Narrow on purpose: the first word is `cmd`, the second `/c` or `/k` (any case) and the third contains a space (and is not itself the path of `vstest.console`); anything else is returned unchanged. The inner text is split
-    with POSIX quoting and a literal backslash (a Windows command); an open quote leaves the words as they were."""
-    words = [str(w) for w in words]
-    if len(words) >= 3 and program_name(words[0]) == 'cmd' and words[1].lower() in ('/c', '/k') and re.search(r'\s', words[2].strip()) and program_name(words[2]) != VSTEST_PROGRAM:
-        lexer = shlex.shlex(words[2], posix=True)
-        lexer.whitespace_split = True
-        lexer.commenters = ''
-        lexer.escape = ''
-        try:
-            return words[:2] + list(lexer) + words[3:]
-        except ValueError:
-            return words
-    return words
 
 
 def vstest_options(args):
@@ -109,7 +85,7 @@ def vstest_options(args):
 
 def vstest_command(command):
     """`(program_word, options)` of a command that runs `vstest.console` (a list of words; the program may stand anywhere: behind a wrapper, `cmd /c`, with a full path, in any case and with
-    or without `.exe`), `None` otherwise. `options` as in `vstest_options`. The single reader for `test_run.detect_tool`, `accepts` and `test_run.find_reports`."""
+    or without `.exe`), `None` otherwise. `options` as in `vstest_options`. The single reader for `accepts` and `test_run.find_reports`."""
     words = expand_cmd(command)
     for index, word in enumerate(words):
         if program_name(word) == VSTEST_PROGRAM:

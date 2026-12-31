@@ -44,8 +44,8 @@ MOVED = {
         'is_progress_hook', 'progress_wanted', 'progress_strict'),
 }
 
-# The upward edges of `generator` that may stay (M4 cuts only `hooksync` -> `cli`); a new one is a decision, not an edit of this list.
-ALLOWED_UPWARD = {('guardhook', 'delivery_mode'), ('maintenance', 'quality')}
+# The upward edges of `generator` that may stay: none since CORE-2130 A2 (D10, D11); a new one is a decision, not an edit of this list.
+ALLOWED_UPWARD = set()
 
 PROBE = """import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -144,9 +144,9 @@ class GeneratorEdges(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='skillsync-m4-graph-') as temp:
             copy = Path(temp) / 'skillsync_workflow'
             shutil.copytree(PACKAGE, copy, ignore=shutil.ignore_patterns('__pycache__'))
-            with (copy / 'maintenance.py').open('a', encoding='utf-8') as stream:
+            with (copy / 'layers.py').open('a', encoding='utf-8') as stream:
                 stream.write('\n\ndef _planted():\n    from . import cli\n    return cli\n')
-            self.assertIn(('maintenance', 'cli'), upward_of_generator(graph_report(temp)))
+            self.assertIn(('layers', 'cli'), upward_of_generator(graph_report(temp)))
 
 
 def module_statements(tree):

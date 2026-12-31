@@ -2,7 +2,8 @@
 #
 # The order of `packages` is the layering: a module may import its own package and the ones listed ABOVE it; an import of a package listed
 # below is an upward (violating) edge. `modules` are names relative to `skillsync_workflow` (`common`, `testing.test_adapters.pytest`; the package
-# itself is `__init__`) or fnmatch patterns. Every module belongs to exactly one package: a new module needs a line here.
+# itself is `__init__`) or fnmatch patterns. Every module belongs to exactly one package: a new module needs a line here;
+# a name written exactly by one package wins over the patterns of the others (the modules of `testing/` that belong to `workflow`).
 # `strict`: ids of packages whose upward edges (lazy ones too) fail the script; for the others the edges are only reported.
 # `compat`: the closed list of exceptions, one upward edge each (`from`, `to` as module names). Honoured only while every import of the edge
 # runs on use (in a function, or `lazy_module`); the edge is then no violation and not part of the component, and is listed apart. An entry
@@ -11,9 +12,8 @@
 # `route` must return for it, `max_bytes` the budget of the records ONE module file of the package routes to (report only; the first value
 # is the measurement rounded up to 8 KiB). A new module needs no entry here; a record with its path in `paths` of the index covers it.
 version: 1
-strict: [kernel, security, testing, prototypes, dashboard]
-compat:   # one exception (CORE-2110-M3 Q6): `doctor` reads the owner identity, imported on use only
-  - {from: quality, to: dashboard.identity}
+strict: [kernel, security, generator, workflow, testing, prototypes, dashboard, cli]
+compat: []
 packages:
   - id: kernel
     modules:
@@ -21,6 +21,7 @@ packages:
       - argtools
       - checkpoint_log    # imports `re` and `common`; the readers of `checkpoints.md` for `test-run` and the status page
       - common
+      - delivery_mode     # reads the delivery mode of a manifest; imports nothing
       - doc_open          # opens a project document without following a link; imports only the standard library, so `testing` may use it
       - doctext           # reading project documents (plain, secrets masked, below a base); moved from `dashboard` in M3
       - filestate
@@ -72,7 +73,6 @@ packages:
       - leakguard_cli      # the commands `leakcheck` and `leakguard`: parsers, output and the machine config that decides the inputs of `security.leakguard`
       - library_budget    # size budgets of skill and role files (`budgets` in layer.yaml, CORE-LIBPRUNE)
       - linkage
-      - maintenance
       - project_context
       - projectcfg        # machine config, layers of a project, expanded skills; moved from `cli` in 2.12.0
       - setup_wizard
@@ -95,23 +95,25 @@ packages:
       - backlog_cli
       - ceremony
       - claims
+      - contrib           # the registry of the providers of `doctor` and `readiness`; `cli` fills it (2.13.0)
       - dashboard_history     # plan status changes and their history (`status` → `abandon_plan`); a flat file in `workflow` since M3
       - dashboard_listen      # the `dashboard` settings, validated outside the status page too (`milestone_source`, `quality`); since M3
       - dashboard_worktrees   # worktree settings of the status page, read by `milestone_source`; since M3
       - dashboard_plan_sources  # reader of the plans of another repository (`dashboard.plans`), read-only; since 2.12.0
       - dashboard_plans_api     # list of the plans of the whole server (`/api/plans`, `/api/plan-doc`); since 2.12.0
       - delivery
-      - delivery_mode
       - dispatch
       - dispatch_state
       - e2e
       - environment
       - escalation
       - feedback
+      - gate_lines        # detection of the prototype gate lines of a plan header, shared with `prototype` (2.13.0)
       - hostmetrics
       - knowledge
       - knowledge_budget
       - knowledge_checks
+      - maintenance
       - milestone*
       - plan_*
       - quality
@@ -128,6 +130,11 @@ packages:
       - status
       - stopsignal
       - supersedes
+      # three modules of the directory `testing/` that read plans and runs or count tests for `validate`; the files stay there in this phase
+      - testing.test_adapters.karma_line
+      - testing.test_events
+      - testing.test_gate
+      - tool_detect       # recognition of a test command (`data/test_tools.json`); imports only the standard library
       - tracker_http
       - waiting           # what a session waits for and the expert questions; moved from `dashboard` in M3
     knowledge:
