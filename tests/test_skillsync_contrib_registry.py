@@ -265,8 +265,8 @@ class ProvidersInQuality(RegistryCase, Project):
 
     def test_a_provider_gets_the_root_exactly_as_doctor_got_it(self):
         # `doctor` passes its `root` on as it is (as before the registry: `validate_prototype(section, root)`); the CLI resolves the path
-        # (`common._read_manifest`). A root whose text differs from its resolved form (here `..`; on macOS /var -> /private/var, on
-        # Windows a short 8.3 name) must reach the provider unchanged.
+        # (`common._read_manifest`). A root whose text differs from its resolved form (here `sub/..`; on macOS /var -> /private/var, on
+        # Windows a short 8.3 name) must reach the provider unchanged. Only literals join the temporary root (tmp-path guard).
         seen = {}
 
         def prototypes(ctx):
@@ -275,7 +275,8 @@ class ProvidersInQuality(RegistryCase, Project):
 
         (self.root / 'docs' / 'prototypes').mkdir(parents=True)
         self.contrib.register('doctor', 'prototypes', prototypes)
-        root = str(self.root / '..' / self.root.name)
+        (self.root / 'sub').mkdir()
+        root = str(self.root / 'sub' / '..')
         self.assertNotEqual(Path(root), Path(root).resolve(), 'the probe needs a root that is not in its resolved form')
         quality.doctor(root, self.manifest, self.layerset())
         self.assertEqual(seen['root'], root)
