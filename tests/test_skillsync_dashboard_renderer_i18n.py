@@ -309,6 +309,12 @@ def scenarios():
         data["progress"]["phases"][0]["steps"][1]["tests"] = {"state": "passed", "attempt": 1, "counts": {"total": 1, "passed": 1}}
     add("tests-tab", "plan-in-progress", tests, act=["tests-open", "tests-more"], opts={"loadTests": "ok"})
     add("tests-tab-fail", "plan-in-progress", tests, act=["tests-open", "tests-more"], opts={"loadTests": "fail"})
+    def tests_total_unknown(data):
+        counts = {"total": None, "passed": 2, "running": 1}
+        data["tests"] = {"failedTotal": 0, "runningTotal": 1, "sections": [{"step": {"id": "F1.1", "title": "Run"}, "state": "running",
+                         "attempts": [{"n": 1, "state": "running", "levels": "tests", "counts": counts, "groups": []}]}]}
+        data["progress"]["phases"][0]["steps"][0]["tests"] = {"state": "running", "attempt": 1, "counts": counts}
+    add("tests-total-unknown", "plan-in-progress", tests_total_unknown)
     add("tests-public-raw", "plan-in-progress", lambda data: data.update(tests={"failedTotal": 0, "sections": [], "skipped": [{"path": "tests"}], "publicRaw": True}))
     add("tests-skipped-many", "plan-in-progress", lambda data: data.update(tests={"failedTotal": 0, "sections": [], "skipped": [{"path": "p%d" % i} for i in range(20)]}))
     add("tests-skipped-only", "plan-in-progress", lambda data: data.update(tests={"failedTotal": 0, "sections": [], "skipped": [{"path": "tests"}]}))

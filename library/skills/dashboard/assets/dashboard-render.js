@@ -960,6 +960,7 @@
     "ui.tests.attemptSub": "bieg {n} z {of} · {time}{dur}",
     "ui.tests.attempts": "Biegi kroku",
     "ui.tests.barPassed": { "few": "{passed} z {total} testów przeszło", "many": "{passed} z {total} testów przeszło", "one": "{passed} z {total} testu przeszło" },
+    "ui.tests.barPassedUnknown": { "few": "{passed} testy przeszły, liczba wszystkich nieznana", "many": "{passed} testów przeszło, liczba wszystkich nieznana", "one": "{passed} test przeszedł, liczba wszystkich nieznana" },
     "ui.tests.barRunning": "{n} trwa",
     "ui.tests.blocked": "zablokowany",
     "ui.tests.cmdFailed": "kod {exit}, żaden test nie zgłosił porażki",
@@ -2268,15 +2269,17 @@
       const t = step && step.tests;
       if (!t || typeof t !== "object" || !t.counts) return null;
       const c = t.counts, total = num(c.total) || num(c.passed) + num(c.failed) + num(c.skipped) + num(c.running) + num(c.waiting);
-      return total ? { c, total } : null;
+      // a run in progress that has not told how many tests it has: `total` null, the tests seen so far are not the denominator
+      return total ? { c, total: t.state === "running" && !num(c.total) ? null : total } : null;
     }
-    const testsLabel = ({ c, total }) => tr("ui.tests.barPassed", { passed: num(c.passed), total }, total) + (num(c.failed) ? ", " + tr("ui.tests.countRed", {}, num(c.failed)) : "")
+    const testsLabel = ({ c, total }) => (total ? tr("ui.tests.barPassed", { passed: num(c.passed), total }, total)
+      : tr("ui.tests.barPassedUnknown", { passed: num(c.passed) }, num(c.passed))) + (num(c.failed) ? ", " + tr("ui.tests.countRed", {}, num(c.failed)) : "")
       + (num(c.running) ? ", " + tr("ui.tests.barRunning", { n: num(c.running) }) : "");
     function stepTests(step, fills) {
       const counts = testCounts(step);
       if (!counts) return null;
       const { c, total } = counts;
-      const pct = (n) => Math.min(100, Math.round((100 * num(n)) / total));
+      const pct = (n) => (total ? Math.min(100, Math.round((100 * num(n)) / total)) : 0);
       const label = testsLabel(counts);
       const parts = [["g", c.passed], ["r", c.failed], ["a", c.running]].map(([cls, n]) => {
         const el = h("i", { class: cls, "data-w": String(pct(n)) });
@@ -2285,7 +2288,7 @@
       });
       return h("span", { class: "stbar" },
         h("span", { class: "tbar", role: "img", "aria-label": label }, parts),
-        h("span", { class: "n" }, `${num(c.passed)}/${total}`),
+        h("span", { class: "n" }, `${num(c.passed)}/${total || "?"}`),
         h("button", { type: "button", class: "tolink", "data-test-step": step.id, "aria-label": tr("ui.tests.showAria", { id: step.id }),
           on: { click: (e) => { e.stopPropagation(); showTests(step.id); } } }, svg("svg", { class: "ic" }, svg("use", { href: "#i-flask" }))));
     }
@@ -2347,7 +2350,8 @@
       const running = sec.state === "running";
       const open = key in st.testsOpen ? st.testsOpen[key] : running;   // rozwinięta tylko trwająca; zakończone zwinięte (także z porażkami)
       const id = CSS_ID(key), c = att.counts || {};
-      const total = num(c.total) || num(c.passed) + num(c.failed) + num(c.skipped) + num(c.running) + num(c.waiting);
+      // 0 = unknown (the shown run goes on without a total): no widths, "?" in the label; an ended run falls back to the sum
+      const total = num(c.total) || (att.state === "running" ? 0 : num(c.passed) + num(c.failed) + num(c.skipped) + num(c.running) + num(c.waiting));
       const state = sec.state === "passed" ? tr("ui.testState.passed") : sec.state === "failed" ? tr("ui.testState.failed") : sec.state === "running" ? tr("ui.tests.running") : sec.state === "interrupted" ? tr("ui.tests.interrupted") : sec.state === "blocked" ? tr("ui.tests.blocked") : "";
       // polecenie zawiodło poza raportowanymi testami: kod ≠ 0 przy zerze porażek (poziomy tests/counts), pokazana próba zakończona
       const cmdFailed = att.state !== "running" && (att.levels === "tests" || att.levels === "counts") && typeof att.exit === "number" && Number.isFinite(att.exit) && att.exit !== 0 && !num(c.failed);
