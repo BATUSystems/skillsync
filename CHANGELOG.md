@@ -16,6 +16,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+## [2.12.1] - 2026-12-31
+
+### Breaking
+
+- None.
+
 ### Changed
 
 - **CI full tier runs two macOS cells instead of six (CORE-2130-CI-MACOS).** The cells are 3.13 copy (blocking) and 3.12 symlink (informational): six macOS test
