@@ -6,7 +6,7 @@
     python scripts/ci_plan.py --event pull_request --head-ref feat/x --changed docs/cli.md --changed README.md   # dry run, no git
 
 Tiers (the first that applies wins):
-  full      every module on the full matrix (17 cells, each split into SHARDS_BY_OS shards): push, schedule, workflow_dispatch;
+  full      every module on the full matrix (13 cells, each split into SHARDS_BY_OS shards): push, schedule, workflow_dispatch;
   release   every module on the release matrix (6 cells: Ubuntu 3.11 and 3.14 in both modes, macOS 3.13 copy, Windows 3.13 copy):
             a pull request from a `release/*` branch or with the label `ci:full`, or a change of the generator/link core
             (ARTEFACT_CORE), of `.github/workflows/`, `tests/skip-baseline.json`, `tests/ci-durations.json`, `tests/runtime-map.json`
@@ -43,7 +43,9 @@ import merge_modules  # noqa: E402
 # of setup; suite times of one cell: Ubuntu 60-80, macOS 80-90, Windows 120-150 minutes. Ubuntu has the slots, so 4 shards (about 25 min); Windows 3
 # (about 50 min, ends with the macOS jobs); macOS 3: the release and selected tiers have ONE macOS cell (CORE-2110-CI-MAC), so its 5 slots are no longer the
 # bottleneck and three shards of ~110 minutes of tests (measured on the release 2.10.0: 43-66 min per job of 2 shards) take about 45-55 minutes; the full
-# tier (6 macOS cells, informational but one) queues behind the 5 slots.
+# tier has TWO macOS cells (FULL_MACOS_CELLS): 6 test jobs and `install-smoke` for the 5 slots, so two jobs wait for the first ones to end. GitHub cancels a job
+# that waits too long for a runner (seen after 70 minutes and more), and a cancelled `test` job fails the aggregate job `tests`: do not add macOS cells or shards here
+# without counting the jobs.
 SHARDS_BY_OS = {'ubuntu-latest': 4, 'windows-latest': 3, 'macos-latest': 3}
 SELECTED_SPLIT = 120
 FULL_EVENTS = ('push', 'schedule', 'workflow_dispatch')
@@ -63,6 +65,9 @@ MODES = ('symlink', 'copy')
 BLOCKING_MACOS = ('macos-latest', '3.13', 'copy')
 SELECTED_CELLS = (('ubuntu-latest', '3.11', 'symlink'), ('ubuntu-latest', '3.12', 'copy'), BLOCKING_MACOS, ('windows-latest', '3.13', 'copy'))
 DOCS_CELLS = (('ubuntu-latest', '3.11', 'symlink'),)
+# The macOS cells of the full tier (CORE-2130-CI-MACOS): both link modes, one of them informational. The suite runs on macOS with Python 3.11
+# only in the local full runs before READY (both modes); 3.12 copy and 3.13 symlink run nowhere.
+FULL_MACOS_CELLS = (BLOCKING_MACOS, ('macos-latest', '3.12', 'symlink'))
 # A path outside these forces `release`. merge_modules selects tests for some of them too (data of the package, files that tests name), but that
 # selection is for a merge; CI does not narrow on it.
 SELECTED_PATHS = re.compile(r'^(?:skillsync_workflow/.+\.py|scripts/.+\.py|tests/.+|docs/.+\.md|[^/]+\.md)$')
@@ -72,15 +77,15 @@ FRONTMATTER_TESTS = ('test_skillsync_lessons_frontmatter', 'test_skillsync_domai
 
 
 def full_cells():
-    """The 17 combinations of the full matrix: Windows only in copy mode and not on 3.14, macOS not on 3.14."""
+    """The 13 combinations of the full matrix: every one of Ubuntu, Windows only in copy mode and not on 3.14, macOS only FULL_MACOS_CELLS."""
     return [(system, python, mode) for system in SYSTEMS for python in PYTHONS for mode in MODES
             if not (system == 'windows-latest' and (mode == 'symlink' or python == '3.14'))
-            and not (system == 'macos-latest' and python == '3.14')]
+            and not (system == 'macos-latest' and (system, python, mode) not in FULL_MACOS_CELLS)]
 
 
 def release_cells():
     """The release matrix (CORE-2110-CI-MAC): Ubuntu 3.11 and 3.14 in both modes (4 cells), ONE macOS cell (3.13 copy, blocking) and ONE Windows cell (3.13 copy,
-    informational); the other cells of macOS and Windows run in the full tier and in the local full runs before READY (local macOS and Windows machines)."""
+    informational). The full tier adds Ubuntu 3.12 and 3.13 in both modes, macOS 3.12 symlink and Windows 3.11 and 3.12; the local full runs before READY cover macOS 3.11 in both modes and Windows."""
     return [cell for cell in full_cells() if cell[0] == 'ubuntu-latest' and cell[1] in ('3.11', '3.14') or cell in (BLOCKING_MACOS, ('windows-latest', '3.13', 'copy'))]
 
 
