@@ -256,12 +256,29 @@ class ProvidersInQuality(RegistryCase, Project):
         paths = [item['path'] for item in findings]
         self.assertEqual(paths[-1], 'dashboard-path', paths)
         self.assertLess(paths.index('prototypes-path'), paths.index('docs/plans/2026-11-15-a.md'), paths)
-        self.assertEqual(Path(seen['root']), self.root.resolve())
+        self.assertEqual(seen['root'], str(self.root), 'the root as doctor got it, not resolved again')
         self.assertEqual(seen['manifest'], self.manifest)
         self.assertEqual((seen['identity_store'], seen['team']), (False, True))
         self.assertEqual(Path(seen['machine_path']), self.machine_config)
         self.assertIn(seen['language'], ('pl', 'en'))
         self.assertTrue(hasattr(seen['layerset'], 'layers'))
+
+    def test_a_provider_gets_the_root_exactly_as_doctor_got_it(self):
+        # `doctor` passes its `root` on as it is (as before the registry: `validate_prototype(section, root)`); the CLI resolves the path
+        # (`common._read_manifest`). A root whose text differs from its resolved form (here `..`; on macOS /var -> /private/var, on
+        # Windows a short 8.3 name) must reach the provider unchanged.
+        seen = {}
+
+        def prototypes(ctx):
+            seen['root'] = ctx.root
+            return []
+
+        (self.root / 'docs' / 'prototypes').mkdir(parents=True)
+        self.contrib.register('doctor', 'prototypes', prototypes)
+        root = str(self.root / '..' / self.root.name)
+        self.assertNotEqual(Path(root), Path(root).resolve(), 'the probe needs a root that is not in its resolved form')
+        quality.doctor(root, self.manifest, self.layerset())
+        self.assertEqual(seen['root'], root)
 
 
 class RegisteredReadinessProvider(RegistryCase, Project):
