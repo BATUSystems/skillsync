@@ -8,6 +8,7 @@ the report `playwright-junit.xml`).
 interleave (the number is the index of the test, not the order of the lines). `running` would need a reporter of our own (`onTestBegin`); it is not part of this adapter.
 The `line` reporter prints `[i/N] ...` when a test ENDS without its result, and `dot` prints no names: nothing is emitted for them (the summary counters and the
 report remain). `json` and `junit` reporters write one document at the end.
+The header `Running N test(s) using W worker(s)[, shard i of n]` gives the total of the run (`collected`, once, without names); with `--repeat-each` N includes the repeats.
 
 Mapping: `✓` passed, `✘` failed, `-` skipped. Every attempt of a retried test is a line (`(retry #N)`, the last one wins: a test that failed and passed on the retry is
 `passed`). The id is `file::describe › title [project]`, the group is the file. It does NOT equal the id of the junit report (`classname` is the file name without the test
@@ -29,6 +30,7 @@ LINE = re.compile(r'^ {2}(?P<mark>[✓✘-]) +(?P<n>\d+) ' + WHERE + r'(?: \(ret
 HEADER = re.compile(r'^ {2}\d+\) ' + WHERE + r'(?: ─+)?$')
 SUMMARY = re.compile(r'^ {2}(?P<n>\d+) (?:(?P<kind>failed|flaky|skipped|did not run|interrupted)|passed(?: \([^()]*\))?)$')
 RETRY = re.compile(r'^Retry #\d+\b')
+RUNNING = re.compile(r'^Running (?P<n>\d{1,9}) tests? using \d+ workers?(?:, shard \d+ of \d+)?$')
 STATES = {'✓': 'passed', '✘': 'failed', '-': 'skipped'}
 UNITS = {'ms': 1, 's': 1000, 'm': 60000}
 
@@ -48,6 +50,7 @@ class PlaywrightAdapter(Adapter):
     def __init__(self):
         self.seen = {}        # id -> last state
         self.total = None
+        self.collected_sent = False
         self.parts = {}       # the summary: kind -> number (`passed` for the line `N passed (time)`)
         self.block = None     # [id, name, file, message lines, closed] of the failure block being read
 
@@ -66,6 +69,12 @@ class PlaywrightAdapter(Adapter):
         if stream == 'err' or len(text) > MAX_LINE:   # Node warnings go to stderr; a real result line is short
             return
         text = ANSI.sub('', text).rstrip()
+        running = RUNNING.match(text)
+        if running:
+            if not self.collected_sent:   # one run, one total: a later header (printed by a test) does not change it
+                self.collected_sent = True
+                ctx.emit.collected(int(running.group('n')))
+            return
         found = LINE.match(text)
         if found:
             test_id, name, file = _identity(found)
