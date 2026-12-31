@@ -19,8 +19,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 ### Changed
 
 - **CI full tier runs two macOS cells instead of six (CORE-2130-CI-MACOS).** The cells are 3.13 copy (blocking) and 3.12 symlink (informational): six macOS test
-  jobs instead of 18, so the jobs no longer wait past GitHub's runner limit and get cancelled, which failed the check `tests`. Python 3.11 on macOS is covered by
-  the local full runs before a release; macOS 3.12 copy and 3.13 symlink are no longer tested.
+  jobs instead of 18, so fewer jobs wait for a runner. GitHub can still cancel a macOS job that gets no runner, and that fails the check `tests`. Python 3.11 on
+  macOS is covered by the local full runs before a release; macOS 3.12 copy and 3.13 symlink are no longer tested.
 - For developers: `scripts/import_graph.py` gives a module named literally in one package precedence over a pattern of another package, and reports a relative
   import of a module that does not exist (also one that climbs above the package) as an error: new field `missing_imports` (`{from, module, line}`) in the JSON
   report, exit code 1.
