@@ -1277,6 +1277,11 @@
     "many": "{passed} z {total} testów przeszło",
     "one": "{passed} z {total} testu przeszło"
   },
+  "ui.tests.barPassedUnknown": {
+    "few": "{passed} testy przeszły, liczba wszystkich nieznana",
+    "many": "{passed} testów przeszło, liczba wszystkich nieznana",
+    "one": "{passed} test przeszedł, liczba wszystkich nieznana"
+  },
   "ui.tests.barRunning": "{n} trwa",
   "ui.tests.blocked": "zablokowany",
   "ui.tests.cmdFailed": "kod {exit}, żaden test nie zgłosił porażki",

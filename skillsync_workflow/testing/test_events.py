@@ -454,7 +454,9 @@ class AttemptState:
             by.update({k: v for k, v in self.end['counts'].items() if k in by and isinstance(v, int)})
             total = self.end['counts'].get('total')
         elif self.tests:
-            total = self.collected_total if self.collected_total is not None else sum(by.values())
+            total = self.collected_total
+            if total is None and self.end:   # while the run goes on, the tests seen so far are not the total: the page would show x/x
+                total = sum(by.values())
         elif self.stream_counts:
             by.update(self.stream_counts)
             total = self.collected_total

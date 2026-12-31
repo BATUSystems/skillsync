@@ -1244,6 +1244,10 @@
     "one": "{passed} of {total} test passed",
     "other": "{passed} of {total} tests passed"
   },
+  "ui.tests.barPassedUnknown": {
+    "one": "{passed} test passed, total unknown",
+    "other": "{passed} tests passed, total unknown"
+  },
   "ui.tests.barRunning": "{n} running",
   "ui.tests.blocked": "blocked",
   "ui.tests.cmdFailed": "exit code {exit}, no test reported a failure",
