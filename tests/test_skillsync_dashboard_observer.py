@@ -41,6 +41,7 @@ from skillsync_workflow.dashboard import http as srv  # noqa: E402
 from skillsync_workflow.dashboard import ports  # noqa: E402
 from skillsync_workflow.dashboard import token as dt  # noqa: E402
 from skillsync_workflow import dashboard_worktrees as dw  # noqa: E402
+from skillsync_workflow import fsutil  # noqa: E402
 from skillsync_workflow import i18n  # noqa: E402
 from skillsync_workflow import prototype_server as proto_server  # noqa: E402
 from tests import test_skillsync_dashboard_attach as att  # noqa: E402
@@ -63,6 +64,25 @@ NO_AHEAD = {"remote": None, "pushed": None, "ahead": None, "commits": None, "com
 
 
 # ----------------------------------------------------------------------------------------------------------- helpers
+
+REMOVE_ATTEMPTS = 60   # x REMOVE_PAUSE: how long `remove_tree` waits for a file another handle holds (Windows) before the test fails
+REMOVE_PAUSE = 0.05
+
+
+def remove_tree(path, attempts: int = REMOVE_ATTEMPTS, pause: float = REMOVE_PAUSE) -> None:
+    """Removes `path` for sure, or fails the test naming what is left. On Windows a file that another handle holds without delete sharing cannot be
+    deleted (`PermissionError`) until that handle closes, so a pass that leaves something is repeated after a pause (`fsutil.rmtree_force` also clears
+    the read-only bit). A tree that does not go fails here, as an error of the setup, and not later as a wrong claim about the server."""
+    path = Path(path)
+    for attempt in range(attempts):
+        fsutil.rmtree_force(path, ignore_errors=True)
+        if not os.path.lexists(path):
+            return
+        if attempt + 1 < attempts:
+            time.sleep(pause)
+    left = sorted(str(item.relative_to(path)) for item in path.rglob("*"))[:5] if path.is_dir() else [path.name]
+    raise AssertionError(f"{path} is still there after {attempts} attempts to remove it; left: {left}")
+
 
 class Sse:
     """A client of `/events`: reads the stream line by line (the server answers HTTP/1.0 and closes the stream when it ends it)."""
@@ -209,9 +229,22 @@ class Stack(wtt.Layout):
         return wt
 
     def remove_worktree(self, name) -> None:
-        """What `git worktree remove` leaves: neither the directory nor the entry in the common directory."""
-        shutil.rmtree(child(self.tmp, name), ignore_errors=True)
-        shutil.rmtree(self.entry_dir(name), ignore_errors=True)
+        """What `git worktree remove` leaves: neither the directory nor the entry in the common directory.
+
+        First the list of plans that a `GET /api/status` of a server with several tabs builds in the background (`plans-refresh`) must end: that thread
+        opens the plan files of every tab, and on Windows a file open without delete sharing cannot be deleted. Then `remove_tree` (see there)."""
+        self.settle_plans()
+        remove_tree(child(self.tmp, name))
+        remove_tree(self.entry_dir(name))
+
+    def settle_plans(self, timeout: float = 30.0) -> None:
+        """Waits until no list of plans is being built in the background (`TabRegistry._plans_refreshing`, held by that thread from its start to its end)."""
+        lock = getattr(self.registry, "_plans_refreshing", None)
+        if lock is None:
+            return
+        if not lock.acquire(timeout=timeout):
+            self.fail(f"the list of plans built in the background did not end in {timeout} s")
+        lock.release()
 
     def tab_of(self, path) -> str:
         return dw.tab_id(str(path), str(self.main))
@@ -1035,6 +1068,64 @@ class PinnedWinsAtTheLimit(Measured):
 
 
 # ======================================================================================== (6) the tab of the start directory
+
+class RemovalOfAWorktree(Stack):
+    """`remove_worktree` itself: it never leaves a file behind in silence (on Windows a file another thread holds open cannot be deleted), and it does not
+    race the list of plans that `GET /api/status` builds in the background (that thread opens the plan files of every tab)."""
+
+    def failing_unlink(self, name, failures):
+        """`os.unlink` that refuses the file `name` `failures` times (None: always), as Windows refuses a file another handle holds without delete sharing."""
+        real, refused = os.unlink, []
+
+        def unlink(path, *args, **kwargs):
+            if os.path.basename(os.fsdecode(path)) == name and (failures is None or len(refused) < failures):
+                refused.append(path)
+                raise PermissionError(13, "held by another handle (simulated)", os.fsdecode(path))
+            return real(path, *args, **kwargs)
+        return mock.patch.object(os, "unlink", unlink), refused
+
+    def test_a_file_held_for_a_moment_is_removed_by_a_later_attempt(self) -> None:
+        wt = self.live_worktree("doomed")
+        patch, refused = self.failing_unlink("S1-implementer.md", 5)   # one file of that name in the worktree (`doomed.md` is a plan and a spec)
+        with patch:
+            self.remove_worktree("doomed")
+        self.assertFalse(wt.exists(), "the directory is gone once the file is free")
+        self.assertEqual(len(refused), 5, "control: the file was refused five times")
+
+    def test_a_file_that_stays_held_fails_the_removal_and_names_the_file(self) -> None:
+        self.live_worktree("doomed")
+        patch, _ = self.failing_unlink("S1-implementer.md", None)
+        with patch, self.assertRaisesRegex(AssertionError, "S1-implementer.md"):
+            self.remove_worktree("doomed")
+
+    def test_the_removal_waits_for_the_list_of_plans_built_in_the_background(self) -> None:
+        wt = self.live_worktree("doomed")
+        self.live_worktree("friend")
+        self.start()
+        self.serve()
+        lock = self.registry._plans_refreshing
+        self.assertTrue(lock.acquire(timeout=30), "control: no list is being built before the probe")
+        lock.release()
+        self.registry._plans_cache = None   # cold: the next status starts the build in the background
+        release, ended = threading.Event(), threading.Event()
+        real = srv.plans_state
+
+        def slow(registry):
+            release.wait(10)
+            try:
+                return real(registry)
+            finally:
+                ended.set()
+        timer = threading.Timer(0.3, release.set)
+        self.addCleanup(timer.cancel)
+        with mock.patch.object(srv, "plans_state", slow):
+            timer.start()
+            self.assertEqual(self.get_json("/api/status")[0], 200)
+            self.assertFalse(ended.is_set(), "control: the list is still being built in the background")
+            self.remove_worktree("doomed")
+            self.assertTrue(ended.is_set(), "the worktree went only after the list of plans was built")
+        self.assertFalse(wt.exists())
+
 
 class StartDirectoryNeverGoes(Stack):
     """The directory the server was started in keeps its tab whatever happens to it: the server lives, its reads are empty, every write is refused."""
