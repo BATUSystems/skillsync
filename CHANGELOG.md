@@ -16,6 +16,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+### Fixed
+
+- **Tests: the time limits of the guard hook use the median of five calls (CORE-2121-GUARDHOOK-MEDIAN).** One call that the machine stopped for seconds no longer
+  fails `test_skillsync_guard_tests_hook` (seen once on a Windows CI runner); a hook that is slow on every call still does. The limits are unchanged, and a failure
+  lists the time of every call.
+
 ## [2.12.0] - 2026-12-30
 
 ### Breaking
