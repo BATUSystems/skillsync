@@ -1918,6 +1918,35 @@ function summary(m) {
     } catch (e) { exQ.error = String(e && e.stack || e); }
     ex.qfilterDocs = exQ;
   }
+  // CORE-2121 (K1, K2, K5): the denominator of the bar at a step and of the progress in its section.
+  {
+    const one = (state, counts) => {
+      const c = { total: null, passed: 0, failed: 0, skipped: 0, running: 0, waiting: 0, ...counts };
+      const j = clone(F['plan-in-progress']);
+      const attempt = { n: 1, state, startedAt: '2026-01-11T09:30:00Z', endedAt: state === 'running' ? null : '2026-01-11T09:31:00Z', durationMs: 60000,
+        command: 'playwright test', tool: 'playwright', levels: 'tests', source: null, exit: null, reason: null, counts: c, truncated: false, groups: [] };
+      j.tests = { sections: [{ step: { id: 'F1.3', title: 'Krok' }, state, attempts: [attempt] }], failedTotal: c.failed, runningTotal: c.running };
+      for (const ph of j.progress.phases) for (const stp of ph.steps) { delete stp.tests; if (stp.id === 'F1.3') stp.tests = { state, attempt: 1, counts: c }; }
+      const m = mount(j, { now: NOW['plan-in-progress'] });
+      if (state !== 'running') m.root.querySelector('#tsec-btn-F1_3').click();
+      const widths = (n) => n.querySelectorAll('i').__asArray().map((i) => i.getAttribute('data-w'));
+      const bars = m.root.querySelectorAll(SEL.stepBar).__asArray();
+      const bar = bars[0].querySelector('.tbar'), progress = m.root.querySelector('#tsec-F1_3 .tprogress');
+      const r = { bars: bars.length, n: text(bars[0].querySelector('.n')), label: bar.getAttribute('aria-label'), widths: widths(bar),
+        progress: widths(progress), progressLabel: progress.getAttribute('aria-label') };
+      m.board.destroy();
+      return r;
+    };
+    ex.kokpitTotal = {
+      known: one('running', { total: 112, passed: 50 }),
+      unknown: one('running', { passed: 7, running: 1 }),
+      zero: one('running', { total: 0, passed: 7, running: 1 }),
+      countsOnly: one('running', { passed: 5, failed: 2 }),
+      ended: one('passed', { passed: 7 }),
+      endedRed: one('failed', { passed: 5, failed: 2 }),
+      interrupted: one('interrupted', { passed: 7 }),
+    };
+  }
   out.extra = ex;
   // deps.now jest wymagane (renderer nie czyta zegara sam).
   try { R.create(makeDoc().createElement('div'), {}); out.nowRequired = false; } catch (e) { out.nowRequired = e instanceof TypeError; }
@@ -2317,6 +2346,30 @@ class RendererNodeTests(unittest.TestCase):
         self.assertEqual((t["afterLink"]["view"], t["afterLink"]["sections"][2]["expanded"]), ("tests", "true"))
         self.assertIn("tests:F1.1", t["nav"])
         self.assertEqual(t["noTests"], {"tabHidden": True, "stbar": 0, "tab": "progress"})
+
+    def test_kokpit_total_a_known_total_is_the_denominator_of_the_step_and_of_the_section(self) -> None:
+        """CORE-2121 K1: 50 of 112 is 45% of the bar, at the step and in the section."""
+        got = self.out["extra"]["kokpitTotal"]["known"]
+        self.assertEqual((got["bars"], got["n"]), (1, "50/112"))
+        self.assertEqual((got["widths"], got["progress"]), (["45", "0", "0"], ["45", "0", "0"]))
+
+    def test_kokpit_total_a_running_run_without_a_total_shows_a_question_mark_and_an_empty_bar(self) -> None:
+        """CORE-2121 K2: no denominator and no width from the sum of the tests seen (`total` null or 0)."""
+        for key, shown, sum_of_seen in (("unknown", "7/?", 8), ("zero", "7/?", 8), ("countsOnly", "5/?", 7)):
+            with self.subTest(case=key):
+                got = self.out["extra"]["kokpitTotal"][key]
+                self.assertEqual((got["bars"], got["n"]), (1, shown))
+                self.assertEqual((got["widths"], got["progress"]), (["0", "0", "0"], ["0", "0", "0"]))
+                for label in (got["label"], got["progressLabel"]):
+                    self.assertNotRegex(label, rf"\b(z|of) {sum_of_seen}\b")
+                    self.assertRegex(label, r"\?|[Nn]ieznan|[Uu]nknown")
+
+    def test_kokpit_total_an_ended_run_without_a_total_keeps_the_sum(self) -> None:
+        """CORE-2121 K5 (D3): the view after the end does not change."""
+        for key, shown, widths in (("ended", "7/7", ["100", "0", "0"]), ("endedRed", "5/7", ["71", "29", "0"]), ("interrupted", "7/7", ["100", "0", "0"])):
+            with self.subTest(case=key):
+                got = self.out["extra"]["kokpitTotal"][key]
+                self.assertEqual((got["n"], got["widths"], got["progress"]), (shown, widths, widths))
 
     def test_readiness_tile(self) -> None:
         none = {"cls": "readiness is-none", "chip": "Readiness: brak danych"}

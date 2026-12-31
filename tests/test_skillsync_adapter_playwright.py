@@ -93,6 +93,51 @@ class List(unittest.TestCase):
         self.assertTrue(all(key.endswith((D, MOB)) for key in final))
 
 
+class Collected(unittest.TestCase):
+    """CORE-2121 (K1, K3, K7): the header `Running N test(s) using W worker(s)` gives the total of the run, once, before any result and without names."""
+
+    @staticmethod
+    def collected(recorder):
+        return [c for c in recorder.calls if c[0] == 'collected']
+
+    def totals(self, text, argv=None):
+        return [c[1] for c in self.collected(replay('playwright', chunks_from_text(text), argv=argv, tool='playwright')[0])]
+
+    def test_the_header_of_a_recorded_run_is_collected_once_before_the_first_result_and_without_names(self):
+        recorder = replay_fixture('playwright', 'playwright-list.jsonl')[0]
+        found = self.collected(recorder)
+        self.assertEqual([c[1] for c in found], [26])
+        self.assertFalse(found[0][2])   # no names: no `waiting` rows
+        kinds = [c[0] for c in recorder.calls]
+        self.assertLess(kinds.index('collected'), kinds.index('test'))
+
+    def test_one_test_one_worker_and_the_shard_suffix(self):
+        for header, total in (('Running 1 test using 1 worker', 1), ('Running 10 tests using 2 workers, shard 1 of 3', 10), ('Running 112 tests using 4 workers', 112)):
+            with self.subTest(header=header):
+                self.assertEqual(self.totals(f'\n{header}\n\n  ✓   1 f.js:1:1 › a (1ms)\n'), [total])
+
+    def test_a_second_header_does_not_change_the_total(self):
+        self.assertEqual(self.totals('Running 3 tests using 1 worker\n  ✓   1 f.js:1:1 › a (1ms)\nRunning 9 tests using 1 worker\n'), [3])
+
+    def test_a_stream_without_the_header_has_no_total(self):
+        self.assertEqual(self.totals('  ✓   1 f.js:1:1 › a (1ms)\n  1 passed (1.0s)\n'), [])
+
+    def test_a_line_that_only_resembles_the_header_is_not_the_total(self):
+        for line in ('  Running 5 tests using 1 worker', 'log: Running 5 tests using 1 worker', '    Running 5 tests using 1 worker', 'Running 5 tests using 1 worker of the pool',
+                     'Running tests using 1 worker'):
+            with self.subTest(line=line):
+                self.assertEqual(self.totals(f'{line}\n  ✓   1 f.js:1:1 › a (1ms)\n'), [])
+
+    def test_repeat_each_takes_the_number_of_the_header_as_it_is(self):
+        argv = ['playwright', 'test', '--repeat-each', '3']
+        self.assertEqual(self.totals('Running 78 tests using 2 workers\n  ✓   1 f.js:1:1 › a (1ms)\n', argv=argv), [78])
+
+    def test_retries_do_not_add_to_the_total(self):
+        recorder = replay_fixture('playwright', 'playwright-list-retries2.jsonl')[0]
+        self.assertEqual([c[1] for c in self.collected(recorder)], [13])
+        self.assertEqual(len(recorder.last()), 13)
+
+
 class Shapes(unittest.TestCase):
     def test_no_project_time_units_and_ansi(self):
         text = ('  ✓   1 e2e/a.spec.js:3:5 › group › fast (5ms)\n  ✓   2 e2e/a.spec.js:4:5 › slow (4.0s)\n  ✘   3 e2e/a.spec.js:5:5 › long (1m)\n  -   4 e2e/a.spec.js:6:5 › skipped\n'

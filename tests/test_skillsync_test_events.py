@@ -1,6 +1,7 @@
 """180-A: the events of a test run (`skillsync_workflow/test_events.py`): files, limits, mask, partial lines, parallel attempts."""
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -11,7 +12,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from skillsync_workflow.testing import test_events as ev  # noqa: E402
+from skillsync_workflow.testing import test_adapters, test_events as ev  # noqa: E402
+
+FIXTURES = ROOT / 'tests' / 'fixtures' / 'test-runs'
 
 
 def fake_secret():
@@ -458,6 +461,157 @@ class EndChanged(unittest.TestCase):
 
     def test_a_list_with_nothing_usable_leaves_no_field(self):
         self.assertNotIn('changed', self.injected([7, None, 'y' * 301]))
+
+
+RESULT_LINE = re.compile('^  [✓✘-] +[0-9]+ ')
+
+
+class UnknownTotal(unittest.TestCase):
+    """CORE-2121 (K1-K4, K6): while a run is in progress the total is the collected number or `null`, never the number of tests seen so far."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='test-events-')
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def attempt(self):
+        path, _ = ev.new_attempt(self.root, 'run-1', 'F1.1')
+        writer = ev.EventWriter(path)
+        self.addCleanup(writer.close)
+        writer.start(run='run-1', step='F1.1', pid=os.getpid())
+        return path, writer
+
+    def stream(self, writer, adapter_name, chunks, argv):
+        """Feeds `chunks` to the real adapter writing through the real writer, line by line; returns `(adapter, ctx)` (`end` is not called)."""
+        test_adapters.discover()
+        adapter = test_adapters.resolve(adapter_name, argv, adapter_name)
+        ctx = test_adapters.AdapterContext(argv, self.root, self.root, writer)
+        adapter.begin(ctx)
+        tails = {'out': '', 'err': ''}
+        for chunk in chunks:
+            fd = chunk['fd']
+            lines = (tails[fd] + chunk['data']).split('\n')
+            tails[fd] = lines.pop()
+            for line in lines:
+                adapter.feed(fd, line.rstrip('\r'), ctx)
+            if tails[fd]:
+                adapter.partial(fd, tails[fd], ctx)
+        return adapter, ctx
+
+    @staticmethod
+    def done(counts):
+        return counts['passed'] + counts['failed'] + counts['skipped']
+
+    def three_results_and_one_running(self, writer):
+        writer.test('t.a', 't.a', 'passed')
+        writer.test('t.b', 't.b', 'failed')
+        writer.test('t.c', 't.c', 'skipped')
+        writer.test('t.d', 't.d', 'running')
+
+    def test_a_run_in_progress_without_a_collected_number_has_no_total(self):
+        path, writer = self.attempt()
+        self.three_results_and_one_running(writer)
+        state = ev.read_attempt(path)
+        self.assertEqual(state.state, 'running')
+        self.assertIsNone(state.counts['total'])
+        self.assertEqual([state.counts[k] for k in ('passed', 'failed', 'skipped', 'running')], [1, 1, 1, 1])
+
+    def test_after_the_end_without_counts_the_total_is_the_sum(self):
+        path, writer = self.attempt()
+        self.three_results_and_one_running(writer)
+        state = ev.read_attempt(path)
+        writer.end('FAIL', 1)
+        state = ev.read_attempt(path, state)
+        self.assertEqual((state.counts['total'], state.counts['waiting']), (4, 1))
+
+    def test_a_collected_number_is_the_total_during_and_after_the_run(self):
+        path, writer = self.attempt()
+        writer.collected(9)
+        self.three_results_and_one_running(writer)
+        state = ev.read_attempt(path)
+        self.assertEqual(state.counts['total'], 9)
+        writer.end('FAIL', 1)
+        self.assertEqual(ev.read_attempt(path, state).counts['total'], 9)
+
+    def test_the_counts_of_the_end_win(self):
+        path, writer = self.attempt()
+        writer.collected(9)
+        self.three_results_and_one_running(writer)
+        writer.end('FAIL', 1, counts={'total': 6, 'passed': 4, 'failed': 1, 'skipped': 1})
+        counts = ev.read_attempt(path).counts
+        self.assertEqual((counts['total'], counts['passed']), (6, 4))
+
+    def test_stream_counts_without_a_total_have_no_total(self):
+        path, writer = self.attempt()
+        writer.counts(passed=7, failed=0, running=0, force=True)
+        counts = ev.read_attempt(path).counts
+        self.assertEqual((counts['total'], counts['passed']), (None, 7))
+
+    def test_a_unittest_stream_in_progress_has_no_total(self):
+        rows = [json.loads(line) for line in (FIXTURES / 'unittest-v-green.jsonl').read_text(encoding='utf-8').splitlines() if line.strip()]
+        path, writer = self.attempt()
+        self.stream(writer, 'unittest', rows[1:], rows[0]['meta']['command'])
+        state = ev.read_attempt(path)
+        self.assertGreater(self.done(state.counts), 0)
+        self.assertIsNone(state.counts['total'])
+
+    def test_a_playwright_stream_without_the_header_in_progress_has_no_total(self):
+        text = '  ✓   1 f.js:1:1 › a (1ms)\n  ✓   2 f.js:2:1 › b (1ms)\n'
+        path, writer = self.attempt()
+        self.stream(writer, 'playwright', [{'t': 0, 'fd': 'out', 'data': text}], ['playwright', 'test'])
+        counts = ev.read_attempt(path).counts
+        self.assertEqual((counts['total'], counts['passed']), (None, 2))
+
+    def test_fifty_of_112_tests(self):
+        text = 'Running 112 tests using 4 workers\n\n' + ''.join(f'  ✓ {i} f.js:{i}:1 › test {i} (1ms)\n' for i in range(1, 51))
+        path, writer = self.attempt()
+        self.stream(writer, 'playwright', [{'t': 0, 'fd': 'out', 'data': text}], ['playwright', 'test'])
+        counts = ev.read_attempt(path).counts
+        self.assertEqual((counts['total'], counts['passed'], counts['waiting']), (112, 50, 0))
+
+    def cut_recording(self, fixture, k):
+        """`(meta, chunks, head)` of a recording: `head` is its output cut right after the k-th result line."""
+        rows = [json.loads(line) for line in (FIXTURES / fixture).read_text(encoding='utf-8').splitlines() if line.strip()]
+        text = ''.join(c['data'] for c in rows[1:] if c['fd'] == 'out')
+        head, results = [], 0
+        for line in text.split('\n'):
+            head.append(line)
+            results += bool(RESULT_LINE.match(line))
+            if results == k:
+                break
+        self.assertEqual(results, k)
+        return rows[0]['meta'], rows[1:], [{'t': 0, 'fd': 'out', 'data': '\n'.join(head) + '\n'}]
+
+    def test_an_interrupted_recording_is_x_of_26_while_it_runs_and_after_the_end(self):
+        for k in (5, 8):   # the recording has 8 results before it was killed
+            with self.subTest(k=k):
+                meta, chunks, head = self.cut_recording('playwright-list-interrupted.jsonl', k)
+                path, writer = self.attempt()
+                self.stream(writer, 'playwright', head, meta['command'])
+                counts = ev.read_attempt(path).counts
+                self.assertEqual((counts['total'], self.done(counts)), (26, k))
+
+                path, writer = self.attempt()   # the whole recording, then the end of a run without a summary: no `end.counts`
+                adapter, ctx = self.stream(writer, 'playwright', chunks, meta['command'])
+                adapter.end(ctx, meta['exit'], '', [])
+                writer.end('FAIL', meta['exit'])
+                counts = ev.read_attempt(path).counts
+                self.assertLess(self.done(counts), 26)
+                self.assertEqual(counts['total'], 26)
+
+    def test_retries_and_skips_of_a_recording_are_x_of_13(self):
+        meta, chunks, head = self.cut_recording('playwright-list-retries2.jsonl', 6)   # the sixth result is the skipped test
+        path, writer = self.attempt()
+        self.stream(writer, 'playwright', head, meta['command'])
+        counts = ev.read_attempt(path).counts
+        self.assertEqual((counts['total'], self.done(counts), counts['skipped']), (13, 6, 1))
+
+        path, writer = self.attempt()
+        adapter, ctx = self.stream(writer, 'playwright', chunks, meta['command'])
+        adapter.end(ctx, meta['exit'], '', [])
+        writer.end('FAIL', meta['exit'])
+        counts = ev.read_attempt(path).counts
+        self.assertEqual([counts[k] for k in ('total', 'passed', 'failed', 'skipped')], [13, 9, 3, 1])
 
 
 if __name__ == '__main__':
