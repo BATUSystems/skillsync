@@ -44,8 +44,9 @@ import merge_modules  # noqa: E402
 # (about 50 min, ends with the macOS jobs); macOS 3: the release and selected tiers have ONE macOS cell (CORE-2110-CI-MAC), so its 5 slots are no longer the
 # bottleneck and three shards of ~110 minutes of tests (measured on the release 2.10.0: 43-66 min per job of 2 shards) take about 45-55 minutes; the full
 # tier has TWO macOS cells (FULL_MACOS_CELLS): 6 test jobs and `install-smoke` for the 5 slots, so two jobs wait for the first ones to end. GitHub cancels a job
-# that waits too long for a runner (seen after 70 minutes and more), and a cancelled `test` job fails the aggregate job `tests`: do not add macOS cells or shards here
-# without counting the jobs.
+# that gets no runner (seen after 15 and 28 minutes in run 52607569329, the 15 also with one macOS job in the repository, and after 61 and 64 minutes in run
+# 52705460021), so fewer jobs only lower that risk. A cancelled `test` job fails the aggregate job `tests`: do not add macOS cells or shards here without
+# counting the jobs.
 SHARDS_BY_OS = {'ubuntu-latest': 4, 'windows-latest': 3, 'macos-latest': 3}
 SELECTED_SPLIT = 120
 FULL_EVENTS = ('push', 'schedule', 'workflow_dispatch')
