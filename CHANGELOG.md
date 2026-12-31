@@ -18,7 +18,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
-- Dashboard: while a test run is in progress the counter no longer shows x/x with a full bar when the total is unknown: Playwright reports its total from the `Running N tests` line, and runs without a known total show x/? (the total stays null until the run ends); an interrupted run with a known total shows x/N.
+- Dashboard: while a test run is in progress the counter no longer shows x/x with a full bar when the total is unknown: Playwright reports its total from the `Running N tests` line, and runs without a known total show x/? (the total stays null until the run ends); a Playwright run killed without a summary keeps its known total (x/N).
 
 ## [2.12.0] - 2026-12-30
 

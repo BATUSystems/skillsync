@@ -8,7 +8,8 @@ the report `playwright-junit.xml`).
 interleave (the number is the index of the test, not the order of the lines). `running` would need a reporter of our own (`onTestBegin`); it is not part of this adapter.
 The `line` reporter prints `[i/N] ...` when a test ENDS without its result, and `dot` prints no names: nothing is emitted for them (the summary counters and the
 report remain). `json` and `junit` reporters write one document at the end.
-The header `Running N test(s) using W worker(s)[, shard i of n]` gives the total of the run (`collected`, once, without names); with `--repeat-each` N includes the repeats.
+The header `Running N test(s) using W worker(s)[, shard i of n]` gives the total of the run: `collected` with N (without names) is sent once, right before the first test result
+(`list` reporter); `line` and `dot` have no result lines, so they never get it. With `--repeat-each` N includes the repeats.
 
 Mapping: `✓` passed, `✘` failed, `-` skipped. Every attempt of a retried test is a line (`(retry #N)`, the last one wins: a test that failed and passed on the retry is
 `passed`). The id is `file::describe › title [project]`, the group is the file. It does NOT equal the id of the junit report (`classname` is the file name without the test
@@ -50,7 +51,7 @@ class PlaywrightAdapter(Adapter):
     def __init__(self):
         self.seen = {}        # id -> last state
         self.total = None
-        self.collected_sent = False
+        self.header_total = None   # N of `Running N tests`, sent right before the first result
         self.parts = {}       # the summary: kind -> number (`passed` for the line `N passed (time)`)
         self.block = None     # [id, name, file, message lines, closed] of the failure block being read
 
@@ -71,15 +72,16 @@ class PlaywrightAdapter(Adapter):
         text = ANSI.sub('', text).rstrip()
         running = RUNNING.match(text)
         if running:
-            if not self.collected_sent:   # one run, one total: a later header (printed by a test) does not change it
-                self.collected_sent = True
-                ctx.emit.collected(int(running.group('n')))
+            if self.header_total is None:   # one run, one total: a later header (printed by a test) does not change it
+                self.header_total = int(running.group('n'))
             return
         found = LINE.match(text)
         if found:
             test_id, name, file = _identity(found)
             state = STATES[found.group('mark')]
             if len(self.seen) < MAX_SEEN or test_id in self.seen:
+                if not self.seen and self.header_total is not None:   # before the first result only: a reporter without result lines gets no total
+                    ctx.emit.collected(self.header_total)
                 self.seen[test_id] = state
                 ms = int(round(float(found.group('time')) * UNITS[found.group('unit')])) if found.group('time') else None
                 ctx.emit.test(test_id, name, state, group=file, ms=ms)

@@ -83,7 +83,8 @@ def _group_of(test):
 
 def _summary(path, state):
     start, end = state.start or {}, state.end or {}
-    running = _effective_state(state, path) == 'running'
+    effective = _effective_state(state, path)
+    running = effective == 'running'
     groups = {}
     for test in state.tests.values():
         if not running and test['state'] == 'running':
@@ -103,7 +104,9 @@ def _summary(path, state):
         hot = group['tests'] if running and len(group['tests']) <= MAX_RUNNING_GROUP else [t for t in group['tests'] if t['state'] in ('failed', 'running')]
         group['tests'] = [_public(t) for t in hot[:MAX_INLINE_TESTS]]
     counts = state.counts if running or not state.counts.get('running') else {**state.counts, 'running': 0, 'waiting': state.counts.get('waiting', 0) + state.counts['running']}
-    return {'n': state.number, 'state': _effective_state(state, path), 'startedAt': start.get('at'), 'endedAt': end.get('at'),
+    if not running and state.tests and counts.get('total') is None:   # a killed run has no `end`: the tests seen are all there will be
+        counts = {**counts, 'total': sum(counts.get(k, 0) for k in ('passed', 'failed', 'skipped', 'running', 'waiting'))}
+    return {'n': state.number, 'state': effective, 'startedAt': start.get('at'), 'endedAt': end.get('at'),
             'durationMs': end.get('ms'), 'command': start.get('command'), 'tool': start.get('tool'), 'levels': 'tests' if state.tests else 'counts' if state.stream_counts else start.get('levels') or 'command', 'live': start.get('live') if start.get('live') in ('running', 'completion', 'counts') else None,
             'source': end.get('source'), 'exit': end.get('exit'), 'reason': end.get('reason'), 'counts': counts, 'truncated': state.truncated,
             'groups': listed, 'groupsTotal': groups_total, 'groupsOmitted': groups_total - len(listed)}

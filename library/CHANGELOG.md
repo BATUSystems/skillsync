@@ -10,7 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Fixed
 
-- Dashboard asset `dashboard/assets/dashboard-render.js`: a test run in progress without a known total shows `x/?` with an empty bar and the label "liczba wszystkich nieznana" instead of a full bar; a run with a known total is unchanged.
+- Dashboard asset `dashboard/assets/dashboard-render.js`: a test run in progress without a known total shows `x/?` with an empty bar and the label of `ui.tests.barPassedUnknown` ("total unknown") instead of a full bar; a run with a known total is unchanged.
 
 ## [2.12.0] - 2026-12-30
 

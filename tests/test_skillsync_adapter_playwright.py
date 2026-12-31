@@ -138,6 +138,30 @@ class Collected(unittest.TestCase):
         self.assertEqual(len(recorder.last()), 13)
 
 
+    def test_the_line_reporter_has_the_header_but_no_result_lines_so_no_total_is_collected(self):
+        recorder = replay_fixture('playwright', 'playwright-line.jsonl')[0]
+        self.assertEqual(self.collected(recorder), [])
+        self.assertEqual({c[0] for c in recorder.calls} - {'counts'}, set())   # the whole stream: only the counters of the summary at the end
+
+    def test_a_coloured_header_is_read_and_collected_right_before_the_first_result(self):
+        header = '\x1b[2mRunning \x1b[22m3\x1b[2m tests using \x1b[22m1\x1b[2m worker\x1b[22m\n'
+        self.assertEqual(self.totals(header), [])   # no result yet: nothing is collected
+        recorder = replay('playwright', chunks_from_text(header + '  ✓   1 f.js:1:1 › a (1ms)\n'), tool='playwright')[0]
+        self.assertEqual([c[0] for c in recorder.calls], ['collected', 'test'])
+        self.assertEqual(recorder.calls[0][1], 3)
+
+    def test_repeat_each_counts_the_repeats_of_the_summary_at_the_end(self):
+        argv = ['playwright', 'test', '--repeat-each', '2']
+        text = ('Running 4 tests using 1 worker\n\n  ✓   1 f.js:1:1 › a (1ms)\n  ✓   2 f.js:2:1 › b (1ms)\n  ✓   3 f.js:1:1 › a (1ms)\n  ✓   4 f.js:2:1 › b (1ms)\n\n'
+                '  4 passed (1.0s)\n')
+        recorder, _, _, complete = replay('playwright', chunks_from_text(text), argv=argv, tool='playwright')
+        self.assertEqual([c[1] for c in self.collected(recorder)], [4])
+        self.assertEqual(len(recorder.last()), 2)   # the repeats share their id
+        self.assertFalse(complete)
+        counts = [c[1] for c in recorder.calls if c[0] == 'counts']
+        self.assertEqual([(c['total'], c['passed']) for c in counts], [(4, 4)])
+
+
 class Shapes(unittest.TestCase):
     def test_no_project_time_units_and_ansi(self):
         text = ('  ✓   1 e2e/a.spec.js:3:5 › group › fast (5ms)\n  ✓   2 e2e/a.spec.js:4:5 › slow (4.0s)\n  ✘   3 e2e/a.spec.js:5:5 › long (1m)\n  -   4 e2e/a.spec.js:6:5 › skipped\n'
