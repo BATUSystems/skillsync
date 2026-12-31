@@ -4,9 +4,11 @@ refusal of deletion that lives in the same script."""
 import json
 import os
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -40,6 +42,20 @@ class HookBase(unittest.TestCase):
 
     def warn(self, command, *extra, **kwargs):
         return self.run_hook(command, '--mode', 'deny', '--tests', 'warn', *extra, **kwargs)
+
+    def call_times(self, command, calls=5):
+        """Seconds of each of `calls` runs of the hook with `command`."""
+        times = []
+        for _ in range(calls):
+            started = time.perf_counter()
+            self.warn(command)
+            times.append(time.perf_counter() - started)
+        return times
+
+    def assert_cheap(self, times, limit):
+        """The MEDIAN call is under `limit` seconds: a hook that is slow on every call fails, one call that the machine stopped for seconds does not
+        (the mean of 5 calls failed on it). The message has every time, to tell the two apart from the log."""
+        self.assertLess(statistics.median(times), limit, f'median seconds per call; every call: {[round(value, 3) for value in times]}')
 
     def context(self, result):
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -140,12 +156,8 @@ class ReviewFixes(HookBase):
         self.assertIsNone(self.context(self.warn('flock /tmp/x.lock systemd-run --user --scope pytest')))
 
     def test_a_command_without_any_tool_word_is_cheap(self):
-        import time
         self.warn('ls')   # warm the file cache
-        start = time.perf_counter()
-        for _ in range(5):
-            self.warn('ls -la docs')
-        self.assertLess((time.perf_counter() - start) / 5, time_scale.scaled(0.25))
+        self.assert_cheap(self.call_times('ls -la docs'), time_scale.scaled(0.25))
 
     def test_a_system_exit_in_the_classifier_files_silences_only_the_test_part(self):
         (self.hooks / 'guard-tests.py').write_text('raise SystemExit(3)\n', encoding='utf-8')
@@ -243,11 +255,14 @@ class FailureNeverWeakensTheRefusal(HookBase):
 
 class Speed(HookBase):
     def test_an_unrelated_command_costs_one_process_start(self):
-        import time
-        start = time.perf_counter()
-        for _ in range(5):
-            self.warn('ls -la')
-        self.assertLess((time.perf_counter() - start) / 5, 0.5, 'a Python start and a classification, nothing heavier')
+        self.assert_cheap(self.call_times('ls -la'), 0.5)   # a Python start and a classification, nothing heavier
+
+    def test_one_stopped_call_passes_and_a_slow_hook_fails_with_every_time(self):
+        self.assert_cheap([0.1, 0.1, 4.2, 0.1, 0.1], 0.25)
+        for times in ([0.4, 0.4, 0.4, 0.4, 0.4], [0.1, 0.4, 0.1, 0.4, 0.4]):
+            with self.subTest(times=times), self.assertRaises(AssertionError) as caught:
+                self.assert_cheap(times, 0.25)
+            self.assertIn(str(times), str(caught.exception))
 
 
 if __name__ == '__main__':
