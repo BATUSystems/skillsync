@@ -72,3 +72,5 @@ The working branch is the current branch of the main checkout, any one, also `de
   and the guard hook blocks `--force` without an exception approved by the owner. Plan the cleanup as a step requiring consent
   (before closing the run): before asking, check that `git status --short` in the worktree shows only generated files,
   and that the commits have been moved or pushed. Do not bypass the hook with another removing command.
+- On Windows, with the Cockpit running, `git worktree remove` may refuse once, because the Cockpit is reading a file of that worktree for a moment
+  (an open file cannot be deleted on Windows); the tree is then partly removed. Repeat the same command after a moment, without `--force`.

@@ -72,3 +72,5 @@ Gałąź robocza to bieżąca gałąź głównego checkoutu, jakakolwiek, także
   a hak guard blokuje `--force` bez wyjątku zatwierdzonego przez właściciela. Sprzątanie zaplanuj jako krok wymagający zgody
   (przed zamknięciem przebiegu): przed pytaniem sprawdź, że `git status --short` w worktree pokazuje wyłącznie pliki wygenerowane,
   a commity są przeniesione albo wypchnięte. Nie obchodź haka innym poleceniem usuwającym.
+- Na Windows przy działającym Kokpicie `git worktree remove` może raz odmówić, bo Kokpit chwilowo czyta plik tego worktree
+  (plik otwarty na Windows nie da się usunąć); drzewo zostaje wtedy częściowo usunięte. Powtórz tę samą komendę po chwili, bez `--force`.

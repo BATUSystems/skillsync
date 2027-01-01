@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Translation of `skills/feature/references/workdir.md`: on Windows, with the Cockpit running, `git worktree remove` may refuse once; repeat the same command, without `--force` (CORE-2130).
 - Translation of `instructions/BATUSystems-Skillsync.md`: the two places of the skill expansion rules point to `skillsync_workflow/projectcfg.py:expand_skills` (CORE-2120-M4).
 - Translation of `instructions/BATUSystems-Skillsync.md`: `py_compile` covers `skillsync_workflow/dashboard/*.py` (CORE-2110-M3).
 - Translations of `skills/feature/references/retro-quality.md` (proposals for a file above its size budget do not grow it net,

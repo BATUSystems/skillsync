@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - None.
 
+### Changed
+
+- Skill `feature` (`references/workdir.md`, PL and EN): on Windows, with the Cockpit running, `git worktree remove` may refuse once because the Cockpit is reading a file of that worktree for a moment; repeat the same command after a moment, without `--force` (CORE-2130, flaky `dashboard_observer`).
+
 ## [2.12.0] - 2026-12-30
 
 ### Breaking
