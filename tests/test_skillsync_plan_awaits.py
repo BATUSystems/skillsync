@@ -157,6 +157,16 @@ class PlanRows(unittest.TestCase):
         self.assert_awaits(rows["2026-03-02-absolute"], None)
         self.assert_awaits(rows["2026-03-03-inside"], WAITS)
 
+    def test_a_spec_without_a_status_line_is_a_spec_in_another_state(self):
+        """The spec is there but has no `Status:` line: not `approved`, and the signal of the status line is not read (no "no `Spec:` line")."""
+        path = child(self.root / "docs" / "specs", "no-status.md")
+        path.write_text("# Spec: no status\n\nData: 2026-05-01\n", encoding="utf-8")
+        self.write_plan("2026-05-01-no-status", PL, "docs/specs/no-status.md")
+        self.write_plan("2026-05-02-no-status-plain", "draft", "docs/specs/no-status.md")
+        rows = self.rows()
+        self.assert_awaits(rows["2026-05-01-no-status"], None)
+        self.assert_awaits(rows["2026-05-02-no-status-plain"], None)
+
     def test_the_status_of_the_spec_is_read_at_every_call_and_not_kept_with_the_plan(self):
         """GO plan changes the spec only: the plan file stays as it was and its parsed content stays in the cache of plans."""
         spec = self.write_spec("moving", "draft")

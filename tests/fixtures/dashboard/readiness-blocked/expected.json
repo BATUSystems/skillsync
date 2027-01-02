@@ -227,6 +227,7 @@
   "lastUpdate": "2026-01-11T10:00:00+00:00",
   "mode": "plan",
   "plan": {
+    "awaits": "goImplement",
     "date": "2026-01-11",
     "fileSha": "cf59390edba0d6b2d845de11bec7105ef96a2999",
     "mtime": "2026-01-11T10:00:00+00:00",
@@ -239,6 +240,7 @@
   "planAuto": true,
   "plans": [
     {
+      "awaits": "goImplement",
       "path": "docs/plans/2026-01-11-demo-export.md",
       "run": "2026-01-11-demo-export",
       "spec": "docs/specs/2026-01-11-demo-export.md",

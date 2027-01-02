@@ -207,7 +207,7 @@ def _iso(moment):
 def _public_row(item, ident, worktree, readonly):
     row = item['row']
     out = {'id': ident, 'path': row['path'], 'title': row['title'], 'status': row['status'], 'spec': row.get('spec'), 'run': row.get('run')}
-    for key in ('milestone', 'card', 'release', 'steps'):
+    for key in ('milestone', 'card', 'release', 'steps', 'awaits'):   # additive fields of the row: present only when set
         if row.get(key):
             out[key] = row[key]
     if not readonly:

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -310,11 +311,17 @@ class AwaitsField(DashboardFixture):
         cases = (('spec approved, no signal', bare, approved, 'goImplement'),
                  ('no spec line, the signal', no_spec, approved, 'goImplement'),
                  ('spec draft, the signal', signal, approved.replace('Status: approved', 'Status: draft'), None),
-                 ('a sketch, spec approved', bare.replace('Status: draft', 'Status: draft (szkic)'), approved, None))
+                 ('a sketch, spec approved', bare.replace('Status: draft', 'Status: draft (szkic)'), approved, None),
+                 ('spec without a status line, the signal', signal, re.sub(r'(?m)^Status:.*\n', '', approved), None),
+                 ('spec line without a file, the signal', signal, None, None))
+        self.assertNotIn('Status:', cases[-2][2], 'control: the spec lost its status line')
         for name, plan_text, spec_text, expected in cases:
             with self.subTest(case=name):
                 plan.write_text(plan_text, encoding='utf-8')
-                spec.write_text(spec_text, encoding='utf-8')
+                if spec_text is None:
+                    spec.unlink()
+                else:
+                    spec.write_text(spec_text, encoding='utf-8')
                 report, row = self.show(root, self.PLAN)
                 for found in (row, report['plan']):
                     if expected is None:

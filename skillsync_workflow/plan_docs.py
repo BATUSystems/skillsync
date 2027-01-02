@@ -244,8 +244,8 @@ def _plan_content(path, mark=None, target=None, root=None):
     cache costs a stat only and closes the handle at once. `milestone`: `(value, line, "M<n>/P<k>" or None)` of its `Milestone:` header
     line, or None; new fields of the tuple go to its end (`dashboard_http.waiting_signature` reads the spec at index 2); `mtime` is the
     `st_mtime` of the same open file. After `mtime`: `links`, the validated lines of the header for the list of plans
-    (`plan_worktree_link.header_values`: `card`, `release`, `directory`, `branch`), and `steps`, `(done, total)` of the steps of `## Progress`.
-    Time-dependent parts (`activity`, `runAlive`) are never cached: they come from the run directory and the record files on every
+    (`plan_worktree_link.header_values`: `card`, `release`, `directory`, `branch`), `steps`, `(done, total)` of the steps of `## Progress`,
+    and `statusText`, the status line cut to `STATUS_TEXT_MAX` characters (`plan_text.doc_status`). Time-dependent parts (`activity`, `runAlive`) are never cached: they come from the run directory and the record files on every
     call."""
     now = time.time_ns()
     mark = _secrets_mark() if mark is None else mark
@@ -274,7 +274,7 @@ def _plan_content(path, mark=None, target=None, root=None):
         steps = [step for phase in parse_progress(text) for step in phase['steps']]
         content = (title, doc_status(head)[0], first_token(fields.get('spec')), first_token(fields.get('przebieg')),
                    bool(steps) and all(step['done'] for step in steps), _milestone_line(head), info.st_mtime,
-                   header_values(fields), (sum(1 for step in steps if step['done']), len(steps)))
+                   header_values(fields), (sum(1 for step in steps if step['done']), len(steps)), doc_status(head)[1])
         _cache_put(_PLAN_CACHE, key, (_kept_stamp(stamp, now, info, mark), content, pre if _lstat_matches(pre, info) else None))
         return content
     finally:
@@ -296,6 +296,47 @@ def _milestone_line(text):
 
 
 
+def plan_sketch(status_text):
+    """True when the status line of a plan (`statusText`, cut to `STATUS_TEXT_MAX`) marks a sketch: the plan is still being written, so it
+    neither waits for GO implement nor gets its consent button. Case does not matter."""
+    text = (status_text or '').lower()
+    return any(word in text for word in ('szkic', 'sketch', 'czeka na spec', 'waiting for spec'))
+
+
+
+def plan_go_implement_signal(status_text):
+    """True when the status line of a plan (`statusText`) says that it waits for GO implement, in Polish or English; case does not matter."""
+    text = (status_text or '').lower()
+    return any(phrase in text for phrase in ('czeka na go implement', 'waiting for go implement'))
+
+
+
+def plan_awaits(status, status_text, spec_status):
+    """The additive field `awaits` of a plan row: `"goImplement"` or None. `spec_status`: None when the plan has no `Spec:` line, `"missing"`
+    when the line names no readable spec of the project, otherwise the status word of that spec. A `draft` plan that is no sketch waits for
+    GO implement when its spec is `approved`; a plan without a `Spec:` line, when its status line says so. A plan whose spec line leads
+    nowhere, or to a spec in another state, does not: the signal of the status line is not read then."""
+    if status != 'draft' or plan_sketch(status_text):
+        return None
+    if spec_status is None:
+        return 'goImplement' if plan_go_implement_signal(status_text) else None
+    return 'goImplement' if spec_status == 'approved' else None
+
+
+
+def _row_awaits(root, resolve, mark, status, status_text, spec):
+    """`plan_awaits` for a row of `list_plans`: the status of the spec is read at every call through `_spec_header` (its own cache, checked
+    by the stamp of the spec file), never kept with the plan in `_PLAN_CACHE`, so GO plan on the spec alone changes the label. Only a `draft`
+    plan that is no sketch and has a `Spec:` line reads the spec."""
+    if status != 'draft' or plan_sketch(status_text) or not spec:
+        return plan_awaits(status, status_text, None if not spec else 'missing')
+    resolved = resolve(root, spec)
+    header = _spec_header(root / spec, mark, resolved, root) if resolved is not None else None
+    # a spec without a status line is a spec in another state, never "no `Spec:` line" (None): the signal of the status line is not read then
+    return plan_awaits(status, status_text, 'missing' if header is None else header[1] or 'unknown')
+
+
+
 def list_plans(root, resolve=None):
     resolve = resolve or resolve_doc
     plans, listed = [], None   # `listed`: `record_files`, one listing a call and only when an incomplete open plan asks
@@ -308,7 +349,7 @@ def list_plans(root, resolve=None):
         content = _plan_content(path, mark, resolved, root)
         if content is None:
             continue
-        title, status, spec, run, complete, milestone, mtime, links, steps = content
+        title, status, spec, run, complete, milestone, mtime, links, steps, status_text = content
         mtime = mtime or 0
         alive, activity = False, mtime
         directory = run_dir(root, run)
@@ -333,6 +374,9 @@ def list_plans(root, resolve=None):
                 row[key] = links[key]
         if steps[1]:
             row['steps'] = {'done': steps[0], 'total': steps[1]}
+        awaits = _row_awaits(root, resolve, mark, status, status_text, spec)
+        if awaits is not None:   # additive: only a draft plan that waits for GO implement
+            row['awaits'] = awaits
         for key in ('directory', 'branch'):   # for the link plan -> worktree (`plan_worktree_link.link_from_header`), not part of the contract
             if links[key]:
                 row[key + 'Line'] = links[key]

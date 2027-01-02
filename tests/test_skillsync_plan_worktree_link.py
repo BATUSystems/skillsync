@@ -305,9 +305,10 @@ class PlanRows(unittest.TestCase):
             path.write_text(HEADER.format(lines='Spec: docs/specs/s.md\nKarta: Agada'), encoding='utf-8')
             content = plan_docs._plan_content(path, None, path, root)
         self.assertEqual((content[0], content[1], content[2], content[3], content[4]), ('Plan: demo', 'in_progress', 'docs/specs/s.md', '2026-12-22-demo', False))
-        self.assertEqual(len(content), 9)
+        self.assertEqual(len(content), 10)   # CORE-2130 KOKPIT-ETYKIETA: `statusText` appended at the end, the old positions stay
         self.assertEqual(content[7]['card'], 'Agada')
         self.assertEqual(content[8], (2, 3))
+        self.assertEqual(content[9], 'in_progress')
 
     def test_dashboard_row_does_not_leak_link_lines(self):
         from skillsync_workflow.dashboard import core
