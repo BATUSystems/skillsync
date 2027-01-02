@@ -8,7 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - None.
 
-## [2.12.1] - 2026-12-31
+## [2.12.1] - 2027-01-02
 
 ### Breaking
 
