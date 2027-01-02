@@ -14,6 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - Skill `feature` (`references/spec.md`, PL and EN): before a criterion requires a person to enter a value (or blocks an operation without it), check in real data whether the system already has it in another source; if so, `Contracts` names where it is read from and written to; contradictory sources are a `Q` question.
 - Skill `feature` (`references/review-loop.md`, PL and EN): while the user keeps adding features during acceptance, each new one is reviewed by the loop of its step; the final loop starts after the user confirms that the scope is closed.
 - Skill `feature` (`references/review-material.md`, PL and EN): when a change adds a check or a refusal before a write, the reviewer looks for the other ways of writing the same field (import, manual editing, a background job, a script) and checks that they apply the same rule.
+- Skill `feature` (`references/plan-large.md`, PL and EN): before the questions of a large plan, search the tracker or backlog for issues about the same area (open and closed, with comments), not only the issue from the input; the rules found go into the scope, the decisions or `Q` questions with their source.
 
 ## [2.12.0] - 2026-12-30
 
