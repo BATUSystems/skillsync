@@ -12,6 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - Skill `prototype` (`references/screen-patterns.md`, PL and EN): before asking for acceptance, the mockup also shows the progress and result of every long operation (with the question whether it is a window over the list or a separate page), what is visible while a screen or tab loads, and values as long as in real data.
 - Skill `feature` (`references/spec.md`, PL and EN): before a criterion requires a person to enter a value (or blocks an operation without it), check in real data whether the system already has it in another source; if so, `Contracts` names where it is read from and written to; contradictory sources are a `Q` question.
+- Skill `feature` (`references/review-loop.md`, PL and EN): while the user keeps adding features during acceptance, each new one is reviewed by the loop of its step; the final loop starts after the user confirms that the scope is closed.
 
 ## [2.12.0] - 2026-12-30
 

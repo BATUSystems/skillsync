@@ -104,6 +104,8 @@ and no Q/C questions and no "split" verdict. The `code` profile additionally:
   `.skillsync/runs`, knowledge records from "Discoveries" in `docs/lessons` and `docs/domain`, "Knowledge gained") do not invalidate;
   a minor or mechanical fix after a PASS with minors needs no round if the final suite stays green on the new
   state and the fix is listed in the Result.
+  When the user keeps adding features during acceptance, review each new one with the loop of its step, and start the final loop
+  after the user confirms that the scope is closed.
 
 PASS exists only from a subagent's report: when it cannot be launched (no delegation, a limit), the round is `BLOCKED`
 and a question to the user; the orchestrator does not review on its own.
