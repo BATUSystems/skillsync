@@ -709,6 +709,7 @@
   "ui.state.done": "completed",
   "ui.state.planned": "planned",
   "ui.status.approved": "approved",
+  "ui.status.awaitsGoImplement": "waiting for GO implement",
   "ui.status.done": "finished",
   "ui.status.draft": "draft",
   "ui.status.implemented": "deployed",

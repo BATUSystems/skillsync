@@ -69,10 +69,11 @@ def _dir_stamp(directory):
 
 
 def stamp(tabs, sources=()):
-    """The stamp of the plan files of the tabs and of the plan sources (and of the directories of the runs): equal stamps, equal answer. A write into an
-    existing file of a run does not change the stamp: the caller adds a maximum age."""
+    """The stamp of the plan and spec files of the tabs and of the plan sources (and of the directories of the runs): equal stamps, equal answer. A write
+    into an existing file of a run, or into a spec outside `docs/specs`, does not change the stamp: the caller adds a maximum age."""
     from . import dashboard_plan_sources
-    parts = [(tab.id, str(tab.root), _dir_stamp(tab.root / 'docs' / 'plans'), _info(tab.root / plan_docs.RUNS_DIR)) for tab in tabs]
+    parts = [(tab.id, str(tab.root), _dir_stamp(tab.root / 'docs' / 'plans'), _dir_stamp(tab.root / 'docs' / 'specs'), _info(tab.root / plan_docs.RUNS_DIR))
+             for tab in tabs]   # `docs/specs`: GO plan changes the spec only, and `awaits` of a row follows it
     for source in sources:
         names, _cut = dashboard_plan_sources.list_names(source)
         base = os.path.join(source.path, *dashboard_plan_sources.PLANS_DIR)
@@ -207,7 +208,7 @@ def _iso(moment):
 def _public_row(item, ident, worktree, readonly):
     row = item['row']
     out = {'id': ident, 'path': row['path'], 'title': row['title'], 'status': row['status'], 'spec': row.get('spec'), 'run': row.get('run')}
-    for key in ('milestone', 'card', 'release', 'steps'):
+    for key in ('milestone', 'card', 'release', 'steps', 'awaits'):   # additive fields of the row: present only when set
         if row.get(key):
             out[key] = row[key]
     if not readonly:
@@ -221,6 +222,19 @@ def _public_row(item, ident, worktree, readonly):
     out['mtime'] = _iso(row.get('mtime'))
     out['worktree'] = worktree
     return out
+
+
+def _with_awaits_of_the_opened_copy(group, found_link, copy_rows):
+    """The group of identical copies of a plan keeps the row of its first tab, but `awaits` depends on the spec beside each copy: the row gets
+    `awaits` of the copy in the tab the page opens (`found_link['id']`, when that tab holds a copy), else of the first tab, as before."""
+    tab = found_link.get('id') if found_link.get('id') in group['copyTabs'] else group['tab']
+    source = copy_rows.get((tab, group['rel'])) or group['row']
+    if source.get('awaits') == group['row'].get('awaits'):
+        return group
+    row = {key: value for key, value in group['row'].items() if key != 'awaits'}
+    if source.get('awaits'):
+        row['awaits'] = source['awaits']
+    return dict(group, row=row)
 
 
 def collect(tabs, entries, hidden, files=(), *, limit=MAX_ROWS, per_tab=MAX_PER_TAB):
@@ -243,6 +257,7 @@ def collect(tabs, entries, hidden, files=(), *, limit=MAX_ROWS, per_tab=MAX_PER_
             record = dashboard_history._record(tab.root / row['path'], mark, tab.root)
             found.append({'tab': tab.id, 'rel': row['path'], 'sha': record[0] if record else None, 'row': row})
     names = {tab.id: tab.name for tab in tabs}
+    copy_rows = {(item['tab'], item['rel']): item['row'] for item in found}   # `awaits` of each copy: it depends on the spec beside that copy
     by_rel: dict = {}
     for group in link.dedupe_copies(found):
         by_rel.setdefault(group['rel'], []).append(group)
@@ -257,7 +272,7 @@ def collect(tabs, entries, hidden, files=(), *, limit=MAX_ROWS, per_tab=MAX_PER_
             chosen.append((group, found_link))
         primary = next((pair for pair in chosen if pair[1]['id'] in pair[0]['copyTabs']), None)
         primary = primary or max(chosen, key=lambda pair: pair[0]['row'].get('mtime') or 0)
-        listed.append((PROJECT_SOURCE, primary[0], primary[1], False))
+        listed.append((PROJECT_SOURCE, _with_awaits_of_the_opened_copy(primary[0], primary[1], copy_rows), primary[1], False))
     for file in files:
         row = parse_source_plan(file)
         item = {'tab': None, 'rel': row['path'], 'sha': file.get('sha'), 'row': row}

@@ -62,9 +62,9 @@ NESTED = {
 WORKTREE = ({'kind': str, 'name': str, 'path': str, 'mainPath': STR_OR_NONE}, {})
 WORKTREE_KINDS = {'main', 'worktree'}
 PLAN = ({'path': str, 'title': str, 'status': STR_OR_NONE, 'statusText': STR_OR_NONE, 'date': STR_OR_NONE, 'mtime': str,
-         'fileSha': STR_OR_NONE, 'pr': (dict, type(None))}, {})
+         'fileSha': STR_OR_NONE, 'pr': (dict, type(None))}, {'awaits': str})
 PLAN_ROW = ({'path': str, 'title': str, 'status': STR_OR_NONE, 'spec': STR_OR_NONE, 'run': STR_OR_NONE},
-            {'milestone': str, 'card': str, 'release': str, 'steps': dict, 'worktree': dict, 'copies': int})
+            {'milestone': str, 'card': str, 'release': str, 'steps': dict, 'worktree': dict, 'copies': int, 'awaits': str})
 ACT = ({'key': str, 'roman': str, 'name': str, 'state': str, 'status': STR_OR_NONE, 'detail': STR_OR_NONE,
         'stages': list}, {'warning': STR_OR_NONE, 'percent': int, 'linkWarning': STR_OR_NONE})
 STAGE = ({'label': str, 'done': bool, 'tip': str, 'key': STR_OR_NONE}, {'state': str, 'since': str})
@@ -161,6 +161,19 @@ class DashboardContract(unittest.TestCase):
                     self.assertIsInstance(data[key], types, key)
                 self.assertEqual(data['schema'], 1)
                 self.assertIn(data['mode'], MODES)
+
+    def test_awaits_is_optional_with_one_value_and_stands_where_the_contract_says(self):
+        """CORE-2130 KOKPIT-ETYKIETA K2: the only value is `goImplement`; `readiness-blocked` (draft, spec approved) has it, `milestones` has not."""
+        found = {}
+        for case in CASES:
+            data = json.loads(load(case)[1])
+            objects = data['plans'] + ([data['plan']] if data['plan'] is not None else [])
+            for item in objects:
+                if 'awaits' in item:
+                    self.assertEqual((item['awaits'], item['status']), ('goImplement', 'draft'), case)
+            found[case] = ([item.get('awaits') for item in data['plans']], (data['plan'] or {}).get('awaits'))
+        self.assertEqual(found['readiness-blocked'], (['goImplement'], 'goImplement'))
+        self.assertEqual((set(found['milestones'][0]), found['milestones'][1]), ({None}, None))
 
     def test_nested_objects_and_arrays(self):
         for case in CASES:

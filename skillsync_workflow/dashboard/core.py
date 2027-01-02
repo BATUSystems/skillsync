@@ -39,7 +39,8 @@ from ..plan_docs import (DOC_CACHE_MAX, DOC_DIRS, DOC_SETTLE_NS, PLAN_CACHE_MAX,
                          _PLAN_CACHE_LOCK, _RECORD_CACHE, _REPARSE_ATTRIBUTE, _RESOLVE_CACHE, _SPEC_CACHE, _cache_put, _doc_chain, _doc_stamp,
                          _header_prefix, _kept_stamp, _lstat_key, _lstat_matches, _milestone_line, _mtime, _open_for_read, _plan_content, _plan_rank,
                          _posix_rel, _prefiltered, _record_file, _secrets_mark, _spec_header, _with_pre, choose_plan, is_allowed_rel, list_plans,
-                         list_specs, newest_record, record_files, resolve_doc, run_dir, run_records, runs_root)
+                         list_specs, newest_record, plan_awaits, plan_go_implement_signal, plan_sketch, record_files, resolve_doc, run_dir,
+                         run_records, runs_root)
 from ..waiting import (ACCEPTANCE_HEADS, EXPERT_QUESTIONS_FILE, EXPERT_QUESTIONS_MAX_BYTES, EXPERT_QUESTION_SLUG, EXPERT_QUESTION_TYPES,
                        PROTOTYPES_DIR, QUESTION_ITEMS_LIMIT, QUESTION_TEXT_LIMIT, RETRO_ANSWER_RE, STATUS_WAIT_RE, WHO_ALIASES, WHO_ROLES,
                        WHO_ROLE_KEYS, _addressees, _expert_questions_pass, _local_hhmm, _question_items, _read_questions, build_expert_questions,
@@ -811,7 +812,7 @@ def consent_buttons(spec, plan, waiting, words, log, head_full, run_ok, run_plan
     proto_reason = i18n.t(lang, 'srv.consent.protoPending', accepted=acc.get('accepted', 0), screens=acc.get('screens', 0))
     plan_status = (plan or {}).get('status')
     plan_text = ((plan or {}).get('statusText') or '').lower()
-    sketch = bool(plan) and ('szkic' in plan_text or 'sketch' in plan_text or 'czeka na spec' in plan_text or 'waiting for spec' in plan_text)
+    sketch = bool(plan) and plan_sketch(plan_text)   # the same reading as the field `awaits` of the plan rows (`plan_docs.plan_awaits`)
     spec_text = (spec.get('statusText') or '').lower()
 
     def add(kind, state, reason, path, sha, given=None):
@@ -835,7 +836,7 @@ def consent_buttons(spec, plan, waiting, words, log, head_full, run_ok, run_plan
             add('plan', 'after', _given_tip('GO implement', last.get('GO implement'), lang), plan['path'], plan.get('fileSha'),
                 last.get('GO implement') or {'at': None})
         elif plan_status == 'draft':
-            signal = 'GO IMPLEMENT' in waits or 'czeka na go implement' in plan_text or 'waiting for go implement' in plan_text
+            signal = 'GO IMPLEMENT' in waits or plan_go_implement_signal(plan_text)
             reason = (i18n.t(lang, 'srv.consent.needGoPlan') if spec.get('exists') and spec.get('status') != 'approved'
                       else proto_reason if proto_open
                       else i18n.t(lang, 'srv.consent.actTwo') if not signal
@@ -1581,6 +1582,11 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         spec.update({'title': spec_title, 'status': status, 'statusText': status_text,
                      'mtime': _iso(spec_mtime), 'fileSha': spec_sha})
         spec['prototype'] = spec['prototype'] or first_token(spec_fields.get('prototyp'))
+    if plan_info is not None:   # additive, like the row of the plan in `plans[]`: the spec of the chosen plan was read just now
+        awaits = plan_awaits(plan_info['status'], plan_info['statusText'],
+                             None if not spec_rel else (spec.get('status') or 'unknown') if spec_path else 'missing')
+        if awaits is not None:
+            plan_info['awaits'] = awaits
     spec['prototype'] = spec['prototype'] or find_prototype(root, spec_rel if spec_path else None)
     proto = spec.get('prototype')
     slug = proto.rstrip('/').rsplit('/', 1)[-1] if proto else None

@@ -804,6 +804,19 @@ class PlanPageAdapter(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(len(items[0]["title"]), 400)
 
+    def test_the_adapter_passes_awaits_of_one_value_only(self):
+        """CORE-2130 KOKPIT-ETYKIETA K4: `cleanPlans` and `listItem` take `awaits: "goImplement"` and nothing else."""
+        junk = {"a1": "x", "c3": True, "d4": 1, "e5": "", "f6": "GoImplement", "g7": ["goImplement"], "h8": {"goImplement": True}, "i9": None}
+        rows = [pitem("b2", "Waiting plan", awaits="goImplement"), pitem("j10", "Plain plan")]
+        rows += [pitem(key, f"Junk {key}", awaits=value) for key, value in junk.items()]
+        out = page(routes={"/api/plans": plans_route(*rows)})
+        items = {item["id"]: item for item in out["log"]["pl"][-1]["items"]}
+        self.assertEqual(set(items), {IDS[key] for key in ("b2", "j10", *junk)}, "control: every row is listed")
+        self.assertEqual(items[IDS["b2"]].get("awaits"), "goImplement")
+        for key in ("j10", *junk):
+            with self.subTest(value=junk.get(key, "no key")):
+                self.assertIsNone(items[IDS[key]].get("awaits"))
+
     def test_the_plans_are_read_again_after_a_change_and_by_the_poll(self):
         out = page(routes={"/api/plans": plans_route(LINKED)}, steps=[{"op": "stream", "name": "change"}, {"op": "poll"}])
         self.assertGreaterEqual(sum(1 for c in out["log"]["fetch"] if c["url"] == "/api/plans"), 3, "start, the change of the stream, the poll")

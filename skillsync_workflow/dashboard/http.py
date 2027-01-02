@@ -2557,7 +2557,8 @@ PUBLIC_HIDDEN_KEYS = frozenset(("name", "lastActivity", "reason"))
 PUBLIC_HISTORY_KEYS = frozenset(("schema", "truncated", "count", "tabs", "items", "here"))
 PUBLIC_HISTORY_TAB_KEYS = frozenset(("id", "name", "branch", "main"))
 # A row of `plans[]` of `/api/status` and the answer and the rows of `/api/plans` (CORE-2120-KOKPIT-PLANY K4). `worktree` and `steps` have their own lists below.
-PUBLIC_PLAN_KEYS = frozenset(("path", "title", "status", "spec", "run", "milestone", "card", "release", "steps", "worktree", "copies"))
+PUBLIC_PLAN_KEYS = frozenset(("path", "title", "status", "spec", "run", "milestone", "card", "release", "steps", "worktree", "copies",
+                              "awaits"))
 PUBLIC_PLANS_KEYS = frozenset(("schema", "truncated", "count", "items", "here"))
 PUBLIC_PLANS_ITEM_KEYS = PUBLIC_PLAN_KEYS | {"id", "tab", "readOnly", "sha", "mtime", "copyTabs"}
 PUBLIC_WORKTREE_KEYS = frozenset(("id", "name", "branch", "state", "reason", "candidates"))

@@ -241,6 +241,7 @@ Pola dodatkowe, emitowane tylko przy wartości (`schema: 1` bez zmian):
 | `worktree` | obiekt | tylko w odpowiedziach serwera z więcej niż jedną zakładką (`/api/status`, `/api/plans`); nigdy w `skillsync status --json` i `dashboard show`. `{id, name, branch, state, reason[, candidates]}`: `state` to `linked` (powód `main`, `name`, `name+branch`, `name+copy`, `newest`, `run`), `none` (`no-directory`, `placeholder`, `not-found`, `no-main`), `ambiguous` (`name-collision`, `no-run-record`, `tie`) albo `linked-hidden` (powód ukrycia z rejestru: `unattached`, `inactive`, `limit`, `trace`); `id` to id zakładki (null bez dopasowania i dla `linked-hidden`), `name` nazwa katalogu, `branch` gałąź z zakładki; `candidates` (tylko niepuste) to nazwy katalogów kandydatów. Wiązanie liczy serwer z linii `Katalog:` / `Directory:` (nazwa katalogu albo `główny`), opcjonalnej `Gałąź:` / `Branch:` i `Przebieg:` (czas ostatniego zapisu przebiegu rozstrzyga tylko wśród worktree o tej samej nazwie), bez `git`; wartość `chosenNewest` wynika z powodu `newest` |
 | `copies` | liczba | tylko `/api/plans`: w ilu zakładkach leży ta sama kopia planu (ta sama ścieżka i ten sam sha treści) |
 | `copyTabs` | lista | tylko `/api/plans` (plan zakładek): id zakładek, które mają kopię planu; strona otwiera plan jako tablicę worktree z `worktree.id` tylko wtedy, gdy to id jest na liście, inaczej czyta dokument z zakładki właściciela i mówi, że worktree nie ma kopii |
+| `awaits` | string | jedyna wartość `"goImplement"`: plan `draft`, którego `statusText` (ucięty do 80 znaków) nie zawiera „szkic”, „sketch”, „czeka na spec” ani „waiting for spec”, i który (a) ma linię `Spec:`, a spec pod nią ma w chwili odczytu status `approved`, albo (b) nie ma linii `Spec:`, a `statusText` zawiera „czeka na GO implement” / „waiting for GO implement”; linia `Spec:` bez pliku albo ze specem w innym statusie = brak pola; brak pola = brak etykiety (plan `draft` strona pokazuje jako „szkic”); `/api/plans` trzyma odpowiedź przy tym samym stemplu `docs/plans` i `docs/specs` najwyżej 10 s, więc zmiana speca spoza `docs/specs` dociera do listy po tym czasie; wiersze ze źródła `dashboard.plans` pola nie dostają |
 
 `skillsync status --json` ma własny `plans[]` (bez tych pól).
 
@@ -248,7 +249,7 @@ Pola dodatkowe, emitowane tylko przy wartości (`schema: 1` bez zmian):
 
 `path`, `title`, `status` (jw.; znormalizowany do małych liter, `-` → `_`), `statusText` (surowy tekst z nagłówka, np.
 `draft (czeka na GO implement)`), `date` (string lub null), `mtime` (ISO), `fileSha` (git blob sha pliku; wersja, którą
-zatwierdza zgoda), `pr` (`{number, url}` z linii `PR: #N (link: https://…)` lub null).
+zatwierdza zgoda), `pr` (`{number, url}` z linii `PR: #N (link: https://…)` lub null), `awaits` (jak w `plans[]`: to samo wyliczenie, pole tylko przy wartości).
 
 ### `spec`
 
@@ -698,7 +699,7 @@ Krok planu z testami ma w `progress.phases[].steps[]` opcjonalne `tests` (`{stat
 | `/api/history` | `schema`, `truncated`, `count`, `tabs`, `items`, `here` |
 | `/api/history` `tabs[]` | `id`, `name`, `branch`, `main` |
 | `/api/history` `items[]` | `tab`, `tabName`, `path`, `title`, `status`, `sha`, `copies`, `copyTabs`, `abandoned`, `action`, `restoreTo`, `mtime` |
-| `plans[]` (`/api/status`) | `path`, `title`, `status`, `spec`, `run`, `milestone`, `card`, `release`, `steps` (tylko `done`, `total`), `worktree`, `copies`; każdy inny klucz wiersza znika (fail closed), wiersz, który nie jest obiektem, znika w całości |
+| `plans[]` (`/api/status`) | `path`, `title`, `status`, `awaits`, `spec`, `run`, `milestone`, `card`, `release`, `steps` (tylko `done`, `total`), `worktree`, `copies`; każdy inny klucz wiersza znika (fail closed), wiersz, który nie jest obiektem, znika w całości |
 | `/api/plans` | `schema`, `truncated`, `count`, `items`, `here` |
 | `/api/plans` `items[]` | klucze `plans[]` oraz `id`, `tab`, `readOnly`, `sha`, `mtime`, `copyTabs` |
 | `worktree` | `id`, `name`, `branch`, `state`, `reason`, `candidates` (`name`, `branch` i elementy `candidates` to nazwy bez ścieżek: tekst zaczynający się jak ścieżka bezwzględna albo zawierający `\` jest pomijany; `Karta:` i `Wydanie:` przechodzą przez filtr treści jak każdy tekst) |

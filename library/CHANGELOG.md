@@ -16,6 +16,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - Skill `feature` (`references/review-material.md`, PL and EN): when a change adds a check or a refusal before a write, the reviewer looks for the other ways of writing the same field (import, manual editing, a background job, a script) and checks that they apply the same rule.
 - Skill `feature` (`references/plan-large.md`, PL and EN): before the questions of a large plan, search the tracker or backlog for issues about the same area (open and closed, with comments), not only the issue from the input; the rules found go into the scope, the decisions or `Q` questions with their source.
 - Skill `workflow` (`references/test-run.md`, PL and EN): when the tested code lives in a repository other than the project, record the sha and `git status --porcelain` of that repository next to the run, attach it as an additional `--evidence`, and repeat the run after a change there (the tree fingerprint sees only the project).
+- **Skill `dashboard` (assets of the Cockpit), for hosts that copy the assets:** copy the changed `dashboard-render.js` and `app.js`; with your own catalogue of texts add the new `ui.status.awaitsGoImplement` key (pl: "czeka na GO implement", en: "waiting for GO implement"). The plan rows get the new additive field `awaits`; an older renderer ignores it. `skillsync dashboard serve` needs no action. Not a breaking change.
 
 ## [2.12.0] - 2026-12-30
 

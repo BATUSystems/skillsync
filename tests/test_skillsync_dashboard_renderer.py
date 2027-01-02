@@ -3361,5 +3361,188 @@ class OldRendererOnNewJson(unittest.TestCase):
         self.assertEqual(out["res"]["with-unpushed-commit-list"]["ahead"], "3 niewypchnięte", "the old badge is unchanged")
 
 
+# ------------------------------------------------------------------------------------- CORE-2130 KOKPIT-ETYKIETA K4: `awaits`
+AWAITS_TAIL = r"""
+(async () => {
+  const out = { violations };
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const arr = (list) => list.__asArray();
+  const chip = (el) => (el ? { text: text(el), cls: el.getAttribute('class') } : null);
+  const read = (m) => ({
+    header: arr(m.root.querySelectorAll('#meta .chip')).map(chip),
+    menu: Object.fromEntries(arr(m.root.querySelectorAll('#planMenu li')).map((li) => [li.getAttribute('data-plan'), chip(li.querySelector('.chip'))])),
+    side: Object.fromEntries(arr(m.root.querySelectorAll('.side-plan')).map((b) => [b.getAttribute('data-side-plan'), text(b.querySelector('.side-plan-state'))])),
+    docs: Object.fromEntries(arr(m.root.querySelectorAll('#docList .doc-item')).map((b) => [b.getAttribute('data-doc'), text(b.querySelector('.chip'))])),
+  });
+  const now = input.now;
+  const opts = { now, preview: true };
+  {
+    const m = mount(clone(input.base), opts);
+    out.base = read(m);
+    m.board.update(clone(input.waits));
+    out.added = read(m);
+    m.board.update(clone(input.base));
+    out.removed = read(m);
+  }
+  {
+    const m = mount(clone(input.waits), opts);
+    out.waits = read(m);
+    m.board.setDoc(input.plan); m.board.setView('docs', false); await tick(); await tick(); await tick();
+    out.docBar = arr(m.root.querySelectorAll('#docView .doc-bar .chip')).map(text);
+  }
+  out.specChip = arr(mount(clone(input.specAct), opts).root.querySelectorAll('#meta .chip')).map(chip);
+  {
+    const doc = makeDoc();
+    const root = doc.createElement('div'); doc.root = root;
+    const cat = input.catalog;
+    const t = (key, params) => { const v = cat[key]; return (typeof v === 'string' ? v : key).replace(/\{(\w+)\}/g, (w, n) => (params && n in params ? String(params[n]) : w)); };
+    const view = R.createPlanList(root, { t });
+    const rows = () => Object.fromEntries(arr(root.querySelectorAll('.pl-row')).map((r) => [r.getAttribute('data-pl-id'), r.getAttribute('aria-label')]));
+    view.update(clone(input.list)); out.list = rows();
+    view.update(Object.assign(clone(input.list), { items: input.list.items.map((it) => { const c = clone(it); delete c.awaits; return c; }) })); out.listWithout = rows();
+    view.update(clone(input.list)); out.listAgain = rows();
+  }
+  process.stdout.write(JSON.stringify(out));
+})().catch((e) => { process.stdout.write(JSON.stringify({ fatal: String(e && e.stack || e) })); });
+"""
+
+PLAN_A = "docs/plans/2026-01-11-demo-export.md"
+PLAN_B = "docs/plans/2026-01-09-other.md"
+PLAN_C = "docs/plans/2026-01-08-approved.md"
+PLAN_D = "docs/plans/2026-01-07-junk.md"
+LIST_IDS = {name: f"{number:012x}" for number, name in enumerate(("waits", "both", "abandoned", "draft", "waiting", "approved", "junk"), start=1)}
+
+
+def awaits_run(lang: str) -> dict:
+    from skillsync_workflow import i18n
+    catalog = i18n.catalog_for_client(lang)
+    base = json.loads((FIXTURES / "readiness-blocked" / "expected.json").read_text(encoding="utf-8"))
+    base["lang"] = lang
+    if lang != "pl":
+        base["texts"] = catalog
+    row = next(item for item in base["plans"] if item["path"] == PLAN_A)
+    row.pop("awaits", None)
+    base["plan"].pop("awaits", None)
+    base["plans"].insert(0, {**row, "path": PLAN_B, "title": "Plan: other", "run": None, "spec": None})
+    waits = json.loads(json.dumps(base))
+    waits["plan"]["awaits"] = "goImplement"
+    next(item for item in waits["plans"] if item["path"] == PLAN_A)["awaits"] = "goImplement"
+    # the two conditions of `awaitsKey`: only a draft, only the value "goImplement"
+    waits["plans"][1:1] = [{**row, "path": PLAN_C, "title": "Plan: approved", "run": None, "spec": None, "status": "approved", "awaits": "goImplement"},
+                           {**row, "path": PLAN_D, "title": "Plan: junk", "run": None, "spec": None, "awaits": "waitsForSomethingElse"}]
+    spec_act = json.loads((FIXTURES / "spec-act" / "expected.json").read_text(encoding="utf-8"))
+    spec_act["lang"] = lang
+    if lang != "pl":
+        spec_act["texts"] = catalog
+    spec_act["plans"] = [{**row, "path": PLAN_B, "awaits": "goImplement"}]
+
+    def item(key, **extra):
+        return {"id": LIST_IDS[key], "path": f"docs/plans/{key}.md", "title": key, "status": "draft", "waiting": False,
+                "worktree": {"id": None, "name": "", "branch": "", "state": "none", "reason": "no-directory"}, **extra}
+
+    listing = {"lang": lang, "mode": "plans", "state": "ready", "error": "", "truncated": False, "problems": 0, "selected": None, "filter": "all", "query": "",
+               "pins": {"milestones": None, "done": {"count": 1, "active": False}}, "tabs": [], "hidden": None, "showAll": False, "alerts": [],
+               "items": [item("waits", awaits="goImplement"), item("both", awaits="goImplement", waiting=True),
+                         item("abandoned", awaits="goImplement", waiting=True, abandoned=True), item("draft"), item("waiting", waiting=True),
+                         item("approved", status="approved", awaits="goImplement"), item("junk", awaits="waitsForSomethingElse")]}
+    head = HARNESS[:HARNESS.index("(async () => {\n  const out = { fixtures: {}")]
+    with tempfile.TemporaryDirectory() as tmp:
+        harness, data = Path(tmp) / "harness.cjs", Path(tmp) / "input.json"
+        harness.write_text(head + AWAITS_TAIL, encoding="utf-8")
+        data.write_text(json.dumps({"base": base, "waits": waits, "specAct": spec_act, "list": listing, "catalog": catalog, "plan": PLAN_A,
+                                    "now": ms(base["generatedAt"])}), encoding="utf-8")
+        proc = subprocess.run([NODE, str(harness), str(RENDERER), str(data)], capture_output=True, text=True, timeout=60, cwd=tmp)
+    if proc.returncode != 0 or not proc.stdout.strip():
+        raise AssertionError(f"node rc={proc.returncode}: {proc.stderr[-2000:]}")
+    out = json.loads(proc.stdout)
+    if "fatal" in out:
+        raise AssertionError(out["fatal"])
+    return out
+
+
+@unittest.skipUnless(NODE_MAJOR >= 18, "set SKILLSYNC_TEST_NODE (or have node on PATH), node >= 18")
+class AwaitsLabelTests(unittest.TestCase):
+    """A plan with `awaits: "goImplement"` is called by the next consent instead of „szkic”; the chips of documents keep the status of the document."""
+    LABELS = {"pl": ("czeka na GO implement", "szkic"), "en": ("waiting for GO implement", "draft")}
+    LIST = {"pl": ("czeka", "porzucony"), "en": ("waiting", "abandoned")}
+    APPROVED = {"pl": "zatwierdzony", "en": "approved"}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.out = {lang: awaits_run(lang) for lang in cls.LABELS}
+
+    def places(self, got):
+        """The three places of the page of a plan: the chip of the header, of the row of the menu and the state in the side list."""
+        return ([item["text"] for item in got["header"]], got["menu"][PLAN_A]["text"], got["side"][PLAN_A])
+
+    def assert_label(self, got, label, other):
+        header, menu, side = self.places(got)
+        self.assertIn(label, header, "chip of the header")
+        self.assertNotIn(other, header, "chip of the header")
+        self.assertEqual(menu, label, "menu of the plans")
+        self.assertEqual(side, label, "side list")
+
+    def test_without_the_field_the_plan_is_a_draft(self):
+        for lang, (waits, draft) in self.LABELS.items():
+            with self.subTest(lang=lang):
+                self.assertEqual(self.out[lang]["violations"], [])
+                self.assert_label(self.out[lang]["base"], draft, waits)
+
+    def test_with_the_field_the_header_the_menu_and_the_side_list_name_the_next_consent(self):
+        for lang, (waits, draft) in self.LABELS.items():
+            with self.subTest(lang=lang):
+                got = self.out[lang]["waits"]
+                self.assert_label(got, waits, draft)
+                self.assertEqual((got["menu"][PLAN_B]["text"], got["side"][PLAN_B]), (draft, draft), "the other plan has no field")
+
+    def test_only_a_draft_with_the_value_go_implement_gets_the_label(self):
+        """`awaits` on an approved plan, or another value on a draft, changes nothing: the menu and the side list show the status."""
+        for lang, (waits, draft) in self.LABELS.items():
+            with self.subTest(lang=lang):
+                got = self.out[lang]["waits"]
+                self.assertEqual(got["menu"][PLAN_C]["text"], self.APPROVED[lang], "menu: approved plan with the field")
+                self.assertEqual(got["menu"][PLAN_D]["text"], draft, "menu: draft with another value")
+                for path, label in ((PLAN_C, self.APPROVED[lang]), (PLAN_D, draft)):
+                    if path in got["side"]:
+                        self.assertEqual(got["side"][path], label, f"side list: {path}")
+                self.assertTrue(PLAN_C in got["side"] or PLAN_D in got["side"], "control: the side list shows one of the two plans")
+
+    def test_the_chip_keeps_the_colour_of_a_draft(self):
+        for lang, (waits, _draft) in self.LABELS.items():
+            with self.subTest(lang=lang):
+                got = self.out[lang]["waits"]
+                chips = [item for item in got["header"] if item["text"] == waits] + [got["menu"][PLAN_A]]
+                self.assertEqual(len(chips), 2)
+                for item in chips:
+                    self.assertEqual((item["text"], item["cls"]), (waits, "chip s-warn"))
+
+    def test_an_update_that_only_adds_or_removes_the_field_redraws_every_place(self):
+        for lang, (waits, draft) in self.LABELS.items():
+            with self.subTest(lang=lang):
+                self.assert_label(self.out[lang]["added"], waits, draft)
+                self.assert_label(self.out[lang]["removed"], draft, waits)
+
+    def test_the_chips_of_the_documents_and_of_the_spec_keep_the_status_of_the_document(self):
+        for lang, (_waits, draft) in self.LABELS.items():
+            with self.subTest(lang=lang):
+                self.assertEqual(self.out[lang]["waits"]["docs"][PLAN_A], draft, "the list of documents")
+                self.assertEqual(self.out[lang]["docBar"], [draft], "the bar of the opened document")
+                self.assertEqual([item["text"] for item in self.out[lang]["specChip"]].count(draft), 1, "the chip of the spec in the header")
+
+    def test_the_list_of_plans_puts_abandoned_first_then_awaits_then_waiting_then_the_status(self):
+        for lang, (waits, draft) in self.LABELS.items():
+            waiting, abandoned = self.LIST[lang]
+            words = {"waits": waits, "both": waits, "abandoned": abandoned, "draft": draft, "waiting": waiting,
+                     "approved": self.APPROVED[lang], "junk": draft}
+            with self.subTest(lang=lang):
+                self.assertEqual(self.out[lang]["list"], {LIST_IDS[key]: f"{key}: {word}, 0%" for key, word in words.items()})
+
+    def test_the_list_of_plans_follows_the_field_from_one_update_to_the_next(self):
+        for lang, (waits, draft) in self.LABELS.items():
+            with self.subTest(lang=lang):
+                got = self.out[lang]
+                self.assertEqual(got["listWithout"][LIST_IDS["waits"]], f"waits: {draft}, 0%")
+                self.assertEqual(got["listAgain"][LIST_IDS["waits"]], f"waits: {waits}, 0%")
+
 if __name__ == "__main__":
     unittest.main()

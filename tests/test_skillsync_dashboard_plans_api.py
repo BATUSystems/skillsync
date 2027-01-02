@@ -159,6 +159,66 @@ class States(Tree):
         self.assertNotIn(str(self.tmp), json.dumps(found['items']))
 
 
+class Awaits(Tree):
+    """CORE-2130 KOKPIT-ETYKIETA K2: the rows of `/api/plans` (`collect`) carry `awaits`; a plan of `dashboard.plans` never does (D8)."""
+
+    def fixture_tab(self, case):
+        root = child(self.tmp, case)
+        shutil.copytree(ROOT / 'tests' / 'fixtures' / 'dashboard' / case / 'input', root)
+        return api.TabRoot('main', case, root)
+
+    def test_the_plan_with_an_approved_spec_has_the_field_in_the_list(self):
+        rows = self.collect([self.fixture_tab('readiness-blocked')])['items']
+        self.assertEqual([(row['path'], row['status'], row.get('awaits')) for row in rows],
+                         [('docs/plans/2026-01-11-demo-export.md', 'draft', 'goImplement')])
+
+    def test_a_draft_plan_without_the_condition_has_no_key_in_the_list(self):
+        rows = {row['path']: row for row in self.collect([self.fixture_tab('milestones')])['items']}
+        self.assertEqual(rows['docs/plans/2026-01-11-raport.md']['status'], 'draft', 'control')
+        for row in rows.values():
+            self.assertNotIn('awaits', row)
+
+    def spec_in(self, tab, status):
+        directory = tab.root / 'docs' / 'specs'
+        directory.mkdir(parents=True, exist_ok=True)
+        child(directory, 'demo.md').write_text(f'# Spec: demo\n\nStatus: {status}\n', encoding='utf-8')
+
+    def test_identical_copies_take_the_field_from_the_copy_the_page_opens(self):
+        """Review r1 M1: one row for two identical copies; `awaits` follows the spec beside the copy of the linked worktree (the page opens its board)."""
+        text = plan_text(status='draft', header='Spec: docs/specs/demo.md\nKatalog: worktree wt-a\n')
+        for approved_in, expected in (('wt-a', 'goImplement'), ('main-repo', None)):
+            with self.subTest(approved_in=approved_in):
+                main = self.tab('main-repo', plans={'2026-12-22-demo.md': text}, main=True)
+                wta = self.tab('wt-a', plans={'2026-12-22-demo.md': text})
+                for tab in (main, wta):
+                    self.spec_in(tab, 'approved' if tab.name == approved_in else 'draft')
+                found = self.collect([main, wta])
+                self.assertEqual((found['count'], found['items'][0]['copies'], found['items'][0]['worktree']['id']), (1, 2, wta.id), 'control: one row, the linked worktree')
+                self.assertEqual(found['items'][0].get('awaits'), expected)
+                if expected is None:
+                    self.assertNotIn('awaits', found['items'][0])
+                shutil.rmtree(main.root)
+                shutil.rmtree(wta.root)
+
+    def test_the_stamp_of_the_list_follows_a_spec(self):
+        """Review r1 m2: GO plan changes the spec only; the stamp of `/api/plans` changes with it, so the cached answer is not reused."""
+        main = self.tab('main-repo', plans={'2026-12-22-demo.md': plan_text(status='draft', header='Spec: docs/specs/demo.md\n')}, main=True)
+        self.spec_in(main, 'draft')
+        before = api.stamp([main])
+        self.spec_in(main, 'approved')
+        self.assertNotEqual(api.stamp([main]), before)
+
+    def test_a_plan_of_a_source_never_has_the_field(self):
+        directory = child(self.tmp, 'ops-repo') / 'docs' / 'plans'
+        directory.mkdir(parents=True)
+        child(directory, '2026-12-22-ops.md').write_text(plan_text('Plan: Ops', status='draft (czeka na GO implement)'), encoding='utf-8')
+        found, problems = sources_mod.plan_sources({'dashboard': {'plans': [str(self.tmp / 'ops-repo')]}}, {'plans': {'roots': [str(self.tmp)]}})
+        self.assertEqual(problems, [])
+        rows = self.collect([self.tab('main-repo', main=True)], files=sources_mod.read_plans(found)['files'])['items']
+        self.assertEqual([(row['readOnly'], row['status']) for row in rows], [(True, 'draft')], 'control: the plan of the source is listed')
+        self.assertNotIn('awaits', rows[0])
+
+
 class Limits(Tree):
     def test_the_limit_of_rows_and_of_a_tab_mark_the_answer_truncated(self):
         plans = {f'2026-12-{day:02d}-p.md': plan_text(f'Plan: {day}') for day in range(1, 21)}
@@ -459,6 +519,21 @@ class Routes(TabsCase):
         self.assertEqual(status['plan']['path'], NEWPLAN, 'the tab that holds the file, never another plan')
         _, in_a = self.signed(f'/api/status?tab={self.id_a}&plan={NEWPLAN}')
         self.assertEqual(status['project'], in_a['project'])
+
+    def test_a_reader_without_a_session_sees_awaits_in_the_status_and_in_the_list(self):
+        """CORE-2130 KOKPIT-ETYKIETA K3."""
+        self.write_plan(self.root_a, plan_text('Plan: Nowy', status='draft (czeka na GO implement)'))
+        for who, ask in (('signed in', self.signed), ('anonymous', self.get_json)):
+            with self.subTest(reader=who):
+                code, answer = ask('/api/plans')
+                self.assertEqual(code, 200, answer)
+                self.assertEqual(self.row(answer).get('awaits'), 'goImplement')
+                code, status = ask(f'/api/status?tab={self.id_a}')
+                self.assertEqual(code, 200, status)
+                row = next(item for item in status['plans'] if item['path'] == NEWPLAN)
+                self.assertEqual(row.get('awaits'), 'goImplement')
+                code, chosen = ask(f'/api/status?tab={self.id_a}&plan={NEWPLAN}')
+                self.assertEqual((code, chosen['plan']['path'], chosen['plan'].get('awaits')), (200, NEWPLAN, 'goImplement'))
 
     def test_the_cache_serves_the_poll_and_a_changed_file_breaks_it(self):
         self.write_plan(self.root_a, self.link_text(self.root_b.name))
