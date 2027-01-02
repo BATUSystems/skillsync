@@ -93,6 +93,8 @@ A section that does not apply: "not applicable" with a reason, without inventing
 
 Check the types, format and availability of the data the change consumes from an existing installation (dictionaries, settings, templates, records) against real data, and record the source of the check in `Contracts` or in the pattern research. Until you have checked it, this is a blocking question `Q` about data (see below), not an `[ASSUMPTION]`, and do not treat a type read from configuration as a fact.
 
+Before a criterion makes a person enter a value, or blocks an operation because it is missing, check against real data whether the system already has it in another source (a second database, a related record, a dictionary). When it does, record in `Contracts` where the program takes it from and where it writes it, instead of requiring it to be retyped; when the sources contradict each other or it is unclear which one applies, ask a `Q` question.
+
 Check the effect of the change on older versions and other clients, given in a `Q` question, its options or in `Contracts`, by running that version. Mark a conclusion drawn from reading the code alone as unverified in the question and name the criterion with the test that will confirm it.
 
 Write a criterion of compatibility with a specific older version only after checking that this pair is supported (minimums and version constraints in the released artifacts, e.g. `core_min` of a layer) and that the expected result can be achieved on it; for an unsupported pair write "not applicable" with the reason. When a new release comes out before the start of the work, check it again before "GO implement".
