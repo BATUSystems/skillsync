@@ -287,6 +287,12 @@ Color variant: `week-grid-event-info|success|warning|error|neutral|muted`.
 Show every screen with data in the empty, error and no-permissions states (separate screens or separate frames), so the review covers the paths
 beyond the "happy" one.
 
+Before asking for acceptance, also show what a static screen with short data does not reveal:
+- a long operation: progress and result for every such operation, and the question whether it should be a window over the list it was
+  started from or a separate page;
+- loading: what is visible after switching a screen or a tab when the response takes a few seconds;
+- long values: names in tables and windows as long as in real data (made-up content); choose the width for them.
+
 ```html
 <!-- empty -->
 <div class="empty">

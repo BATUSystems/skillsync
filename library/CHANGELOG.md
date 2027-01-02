@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - None.
 
+### Changed
+
+- Skill `prototype` (`references/screen-patterns.md`, PL and EN): before asking for acceptance, the mockup also shows the progress and result of every long operation (with the question whether it is a window over the list or a separate page), what is visible while a screen or tab loads, and values as long as in real data.
+
 ## [2.12.0] - 2026-12-30
 
 ### Breaking
