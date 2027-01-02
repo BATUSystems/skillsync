@@ -11,7 +11,8 @@ the orchestrator provides it without widening the role's permissions.
 The reviewer checks correctness and criteria, not only conformance with the plan — the plan too may be
 wrong. It also checks whether the documentation matches the new behavior and whether the reported discoveries
 were persisted; a lack without justification is a blocking finding. It verifies contracts between
-layers and the risks specific to the change. For UI include running the most important path
+layers and the risks specific to the change. When the change adds a check or a refusal before a write, it looks for
+the other ways of writing the same field (import, manual editing, a background job, a script) and checks that they apply the same rule. For UI include running the most important path
 in a browser if tools are available; record the lack of such verification explicitly.
 Select the checklist: `skillsync review <project> --risk <low|medium|high> --files <paths>`
 and [review/QA](../../workflow/references/review.md). The CLI does not issue a review verdict.

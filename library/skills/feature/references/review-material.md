@@ -11,7 +11,8 @@ orkiestrator dostarcza go bez rozszerzania uprawnień roli.
 Reviewer sprawdza poprawność i kryteria, nie tylko zgodność z planem — plan także może być
 błędny. Sprawdza też, czy dokumentacja odpowiada nowemu zachowaniu i czy zgłoszone odkrycia
 zostały utrwalone; brak bez uzasadnienia to uwaga blokująca. Weryfikuje kontrakty między
-warstwami i ryzyka właściwe zmianie. Dla UI uwzględnij wykonanie najważniejszej ścieżki
+warstwami i ryzyka właściwe zmianie. Gdy zmiana dodaje kontrolę albo odmowę przed zapisem, szuka
+pozostałych dróg zapisu tego samego pola (import, edycja ręczna, zadanie w tle, skrypt) i sprawdza, czy mają tę samą regułę. Dla UI uwzględnij wykonanie najważniejszej ścieżki
 w przeglądarce, jeśli narzędzia są dostępne; brak takiej weryfikacji zapisz jawnie.
 Checklistę dobierz: `skillsync review <projekt> --risk <low|medium|high> --files <ścieżki>`
 oraz [review/QA](../../workflow/references/review.md). CLI nie wystawia werdyktu review.
