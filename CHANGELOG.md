@@ -16,6 +16,25 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+## [2.12.1] - 2027-01-02
+
+### Breaking
+
+- None.
+
+### Changed
+
+- **CI full tier runs two macOS cells instead of six (CORE-2130-CI-MACOS).** The cells are 3.13 copy (blocking) and 3.12 symlink (informational): six macOS test
+  jobs instead of 18, so fewer jobs wait for a runner. GitHub can still cancel a macOS job that gets no runner, and that fails the check `tests`. Python 3.11 on
+  macOS is covered by the local full runs before a release; macOS 3.12 copy and 3.13 symlink are no longer tested.
+
+### Fixed
+
+- Dashboard: while a test run is in progress the counter no longer shows x/x with a full bar when the total is unknown: Playwright reports its total from the `Running N tests` line, and runs without a known total show x/? (the total stays null until the run ends); a Playwright run killed without a summary keeps its known total (x/N).
+- **Tests: the time limits of the guard hook use the median of five calls (CORE-2121-GUARDHOOK-MEDIAN).** One call that the machine stopped for seconds no longer
+  fails `test_skillsync_guard_tests_hook` (seen once on a Windows CI runner); a hook that is slow on every call still does. The limits are unchanged, and a failure
+  lists the time of every call.
+
 ## [2.12.0] - 2026-12-30
 
 ### Breaking

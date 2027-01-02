@@ -32,6 +32,20 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.12.0 → 2.12.1
+
+Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawka Kokpitu: trwający bieg testów bez znanej liczby testów pokazuje `x/?` zamiast `x/x` z pełnym paskiem,
+a Playwright z reporterem `list` podaje liczbę testów od pierwszego wyniku. W danych strony i w `GET /api/tests` pole `counts.total` trwającego biegu jest `null`,
+dopóki liczba nie jest znana ([dashboard-contract](dashboard-contract.md)); własny odczyt tego pola musi to dopuszczać. Pozostałe zmiany dotyczą testów i CI tego
+repozytorium. Warstwy `core` i `core-en` mają nadal `core_min: 2.12.0`; skill `dashboard` ma nowy zasób strony, więc potrzebny jest `link`.
+
+1. Zatrzymaj procesy na starym kodzie: usługę watch (`skillsync-ctl stop`, Linux) i serwery (`skillsync servers stop --all`).
+2. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.12.1`, potem warstwy (`skillsync layers update core --ref v2.12.1`).
+3. `skillsync link` w projektach i `skillsync doctor`.
+4. Uruchom ponownie zatrzymane procesy; Kokpit ładuje stronę po restarcie serwera.
+
+Cofnięcie: tag `v2.12.0`. Dane się nie zmieniają.
+
 ## Przejście 2.11.1 → 2.12.0
 
 Wydanie MINOR (sekcja **Breaking** to „None.”). Kokpit dostaje listę planów zamiast paska zakładek worktree (KOKPIT-PLANY). Formaty danych, pliki zgód, kody wyjścia

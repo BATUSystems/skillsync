@@ -303,7 +303,7 @@ była, a nie, że pętla dała PASS.
 
 ## Zakładka „Testy”
 
-Zakładka „Testy” (ukryta do pierwszego biegu) pokazuje wyniki testów kroków planu uruchomionych przez `skillsync test-run`: sekcja na krok (nagłówek = id i tytuł kroku, najnowsza pierwsza), rozwinięta tylko trwająca, zakończone zwinięte (czerwony chip w nagłówku i licznik czerwonych na zakładce); na zakładce „Postęp” przy kroku jest pasek „ile przeszło z ilu” i przycisk do sekcji (`#tests:<krok>`). Dane to pole `tests` JSON-a i trasa `GET /api/tests` (tylko odczyt, oba gniazda). Próba pokazuje najwyżej 200 grup (najpierw nieudane, potem w toku, reszta po nazwie); gdy `groupsOmitted` > 0, przy grupach próby pokazuje się notka `role="note"` „Pokazano N z M grup (najpierw nieudane i w toku); liczniki powyżej obejmują wszystkie testy.”, a pełne testy ucięte grupy są w `GET /api/tests`. Gdy `tests.skipped` nie jest puste, zakładka pokazuje notkę (`role="note"`) „Pominięto N plików lub katalogów wyników testów (nie dało się ich uwzględnić): ścieżka (powód), …” (do 5 ścieżek, „i N więcej”, „co najmniej 20” przy 20 wpisach; przy pustych sekcjach także „Brak odczytanych wyników.”). **Wyniki testów nie są maskowane** (także dla czytelnika bez sesji w sieci; `tests.mask: on` je maskuje), reszta strony tak; zob. `docs/security.md`.
+Zakładka „Testy” (ukryta do pierwszego biegu) pokazuje wyniki kroków planu z `skillsync test-run`: sekcja na krok (nagłówek = id i tytuł kroku, najnowsza pierwsza), rozwinięta tylko trwająca, zakończone zwinięte (czerwony chip w nagłówku i licznik czerwonych na zakładce); na zakładce „Postęp” przy kroku jest pasek „ile przeszło z ilu” i przycisk do sekcji (`#tests:<krok>`). Dane to pole `tests` JSON-a i trasa `GET /api/tests` (tylko odczyt, oba gniazda). Próba pokazuje najwyżej 200 grup (najpierw nieudane, potem w toku, reszta po nazwie); gdy `groupsOmitted` > 0, notka `role="note"` „Pokazano N z M grup (najpierw nieudane i w toku); liczniki powyżej obejmują wszystkie testy.”, a pełne testy ucięte grupy są w `GET /api/tests`. Gdy `tests.skipped` nie jest puste, zakładka pokazuje notkę (`role="note"`) „Pominięto N plików lub katalogów wyników testów (nie dało się ich uwzględnić): ścieżka (powód), …” (do 5 ścieżek, „i N więcej”, „co najmniej 20” przy 20 wpisach; przy pustych sekcjach także „Brak odczytanych wyników.”). **Wyniki testów nie są maskowane** (także dla czytelnika bez sesji w sieci; `tests.mask: on` je maskuje), reszta strony tak; zob. `docs/security.md`. Bieg w toku bez znanej liczby testów: `x/?`, paski kroku i sekcji puste; po końcu albo przy znanej liczbie `x/N`.
 
 ## Interfejs i API
 
@@ -473,7 +473,7 @@ cd <repo skillsync> && python3 -m unittest tests.test_skillsync_dashboard_server
 ```
 
 `test_skillsync_dashboard_renderer` sprawdza renderer statycznie i w Node ≥ 18 (`SKILLSYNC_TEST_NODE` albo `node` z PATH; inaczej
-pominięty) na fixturach `tests/fixtures/dashboard/`. Wyglądu (CSS, układ) nie sprawdza: to zadanie przeglądarki.
+pominięty) na `tests/fixtures/dashboard/`, bez CSS i układu.
 
 ## Ograniczenia
 

@@ -303,7 +303,7 @@ took place, not that the loop gave PASS.
 
 ## The "Tests" tab
 
-The "Tests" tab (hidden until the first run) shows the test results of plan steps run by `skillsync test-run`: a section per step (header = the id and title of the step, newest first), only the running one expanded, finished ones collapsed (a red chip in the header and a counter of red ones on the tab); on the "Progress" tab next to a step there is a bar "how many passed out of how many" and a button to the section (`#tests:<step>`). The data is the `tests` field of the JSON and the route `GET /api/tests` (read-only, both sockets). An attempt shows at most 200 groups (failed first, then in progress, the rest by name); when `groupsOmitted` > 0, next to the groups of the attempt a note `role="note"` is shown "Showing N of M groups (failed and in progress first); the counters above cover all tests.", and the full tests of the cut groups are in `GET /api/tests`. When `tests.skipped` is not empty, the tab shows a note (`role="note"`) "Skipped N test result files or directories (could not be taken into account): path (reason), …" (up to 5 paths, "and N more", "at least 20" at 20 entries; with empty sections also "No results read."). **Test results are not masked** (also for a reader without a session on the network; `tests.mask: on` masks them), the rest of the page is; see `docs/security.md`.
+The "Tests" tab (hidden until the first run) shows the results of plan steps from `skillsync test-run`: a section per step (header = the id and title of the step, newest first), only the running one expanded, finished ones collapsed (a red chip in the header and a counter of red ones on the tab); on the "Progress" tab a step has a bar "how many passed out of how many" and a button to the section (`#tests:<step>`). The data is the `tests` field of the JSON and the route `GET /api/tests` (read-only, both sockets). An attempt shows at most 200 groups (failed first, then in progress, the rest by name); when `groupsOmitted` > 0, a note `role="note"` "Showing N of M groups (failed and in progress first); the counters above cover all tests.", and the full tests of the cut groups are in `GET /api/tests`. When `tests.skipped` is not empty, the tab shows a note (`role="note"`) "Skipped N test result files or directories (could not be taken into account): path (reason), …" (up to 5 paths, "and N more", "at least 20" at 20 entries; with empty sections also "No results read."). **Test results are not masked** (also for a reader without a session on the network; `tests.mask: on` masks them), the rest of the page is; see `docs/security.md`. A run in progress without a known total: `x/?`, step and section bars empty; ended or with a known total, `x/N`.
 
 ## Interface and API
 
@@ -473,7 +473,7 @@ cd <skillsync repo> && python3 -m unittest tests.test_skillsync_dashboard_server
 ```
 
 `test_skillsync_dashboard_renderer` checks the renderer statically and in Node ≥ 18 (`SKILLSYNC_TEST_NODE` or `node` from PATH;
-otherwise skipped) on the fixtures in `tests/fixtures/dashboard/`. It does not check the appearance (CSS, layout): that is the job of a browser.
+otherwise skipped) on `tests/fixtures/dashboard/`, without CSS and layout.
 
 ## Limitations
 

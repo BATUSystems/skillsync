@@ -128,6 +128,16 @@ class Sections(Base):
             self.assertNotIn('running', [t['state'] for g in attempt['groups'] for t in g['tests']])
             self.assertNotEqual(group['state'], 'running')
 
+    def test_an_attempt_without_end_and_collected_has_a_total_only_when_it_is_no_longer_running(self):
+        self.attempt('F1.1', [('a', 'passed', 'g'), ('b', 'passed', 'g')], end=None, pid=2 ** 22 + 12345)   # the process is gone
+        self.attempt('F1.2', [('a', 'passed', 'g'), ('b', 'passed', 'g')], end=None, pid=os.getpid())
+        tests, steps = dt.build_tests(self.root, 'R1')
+        by = {s['step']['id']: s['attempts'][0] for s in tests['sections']}
+        self.assertEqual((by['F1.1']['state'], by['F1.1']['counts']['total']), ('interrupted', 2))
+        self.assertEqual(steps['F1.1']['counts']['total'], 2)
+        self.assertEqual((by['F1.2']['state'], by['F1.2']['counts']['total']), ('running', None))
+        self.assertIsNone(steps['F1.2']['counts']['total'])
+
     def test_reading_is_incremental(self):
         path, _ = self.attempt('F1.1', [('a', 'running', 'g')], end=None)
         dt.build_tests(self.root, 'R1')
