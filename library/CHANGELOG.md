@@ -8,6 +8,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - None.
 
+### Changed
+
+- Skill `prototype` (`references/screen-patterns.md`, PL and EN): before asking for acceptance, the mockup also shows the progress and result of every long operation (with the question whether it is a window over the list or a separate page), what is visible while a screen or tab loads, and values as long as in real data.
+- Skill `feature` (`references/spec.md`, PL and EN): before a criterion requires a person to enter a value (or blocks an operation without it), check in real data whether the system already has it in another source; if so, `Contracts` names where it is read from and written to; contradictory sources are a `Q` question.
+- Skill `feature` (`references/review-loop.md`, PL and EN): while the user keeps adding features during acceptance, each new one is reviewed by the loop of its step; the final loop starts after the user confirms that the scope is closed.
+- Skill `feature` (`references/review-material.md`, PL and EN): when a change adds a check or a refusal before a write, the reviewer looks for the other ways of writing the same field (import, manual editing, a background job, a script) and checks that they apply the same rule.
+- Skill `feature` (`references/plan-large.md`, PL and EN): before the questions of a large plan, search the tracker or backlog for issues about the same area (open and closed, with comments), not only the issue from the input; the rules found go into the scope, the decisions or `Q` questions with their source.
+- Skill `workflow` (`references/test-run.md`, PL and EN): when the tested code lives in a repository other than the project, record the sha and `git status --porcelain` of that repository next to the run, attach it as an additional `--evidence`, and repeat the run after a change there (the tree fingerprint sees only the project).
+
 ## [2.12.0] - 2026-12-30
 
 ### Breaking

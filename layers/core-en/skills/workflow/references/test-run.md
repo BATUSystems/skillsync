@@ -39,6 +39,7 @@ For a step that is already committed, give `--base <rev before the step>` (the p
 - The brief also gives the run flag when the plan provides for it: `--allow-skips` for skips recorded in the plan, `--format lines` or `--allow-no-count <reason>` for a command without test counters. `BLOCKED` with command exit code 0 is a lack of evidence, not a test failure: the subagent reports it with the `test-run` stderr line and does not pick the flag itself.
 - Runs without a step go to the “No step” section.
 - A shared full run for several runs (for example a release candidate in a separate run, on the same machine): `--import` accepts only records from another machine, and only of the same run and step, so you cannot attach them, and you do not bypass the gate. The `[T]` step of a package has its own `test-run` (the package modules), and you enter the shared full run in the “Result” of the plan as a reference: run id, steps and the commit sha the runs were made on.
+- Code in a repository other than `<project>`: the tree fingerprint and the `[T]` gate see only `<project>`, so a change in that repository does not invalidate the evidence. Record next to the run the sha and the output of `git status --porcelain` of that repository, and attach that file as an additional `--evidence` of the checkpoint; after a change of the code there, repeat the run.
 
 ## Gate of `[T]` steps
 

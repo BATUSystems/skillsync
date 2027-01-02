@@ -93,6 +93,8 @@ Sekcja bez zastosowania: „nie dotyczy” z powodem, bez wymyślania treści. B
 
 Typy, format i dostępność danych, które zmiana konsumuje z istniejącej instalacji (słowniki, ustawienia, szablony, rekordy), sprawdź na rzeczywistych danych i zapisz źródło sprawdzenia w `Kontrakty` albo w badaniu wzorców. Dopóki tego nie sprawdzisz, jest to blokujące pytanie `Q` o dane (zob. niżej), a nie `[ZAŁOŻENIE]`, i nie traktuj typu wyczytanego z konfiguracji jako faktu.
 
+Zanim kryterium każe człowiekowi wpisać wartość albo blokuje operację z powodu jej braku, sprawdź na rzeczywistych danych, czy system ma ją już w innym źródle (druga baza, powiązany rekord, słownik). Gdy ma, zapisz w `Kontrakty`, skąd program ją bierze i dokąd zapisuje, zamiast wymagać przepisywania; gdy źródła są sprzeczne albo nie wiadomo, które obowiązuje, zadaj pytanie `Q`.
+
 Skutek zmiany dla starszych wersji i innych klientów, podawany w pytaniu `Q`, jego opcjach albo w `Kontrakty`, sprawdź uruchomieniem tej wersji. Wniosek z samego odczytu kodu oznacz w pytaniu jako niesprawdzony i wskaż kryterium z testem, które go potwierdzi.
 
 Kryterium zgodności z konkretną starszą wersją zapisz dopiero po sprawdzeniu, że ta para jest wspierana (minima i ograniczenia wersji w wydanych artefaktach, np. `core_min` warstwy) i że oczekiwany wynik da się na niej osiągnąć; dla pary niewspieranej zapisz „nie dotyczy” z powodem. Gdy przed startem realizacji wyjdzie nowe wydanie, sprawdź to ponownie przed „GO implement”.

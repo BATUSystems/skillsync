@@ -287,6 +287,12 @@ Wariant koloru: `week-grid-event-info|success|warning|error|neutral|muted`.
 Każdy ekran z danymi pokaż w stanie pustym, błędu i braku uprawnień (osobne ekrany albo osobne ramki), żeby przegląd objął ścieżki
 poza „szczęśliwą”.
 
+Przed prośbą o akceptację pokaż też to, czego statyczny ekran z krótkimi danymi nie ujawnia:
+- długa operacja: postęp i wynik dla każdej takiej operacji oraz pytanie, czy ma to być okno nad listą, z której ją
+  uruchomiono, czy osobna strona;
+- wczytywanie: co widać po zmianie ekranu albo zakładki, gdy odpowiedź trwa kilka sekund;
+- długie wartości: nazwy w tabelach i oknach tak długie, jak w prawdziwych danych (treść zmyślona); do nich dobierz szerokość.
+
 ```html
 <!-- pusty -->
 <div class="empty">

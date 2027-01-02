@@ -105,6 +105,8 @@ oraz braku pytań Q/C i werdyktu „podziel”. Profil `kod` dodatkowo:
   `.skillsync/runs`, rekordy wiedzy z „Odkryć” w `docs/lessons` i `docs/domain`, „Zdobyta wiedza”) nie unieważniają;
   poprawka minor albo mechaniczna po PASS z minorami nie wymaga rundy, jeśli zestaw końcowy zostaje zielony na nowym
   stanie, a poprawka jest wymieniona w Wyniku.
+  Gdy użytkownik w trakcie odbioru nadal dokłada funkcje, każdą nową przeglądaj pętlą jej kroku, a pętlę końcową zacznij
+  po jego potwierdzeniu, że zakres jest zamknięty.
 
 PASS istnieje tylko z raportu podumysła: gdy nie da się go uruchomić (brak delegacji, limit), runda jest `BLOCKED`
 i pytanie do użytkownika; orkiestrator nie przegląda sam.
