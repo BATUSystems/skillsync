@@ -76,6 +76,33 @@ class PureFunction(unittest.TestCase):
                 self.assertIs(plan_docs.plan_go_implement_signal(text), False)
 
 
+class ConsentButtonsShareTheReading(unittest.TestCase):
+    """K5: the consent button of GO implement reads the sketch and the signal of the status line as `plan_awaits` does (one rule, two readers).
+    Without a spec: the button waits for GO implement exactly when the row gets `awaits`; a sketch has no button of the plan at all."""
+
+    def plan_button(self, status, status_text):
+        from skillsync_workflow.dashboard import core as dashboard
+        plan = {'path': 'docs/plans/x.md', 'status': status, 'statusText': status_text, 'fileSha': 'a' * 40}
+        buttons = dashboard.consent_buttons({'exists': False}, plan, [], [], [], 'c' * 40, True)
+        return next((button for button in buttons if button['kind'] == 'plan'), None)
+
+    def test_the_draft_cases_without_a_spec(self):
+        for name, status, status_text, spec_status, expected in CASES:
+            if status != 'draft' or spec_status is not None or status_text is None:
+                continue
+            with self.subTest(case=name):
+                button = self.plan_button(status, status_text)
+                if plan_docs.plan_sketch(status_text):
+                    self.assertIsNone(button, 'a sketch has no consent button of the plan')
+                else:
+                    self.assertEqual(button['state'] == 'waiting', expected == WAITS)
+
+    def test_every_sketch_word_hides_the_button(self):
+        for text in ("draft (szkic)", "draft (Sketch)", "draft (czeka na spec)", "draft (WAITING FOR SPEC)"):
+            with self.subTest(text=text):
+                self.assertIsNone(self.plan_button('draft', text))
+
+
 class PlanRows(unittest.TestCase):
     """The same rules through `list_plans` on a project on disk."""
 

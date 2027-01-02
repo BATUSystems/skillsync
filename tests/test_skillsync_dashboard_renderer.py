@@ -3408,7 +3408,9 @@ AWAITS_TAIL = r"""
 
 PLAN_A = "docs/plans/2026-01-11-demo-export.md"
 PLAN_B = "docs/plans/2026-01-09-other.md"
-LIST_IDS = {name: f"{number:012x}" for number, name in enumerate(("waits", "both", "abandoned", "draft", "waiting"), start=1)}
+PLAN_C = "docs/plans/2026-01-08-approved.md"
+PLAN_D = "docs/plans/2026-01-07-junk.md"
+LIST_IDS = {name: f"{number:012x}" for number, name in enumerate(("waits", "both", "abandoned", "draft", "waiting", "approved", "junk"), start=1)}
 
 
 def awaits_run(lang: str) -> dict:
@@ -3425,6 +3427,9 @@ def awaits_run(lang: str) -> dict:
     waits = json.loads(json.dumps(base))
     waits["plan"]["awaits"] = "goImplement"
     next(item for item in waits["plans"] if item["path"] == PLAN_A)["awaits"] = "goImplement"
+    # the two conditions of `awaitsKey`: only a draft, only the value "goImplement"
+    waits["plans"][1:1] = [{**row, "path": PLAN_C, "title": "Plan: approved", "run": None, "spec": None, "status": "approved", "awaits": "goImplement"},
+                           {**row, "path": PLAN_D, "title": "Plan: junk", "run": None, "spec": None, "awaits": "waitsForSomethingElse"}]
     spec_act = json.loads((FIXTURES / "spec-act" / "expected.json").read_text(encoding="utf-8"))
     spec_act["lang"] = lang
     if lang != "pl":
@@ -3438,7 +3443,8 @@ def awaits_run(lang: str) -> dict:
     listing = {"lang": lang, "mode": "plans", "state": "ready", "error": "", "truncated": False, "problems": 0, "selected": None, "filter": "all", "query": "",
                "pins": {"milestones": None, "done": {"count": 1, "active": False}}, "tabs": [], "hidden": None, "showAll": False, "alerts": [],
                "items": [item("waits", awaits="goImplement"), item("both", awaits="goImplement", waiting=True),
-                         item("abandoned", awaits="goImplement", waiting=True, abandoned=True), item("draft"), item("waiting", waiting=True)]}
+                         item("abandoned", awaits="goImplement", waiting=True, abandoned=True), item("draft"), item("waiting", waiting=True),
+                         item("approved", status="approved", awaits="goImplement"), item("junk", awaits="waitsForSomethingElse")]}
     head = HARNESS[:HARNESS.index("(async () => {\n  const out = { fixtures: {}")]
     with tempfile.TemporaryDirectory() as tmp:
         harness, data = Path(tmp) / "harness.cjs", Path(tmp) / "input.json"
@@ -3459,6 +3465,7 @@ class AwaitsLabelTests(unittest.TestCase):
     """A plan with `awaits: "goImplement"` is called by the next consent instead of „szkic”; the chips of documents keep the status of the document."""
     LABELS = {"pl": ("czeka na GO implement", "szkic"), "en": ("waiting for GO implement", "draft")}
     LIST = {"pl": ("czeka", "porzucony"), "en": ("waiting", "abandoned")}
+    APPROVED = {"pl": "zatwierdzony", "en": "approved"}
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -3488,6 +3495,18 @@ class AwaitsLabelTests(unittest.TestCase):
                 self.assert_label(got, waits, draft)
                 self.assertEqual((got["menu"][PLAN_B]["text"], got["side"][PLAN_B]), (draft, draft), "the other plan has no field")
 
+    def test_only_a_draft_with_the_value_go_implement_gets_the_label(self):
+        """`awaits` on an approved plan, or another value on a draft, changes nothing: the menu and the side list show the status."""
+        for lang, (waits, draft) in self.LABELS.items():
+            with self.subTest(lang=lang):
+                got = self.out[lang]["waits"]
+                self.assertEqual(got["menu"][PLAN_C]["text"], self.APPROVED[lang], "menu: approved plan with the field")
+                self.assertEqual(got["menu"][PLAN_D]["text"], draft, "menu: draft with another value")
+                for path, label in ((PLAN_C, self.APPROVED[lang]), (PLAN_D, draft)):
+                    if path in got["side"]:
+                        self.assertEqual(got["side"][path], label, f"side list: {path}")
+                self.assertTrue(PLAN_C in got["side"] or PLAN_D in got["side"], "control: the side list shows one of the two plans")
+
     def test_the_chip_keeps_the_colour_of_a_draft(self):
         for lang, (waits, _draft) in self.LABELS.items():
             with self.subTest(lang=lang):
@@ -3513,7 +3532,8 @@ class AwaitsLabelTests(unittest.TestCase):
     def test_the_list_of_plans_puts_abandoned_first_then_awaits_then_waiting_then_the_status(self):
         for lang, (waits, draft) in self.LABELS.items():
             waiting, abandoned = self.LIST[lang]
-            words = {"waits": waits, "both": waits, "abandoned": abandoned, "draft": draft, "waiting": waiting}
+            words = {"waits": waits, "both": waits, "abandoned": abandoned, "draft": draft, "waiting": waiting,
+                     "approved": self.APPROVED[lang], "junk": draft}
             with self.subTest(lang=lang):
                 self.assertEqual(self.out[lang]["list"], {LIST_IDS[key]: f"{key}: {word}, 0%" for key, word in words.items()})
 

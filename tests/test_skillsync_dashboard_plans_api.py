@@ -178,6 +178,36 @@ class Awaits(Tree):
         for row in rows.values():
             self.assertNotIn('awaits', row)
 
+    def spec_in(self, tab, status):
+        directory = tab.root / 'docs' / 'specs'
+        directory.mkdir(parents=True, exist_ok=True)
+        child(directory, 'demo.md').write_text(f'# Spec: demo\n\nStatus: {status}\n', encoding='utf-8')
+
+    def test_identical_copies_take_the_field_from_the_copy_the_page_opens(self):
+        """Review r1 M1: one row for two identical copies; `awaits` follows the spec beside the copy of the linked worktree (the page opens its board)."""
+        text = plan_text(status='draft', header='Spec: docs/specs/demo.md\nKatalog: worktree wt-a\n')
+        for approved_in, expected in (('wt-a', 'goImplement'), ('main-repo', None)):
+            with self.subTest(approved_in=approved_in):
+                main = self.tab('main-repo', plans={'2026-12-22-demo.md': text}, main=True)
+                wta = self.tab('wt-a', plans={'2026-12-22-demo.md': text})
+                for tab in (main, wta):
+                    self.spec_in(tab, 'approved' if tab.name == approved_in else 'draft')
+                found = self.collect([main, wta])
+                self.assertEqual((found['count'], found['items'][0]['copies'], found['items'][0]['worktree']['id']), (1, 2, wta.id), 'control: one row, the linked worktree')
+                self.assertEqual(found['items'][0].get('awaits'), expected)
+                if expected is None:
+                    self.assertNotIn('awaits', found['items'][0])
+                shutil.rmtree(main.root)
+                shutil.rmtree(wta.root)
+
+    def test_the_stamp_of_the_list_follows_a_spec(self):
+        """Review r1 m2: GO plan changes the spec only; the stamp of `/api/plans` changes with it, so the cached answer is not reused."""
+        main = self.tab('main-repo', plans={'2026-12-22-demo.md': plan_text(status='draft', header='Spec: docs/specs/demo.md\n')}, main=True)
+        self.spec_in(main, 'draft')
+        before = api.stamp([main])
+        self.spec_in(main, 'approved')
+        self.assertNotEqual(api.stamp([main]), before)
+
     def test_a_plan_of_a_source_never_has_the_field(self):
         directory = child(self.tmp, 'ops-repo') / 'docs' / 'plans'
         directory.mkdir(parents=True)

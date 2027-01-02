@@ -1458,11 +1458,11 @@
     const mono = (text) => h("span", { class: "mono" }, text);
     // A plan title may carry `code` marks: shown as code, never as raw grave accents.
     const ticks = (text) => splitBy(String(text), /`([^`]*)`/g, (code) => mono(code));
-    const statusText = (s, awaits) => { const key = awaitsKey(s, awaits); return key ? tr(key) : word(STATUS_KEY, s) || s; };
+    const planStatusText = (s, awaits) => { const key = awaitsKey(s, awaits); return key ? tr(key) : word(STATUS_KEY, s) || s; };
     const statusChip = (s, awaits) => {
       if (!s) return null;
       const cls = s === "done" || s === "approved" || s === "implemented" ? "s-done" : s === "in_progress" ? "s-active" : s === "draft" ? "s-warn" : "s-planned";
-      return h("span", { class: "chip " + cls }, statusText(s, awaits));
+      return h("span", { class: "chip " + cls }, planStatusText(s, awaits));
     };
     const fmtAgo = (iso) => {
       if (!iso) return "—";
@@ -2579,7 +2579,7 @@
       fill(ui.sidePlans, rows.map((p, i) => {
         const button = h("button", { type: "button", class: "side-plan", "data-side-plan": p.path, "aria-current": p.path === cur ? "true" : null, on: { click: () => pickPlan(p.path) } },
           h("span", { class: "side-plan-name" }, ticks(String(p.title || p.path).replace(/^Plan:\s*/i, ""))),
-          h("span", { class: "side-plan-state" }, statusText(p.status, p.awaits)));
+          h("span", { class: "side-plan-state" }, planStatusText(p.status, p.awaits)));
         if (p.path === focused) again = button;
         return h("li", { class: i === first ? "is-first" : null, hidden: !st.sideAll && i >= SIDE_LIMIT && p.path !== cur }, button);
       }));
